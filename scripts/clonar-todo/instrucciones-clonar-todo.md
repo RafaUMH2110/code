@@ -40,6 +40,7 @@ chmod +x clonar-todo.sh
 | Operación a medias (rebase, merge) o conflictos sin resolver | No lo toca y explica cómo terminarla o cancelarla |
 | HEAD suelto, rama sin remota o carpeta que no es un repo | No lo toca y lo avisa |
 | Ficheros sin seguir | Los menciona y no los toca |
+| Fichero sin seguir que estorba (GitHub trae uno con el mismo nombre, p. ej. `.DS_Store`) | Lo **aparta** (no lo borra) a `CARPETA/.apartados/REPO/FECHA/`, avisa y reintenta la actualización |
 
 Cada repo aparece en el resumen final con su estado (`✓` correcto, `↻` simulación, `!` o `✗` requiere atención). Códigos de salida: `0` todo bien · `1` algún repo con aviso o error · `2` opción desconocida.
 
