@@ -99,6 +99,29 @@ def colores(p):
     return d
 
 
+def colores_perfil(p):
+    """Los colores de una paleta tal como van en un PERFIL de iTerm2.
+
+    iTerm2 3.5 y posteriores pueden guardar dos juegos de colores por perfil,
+    uno para el modo claro de macOS y otro para el oscuro («Use separate
+    colors for Light and Dark mode»), en claves con « (Light)» y « (Dark)».
+    Si esa opción está activada y el perfil no trae esas claves, iTerm2 usa
+    sus colores por defecto: con el Mac en modo claro, fondo blanco y texto
+    negro, aunque la paleta diga otra cosa.
+
+    Por eso cada perfil: 1) desactiva la opción, para que mande un único
+    juego, y 2) escribe además ese mismo juego en las dos variantes, por si
+    alguien la vuelve a activar. Resultado: la paleta se ve igual en modo
+    claro y oscuro, y en versiones de iTerm2 antiguas y nuevas."""
+    base = colores(p)
+    d = dict(base)
+    for clave, valor in base.items():
+        d[clave + " (Light)"] = valor
+        d[clave + " (Dark)"] = valor
+    d["Use Separate Colors for Light and Dark Mode"] = False
+    return d
+
+
 def escribir_itermcolors(paleta, ruta):
     with open(ruta, "wb") as f:
         plistlib.dump(colores(paleta), f, fmt=plistlib.FMT_XML, sort_keys=True)
@@ -227,7 +250,7 @@ def perfil_base(fuente, tam, maquina="", ventana=VENTANA_DEFECTO):
         p["Badge Text"] = maquina
         p["Badge Max Width"] = 0.25
         p["Badge Max Height"] = 0.08
-    p.update(colores(OSCURO))
+    p.update(colores_perfil(OSCURO))
     return p
 
 
@@ -247,7 +270,7 @@ def perfil_de_fila(f, fuente):
         p["Normal Font"] = "%s %s" % (fuente, f["fuente_pt"])
         p["Non Ascii Font"] = p["Normal Font"]
     if f["tema"] != "oscuro":
-        p.update(colores(PALETAS[f["tema"]]))
+        p.update(colores_perfil(PALETAS[f["tema"]]))
     badge = f["badge"] if f["badge"] else f["nombre"]
     if badge in ("-", "—"):
         badge = ""
