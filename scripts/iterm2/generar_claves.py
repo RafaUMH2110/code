@@ -113,7 +113,12 @@ def cargar_en_agente(ruta, dry):
 def ssh_base(f, destino, usa_alias, regenerar):
     """ssh hacia el servidor anulando RemoteCommand/RequestTTY del config
     (con ellos, ssh no admite un comando propio)."""
-    cmd = ["ssh", "-o", "RemoteCommand=none", "-o", "RequestTTY=no"]
+    # ConnectTimeout: si el servidor no responde (apagado, otra IP, el otro
+    # sistema arrancado), ssh se rinde en 10 s en vez de quedarse esperando
+    # más de un minuto sin decir nada. Solo cuenta para conectar: escribir la
+    # contraseña puede llevar el tiempo que haga falta.
+    cmd = ["ssh", "-o", "RemoteCommand=none", "-o", "RequestTTY=no",
+           "-o", "ConnectTimeout=10"]
     if regenerar:
         # known_hosts recién limpiado: acepta la huella de un servidor nuevo,
         # pero sigue rechazando una que haya CAMBIADO
@@ -179,7 +184,25 @@ def main():
         quiero = {s.strip().lower() for s in a.grupo.split(",") if s.strip()}
         objetivo = [f for f in objetivo if f["grupo"].lower() in quiero]
     if not objetivo:
-        sys.exit("No queda ninguna fila que tratar con esos filtros.")
+        # Decir por qué y qué nombres hay: «--solo gnosis» no encuentra
+        # «gnosis-LAN», porque el nombre tiene que ser el de la hoja, exacto.
+        posibles = [f for f in filas if f["generar_clave"] and f["clave"]]
+        print("No queda ninguna fila que tratar con esos filtros.")
+        if a.solo:
+            pedidos = [x.strip() for x in a.solo.split(",") if x.strip()]
+            for p in pedidos:
+                fila = next((f for f in posibles if f["nombre"].lower() == p.lower()), None)
+                if fila and not fila["_incluir"]:
+                    print("  «%s» tiene «incluir = no» en la hoja: ponlo en «si» y "
+                          "vuelve a exportar." % fila["nombre"])
+                elif not fila:
+                    parecidos = sorted({f["nombre"] for f in posibles if p.lower() in f["nombre"].lower()})
+                    print("  «%s» no es el nombre de ninguna fila%s" % (
+                        p, (". ¿Querías %s?" % " o ".join(parecidos)) if parecidos else "."))
+        incluidos = sorted({f["nombre"] for f in posibles if f["_incluir"]})
+        if incluidos:
+            print("Nombres que admite --solo: %s" % ", ".join(incluidos))
+        sys.exit(1)
     if a.regenerar and (a.solo or a.grupo or a.solo_claves):
         sys.exit("--regenerar va con todo el inventario: una clave nueva deja sin "
                  "acceso a los demás servidores que compartían la antigua.")
@@ -293,6 +316,10 @@ def main():
         destino = f["nombre"] if usa_alias else "%s@%s" % (f["usuario"], f["direccion"])
         print("\n--- %s (%s)%s" % (f["nombre"], destino,
                                    "" if usa_alias else "  [sin alias: uso usuario@dirección]"))
+        if not usa_alias:
+            print("   (este servidor no está en ~/.ssh/config.d/servidores.conf: si lo\n"
+                  "    acabas de añadir o de pasar a «incluir = si», ejecuta antes\n"
+                  "    python3 generar_perfiles.py --instalar)")
         if not usa_alias and f["salto"]:
             print("   OMITIDA: necesita el salto por %r y eso solo funciona con "
                   "~/.ssh/config.d/servidores.conf instalado." % f["salto"])
@@ -368,6 +395,9 @@ def main():
         print("%-26s %s" % (nombre[:26], estado))
     print("-" * 60)
     if any("FALL" in e or "omitida" in e for _, e in resultados):
+        print("Un fallo a los 10 s («Connection timed out») es que no hay nada en esa\n"
+              "dirección: comprueba que el servidor está encendido y su IP, por ejemplo\n"
+              "con  nc -vz -G 5 DIRECCION 22.")
         print("Si una máquina es de arranque dual, un fallo puede significar solo que\n"
               "ahora está arrancado el otro sistema: repítelo con --solo <nombre>\n"
               "cuando toque.")

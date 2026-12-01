@@ -577,6 +577,14 @@ ln -sf ~/repos/dotfiles/iterm2/perfiles/Perfiles-Servidores.json \
 
 ## 6. Si la fuente o el tamaño de ventana no se aplican
 
+**Fondo blanco y texto negro en vez de la paleta.** iTerm2 3.5 y posteriores
+pueden usar un juego de colores distinto según macOS esté en modo claro u
+oscuro («Use separate colors for Light and Dark mode»). Los perfiles generados
+desactivan esa opción y escriben la paleta en las dos variantes, así que se ven
+igual en los dos modos. Si ves los colores por defecto, el JSON instalado es de
+una versión anterior: `python3 generar_perfiles.py --instalar`
+(`bash diagnostico.sh` lo comprueba en el apartado 3b).
+
 ```bash
 bash diagnostico.sh
 ```

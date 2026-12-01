@@ -55,6 +55,19 @@ grep -m1 '"Normal Font"' "$DYN" 2>/dev/null | sed 's/^/    /' || true
 
 echo
 echo "=============================================================="
+echo " 3b. Colores: un solo juego para modo claro y oscuro"
+echo "=============================================================="
+if grep -q '"Use Separate Colors for Light and Dark Mode": false' "$DYN" 2>/dev/null; then
+  echo "  OK: los perfiles usan la misma paleta en modo claro y oscuro."
+else
+  echo "  >> El JSON instalado es de una versión anterior del kit."
+  echo "     Con el Mac en modo claro, iTerm2 puede mostrar fondo blanco y"
+  echo "     texto negro en vez de la paleta. Arreglo:"
+  echo "       python3 generar_perfiles.py --instalar"
+fi
+
+echo
+echo "=============================================================="
 echo " 4. Ajustes que pisan el tamaño de ventana"
 echo "=============================================================="
 for k in OpenArrangementAtStartup OpenNoWindowsAtStartup AdjustWindowForFontSizeChange; do
