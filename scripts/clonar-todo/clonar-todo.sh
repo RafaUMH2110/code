@@ -12,6 +12,8 @@
 # - Si ya existe, trae los cambios con fetch + rebase y guarda tus cambios sin
 #   commit mientras tanto (autostash); no pisa nada. Si era un clon parcial
 #   (sparse-checkout), lo completa.
+# - Si un fichero sin seguir estorba porque GitHub trae uno con el mismo nombre (p. ej. un
+#   .DS_Store de macOS), lo aparta a CARPETA/.apartados/REPO/FECHA/ y reintenta; no lo borra.
 # - Tus commits locales sin subir se conservan y se colocan encima de lo nuevo;
 #   con -p además se suben a GitHub.
 # - Si algo no puede resolverse solo (conflictos, HEAD suelto, rebase a medias…),
@@ -53,6 +55,7 @@ Si un repo es privado, antes inicia sesión en GitHub (por ejemplo con
 Cómo trata cada situación de un repo que ya existe:
   cambios sin commit       los guarda, actualiza y los vuelve a aplicar
   commits locales sin subir los coloca encima de lo nuevo (rebase); -p los sube
+  sin seguir que estorba   lo aparta a CARPETA/.apartados/REPO/FECHA/ y reintenta
   conflictos               restaura el repo y te dice cómo resolverlo a mano
   HEAD suelto / sin rama remota / operación a medias   no lo toca y lo avisa
 EOF2
@@ -98,6 +101,24 @@ operacion_en_curso() {
   case "$gd" in /*) ;; *) gd="$DEST/$gd" ;; esac
   [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ] || \
   [ -f "$gd/MERGE_HEAD" ] || [ -f "$gd/CHERRY_PICK_HEAD" ]
+}
+
+# Si git se negó a actualizar porque ficheros SIN SEGUIR serían sobrescritos, los mueve (sin borrarlos)
+# fuera del repo, a CARPETA/.apartados/REPO/FECHA/. Lee el error de git en $1; devuelve 0 si apartó alguno.
+apartar_sin_seguir() {
+  local errf="$1" f n=0 dst
+  dst="$ORIGEN/.apartados/$REPO/$(date +%Y%m%d-%H%M%S)"
+  grep -q 'untracked working tree files would be overwritten' "$errf" || return 1
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    [ -e "$DEST/$f" ] || continue
+    mkdir -p "$dst/$(dirname "$f")" && mv "$DEST/$f" "$dst/$f" && n=$((n+1))
+  done < <(sed -n '/untracked working tree files would be overwritten/,/^Please move\|^Aborting/p' "$errf" \
+           | sed -e '1d' -e '/^Please move/d' -e '/^Aborting/d' -e 's/^[[:space:]]*//')
+  [ "$n" -gt 0 ] || return 1
+  APARTADOS="$dst"; APARTADOS_N="$n"
+  log "Aparté $n $(plural "$n" fichero ficheros) sin seguir que estorbaban → $dst"
+  return 0
 }
 
 for REPO in $REPOS; do
@@ -178,8 +199,9 @@ for REPO in $REPOS; do
       [ "$modif" -eq 0 ] || log "Simulación: guardaría y reaplicaría tus cambios sin commit"
       estado="se actualizaría ($atras $(plural "$atras" commit commits))"
     else
-      antes="$(g rev-parse HEAD)"; errtmp="$(mktemp)"
-      if g pull --rebase --autostash --quiet origin "$rama" >/dev/null 2>"$errtmp"; then
+      antes="$(g rev-parse HEAD)"; errtmp="$(mktemp)"; APARTADOS=""; APARTADOS_N=0
+      actualizar() { g pull --rebase --autostash --quiet origin "$rama" >/dev/null 2>"$errtmp"; }
+      if actualizar || { ! operacion_en_curso && apartar_sin_seguir "$errtmp" && actualizar; }; then
         if [ -n "$(g diff --name-only --diff-filter=U)" ]; then
           err "$REPO: se actualizó, pero tus cambios sin commit chocan con lo nuevo."
           log "  Siguen a salvo en «git -C $DEST stash list». Resuelve los ficheros en conflicto"
@@ -187,6 +209,7 @@ for REPO in $REPOS; do
           problema="conflictos al reaplicar tus cambios"
         else
           estado="actualizado ($atras $(plural "$atras" commit commits))"
+          [ "$APARTADOS_N" -eq 0 ] || extras="$extras; $APARTADOS_N $(plural "$APARTADOS_N" "fichero apartado" "ficheros apartados") en $APARTADOS"
           log "Actualizado: $atras $(plural "$atras" "commit nuevo" "commits nuevos") ($(g rev-parse --short "$antes") → $(g rev-parse --short HEAD))"
         fi
       else
