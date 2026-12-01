@@ -179,7 +179,25 @@ def main():
         quiero = {s.strip().lower() for s in a.grupo.split(",") if s.strip()}
         objetivo = [f for f in objetivo if f["grupo"].lower() in quiero]
     if not objetivo:
-        sys.exit("No queda ninguna fila que tratar con esos filtros.")
+        # Decir por qué y qué nombres hay: «--solo gnosis» no encuentra
+        # «gnosis-LAN», porque el nombre tiene que ser el de la hoja, exacto.
+        posibles = [f for f in filas if f["generar_clave"] and f["clave"]]
+        print("No queda ninguna fila que tratar con esos filtros.")
+        if a.solo:
+            pedidos = [x.strip() for x in a.solo.split(",") if x.strip()]
+            for p in pedidos:
+                fila = next((f for f in posibles if f["nombre"].lower() == p.lower()), None)
+                if fila and not fila["_incluir"]:
+                    print("  «%s» tiene «incluir = no» en la hoja: ponlo en «si» y "
+                          "vuelve a exportar." % fila["nombre"])
+                elif not fila:
+                    parecidos = [f["nombre"] for f in posibles if p.lower() in f["nombre"].lower()]
+                    print("  «%s» no es el nombre de ninguna fila%s" % (
+                        p, (". ¿Querías %s?" % " o ".join(parecidos)) if parecidos else "."))
+        incluidos = sorted(f["nombre"] for f in posibles if f["_incluir"])
+        if incluidos:
+            print("Nombres que admite --solo: %s" % ", ".join(incluidos))
+        sys.exit(1)
     if a.regenerar and (a.solo or a.grupo or a.solo_claves):
         sys.exit("--regenerar va con todo el inventario: una clave nueva deja sin "
                  "acceso a los demás servidores que compartían la antigua.")
