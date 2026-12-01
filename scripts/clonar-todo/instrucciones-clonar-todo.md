@@ -1,0 +1,51 @@
+# clonar-todo.sh — clonar o actualizar todos los repos de RafaUMH2110
+
+**Autor:** Rafa · Departamento de Ingeniería de Sistemas y Automática · Universidad Miguel Hernández de Elche · r.puerto@umh.es
+*Generado con IA · Revisado por el autor*
+
+Clona (o actualiza) los repos **completos** de `RafaUMH2110` (por defecto `code` y `apps`) en `~/RafaUMH2110/<repo>`. No necesita ningún otro fichero del repo, así que sirve para un Mac o Linux que aún no tiene nada clonado. Si ya tenías un clon parcial (sparse-checkout), lo completa. Es idempotente: puedes ejecutarlo cuantas veces quieras.
+
+## Uso rápido
+
+```bash
+chmod +x clonar-todo.sh
+./clonar-todo.sh                          # clona o actualiza code y apps
+./clonar-todo.sh -n                       # simulación: no cambia nada
+./clonar-todo.sh -p                       # además sube tus commits locales
+./clonar-todo.sh -o ~/Proyectos           # otra carpeta de destino
+./clonar-todo.sh -r "code apps telemetria"  # otra lista de repos
+```
+
+## Opciones
+
+| Opción | Significado | Por defecto |
+|---|---|---|
+| `-u USUARIO` | Cuenta de GitHub | `RafaUMH2110` |
+| `-r "LISTA"` | Repos, separados por espacios | `"code apps"` |
+| `-o CARPETA` | Carpeta que contendrá los clones | `~/RafaUMH2110` |
+| `-p` | Sube (`git push`) los commits locales pendientes | — |
+| `-n` | Simulación: solo hace `fetch` y cuenta qué haría | — |
+| `-h`, `--help` | Ayuda | — |
+
+## Qué hace con un repo que ya existe
+
+| Situación | Qué hace |
+|---|---|
+| Al día | Lo indica, sin tocar nada |
+| GitHub tiene commits nuevos | `pull --rebase --autostash`: trae lo nuevo y mantiene lo tuyo encima |
+| Cambios sin commit | Los guarda (autostash), actualiza y los vuelve a aplicar |
+| Commits locales sin subir | Los conserva y los anota en el resumen; con `-p` los sube |
+| Tus cambios sin commit chocan con lo nuevo | Quedan a salvo en `git stash list`; el repo se marca con `!` y se dice qué resolver |
+| Tus commits chocan con los de GitHub | Cancela el rebase y deja el repo como estaba; hay que resolverlo a mano |
+| Operación a medias (rebase, merge) o conflictos sin resolver | No lo toca y explica cómo terminarla o cancelarla |
+| HEAD suelto, rama sin remota o carpeta que no es un repo | No lo toca y lo avisa |
+| Ficheros sin seguir | Los menciona y no los toca |
+
+Cada repo aparece en el resumen final con su estado (`✓` correcto, `↻` simulación, `!` o `✗` requiere atención). Códigos de salida: `0` todo bien · `1` algún repo con aviso o error · `2` opción desconocida.
+
+## Notas
+
+- Reescribir con rebase afecta solo a tus commits locales **no subidos**. Si ya los habías subido, usa `git pull` normal.
+- En un repo privado, inicia sesión antes (`gh auth login`) o configura un token en las credenciales de git.
+- `clonar-code.sh` ([`../clonar-code/`](../clonar-code/instrucciones-clonar-code.md)) hace algo parecido para `code` con comprobación de directorios y `--cron`; este script es el equivalente genérico para varios repos.
+- El commit automático del portal en `apps` (`Update artifacts portal (auto-sync)`) se integra sin problema con el rebase.

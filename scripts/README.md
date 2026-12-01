@@ -26,6 +26,8 @@ Scripts para clonar los repos públicos de `RafaUMH2110`, desplegar sus apps web
 | | `MANUAL.md`, `README.md`, `vscode-ejemplo/` | Manual detallado, resumen y ejemplos de `launch.json` / `tasks.json` |
 | `clonar-code/` | `clonar-code.sh` | Clona o actualiza el repo `code` **completo** (sin sparse; completa un clon parcial), informa de los directorios nuevos (p. ej. `telemetria/home/…`) y comprueba que existen los exigidos. `--cron` para programarlo |
 | | `instrucciones-clonar-code.md` | Guía de `clonar-code.sh` |
+| `clonar-todo/` | `clonar-todo.sh` | Clona o actualiza varios repos completos de `RafaUMH2110` (por defecto `code` y `apps`) en `~/RafaUMH2110/`. Con cambios locales no se rinde: guarda tus cambios (autostash), actualiza con rebase y los reaplica; avisa de commits sin subir (`-p` los sube) y de conflictos; `-n` simula |
+| | `instrucciones-clonar-todo.md` | Guía de `clonar-todo.sh` |
 | `mac/` | `clonar-repo.sh` | Para macOS: clona (o actualiza con `git pull --ff-only`) un repo de GitHub en `/Users/rafa/Repos`. Por defecto `RafaUMH2110/code`; admite otro como argumento (`./clonar-repo.sh RafaUMH2110/apps`). Usa `gh` si está autenticado y, si no, `git` por HTTPS |
 | `mantenimiento-repos/` | `auditar-repos.py` | Revisa los repos de `RafaUMH2110` (secretos, ramas sin integrar, ficheros grandes y duplicados, workflows, enlaces rotos) sin modificar nada. Ver su README y el artifact de mantenimiento |
 | | `README.md` | Guía de uso y de la rutina de mantenimiento |
