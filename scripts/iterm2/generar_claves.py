@@ -191,10 +191,10 @@ def main():
                     print("  «%s» tiene «incluir = no» en la hoja: ponlo en «si» y "
                           "vuelve a exportar." % fila["nombre"])
                 elif not fila:
-                    parecidos = [f["nombre"] for f in posibles if p.lower() in f["nombre"].lower()]
+                    parecidos = sorted({f["nombre"] for f in posibles if p.lower() in f["nombre"].lower()})
                     print("  «%s» no es el nombre de ninguna fila%s" % (
                         p, (". ¿Querías %s?" % " o ".join(parecidos)) if parecidos else "."))
-        incluidos = sorted(f["nombre"] for f in posibles if f["_incluir"])
+        incluidos = sorted({f["nombre"] for f in posibles if f["_incluir"]})
         if incluidos:
             print("Nombres que admite --solo: %s" % ", ".join(incluidos))
         sys.exit(1)
