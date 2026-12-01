@@ -6,6 +6,10 @@ Lo usan generar_perfiles.py y generar_claves.py, para que ambos entiendan
 exactamente lo mismo por un CSV.
 
 El CSV se exporta desde la hoja de cálculo (pestaña «Servidores»).
+Se acepta tal como lo guarde cada programa:
+  · separado por comas, punto y coma (Excel en español) o tabuladores;
+  · en UTF-8 (Google Sheets, Numbers, «CSV UTF-8» de Excel), Mac Roman
+    («CSV» de Excel para Mac) o Windows-1252 («CSV» de Excel para Windows).
 Las columnas se leen POR EL NOMBRE DE LA CABECERA, no por su posición:
 puedes reordenarlas, añadir otras (se ignoran) u omitir las opcionales.
 Las líneas en blanco y las que empiezan por «#» se ignoran.
@@ -108,22 +112,74 @@ def hex_de_color(valor: str, grupo: str) -> str:
 
 
 # -------------------------------------------------------------------- lectura
+# Letras que aparecen en un inventario en español. Sirven para decidir entre
+# Mac Roman y Windows-1252, que aceptan cualquier byte y por eso nunca fallan:
+# el que dé más letras de estas es el que tiene sentido.
+_LETRAS_ESPERADAS = set("áéíóúÁÉÍÓÚñÑüÜ·—–«»ºª€")
+
+
+def _decodificar(bruto: bytes):
+    """Bytes del archivo -> (texto, nombre de la codificación).
+
+    UTF-8 va primero: es lo que dejan Google Sheets y Numbers, y un archivo
+    que no lo es casi nunca pasa por UTF-8 válido. Si falla, el archivo viene
+    de Excel: Mac Roman (Excel para Mac) o Windows-1252 (Excel para Windows).
+    Ejemplo real: «lorca · sctr» en Mac Roman guarda el «·» como el byte 0xE1,
+    que en Windows-1252 sería «á»."""
+    try:
+        return bruto.decode("utf-8-sig"), "UTF-8"
+    except UnicodeDecodeError:
+        pass
+    candidatos = []
+    for cod, nombre in (("mac_roman", "Mac Roman"), ("cp1252", "Windows-1252")):
+        try:
+            texto = bruto.decode(cod)
+        except UnicodeDecodeError:
+            continue
+        puntos = sum(c in _LETRAS_ESPERADAS for c in texto)
+        candidatos.append((puntos, texto, nombre))
+    if not candidatos:
+        raise ErrorInventario("No sé leer la codificación del CSV: guárdalo como "
+                              "«CSV UTF-8» desde la hoja de cálculo.")
+    puntos, texto, nombre = max(candidatos, key=lambda c: c[0])
+    return texto, nombre
+
+
+def _separador(linea_cabecera: str) -> str:
+    """El separador es el que parte la cabecera en más columnas conocidas.
+    (csv.Sniffer se equivoca con cabeceras como esta, sin comillas.)"""
+    mejor, mejor_n = ",", -1
+    for sep in (",", ";", "\t"):
+        campos = next(csv.reader([linea_cabecera], delimiter=sep))
+        n = sum(_clave_cabecera(c) in COLUMNAS for c in campos)
+        if n > mejor_n:
+            mejor, mejor_n = sep, n
+    return mejor
+
+
 def leer(ruta: str):
     """Devuelve (filas, errores, avisos). Las filas incluyen las excluidas,
     marcadas con fila['_incluir'] = False."""
-    with open(ruta, encoding="utf-8-sig", newline="") as f:
-        bruto = f.read()
+    with open(ruta, "rb") as f:
+        texto, codificacion = _decodificar(f.read())
 
-    utiles = [l for l in bruto.splitlines()
+    utiles = [l for l in texto.splitlines()
               if l.strip() and not l.lstrip().startswith("#")]
     if not utiles:
         raise ErrorInventario("El CSV no tiene ninguna línea útil.")
 
-    lector = csv.reader(io.StringIO("\n".join(utiles)))
+    sep = _separador(utiles[0])
+    lector = csv.reader(io.StringIO("\n".join(utiles)), delimiter=sep)
     crudo = list(lector)
     cabecera = [_clave_cabecera(c) for c in crudo[0]]
 
     errores, avisos = [], []
+    if codificacion != "UTF-8" or sep != ",":
+        # No es un error: se lee bien. Se dice para que no sorprenda.
+        nombres_sep = {",": "comas", ";": "punto y coma", "\t": "tabuladores"}
+        avisos.append("CSV leído como %s, separado por %s (así lo guarda Excel). "
+                      "Todo bien; si prefieres el formato estándar, guárdalo como "
+                      "«CSV UTF-8»." % (codificacion, nombres_sep[sep]))
     faltan = [c for c in OBLIGATORIAS if c not in cabecera]
     if faltan:
         raise ErrorInventario(

@@ -5,6 +5,7 @@ generar_perfiles.py · Genera los perfiles de iTerm2 y la configuración SSH
 a partir del inventario en CSV.
 
     python3 generar_perfiles.py                      # solo genera y valida
+    python3 generar_perfiles.py --dry-run            # lo mismo
     python3 generar_perfiles.py --instalar           # ...y lo instala
     python3 generar_perfiles.py --csv otra_hoja.csv
 
@@ -464,9 +465,15 @@ def main():
                          "sesiones locales; por defecto, datos/maquina.txt")
     ap.add_argument("--instalar", action="store_true",
                     help="copia el resultado a iTerm2 y a ~/.ssh/config.d/")
+    # Sin --instalar ya es un ensayo: --dry-run se acepta para que funcione
+    # igual que en generar_claves.py y limpiar_ssh.py, y no da error.
+    ap.add_argument("--dry-run", action="store_true",
+                    help="solo generar y validar (es lo que se hace sin --instalar)")
     ap.add_argument("--sin-globales", action="store_true",
                     help="no escribir el bloque «Host *» de opciones comunes")
     a = ap.parse_args()
+    if a.dry_run and a.instalar:
+        sys.exit("ERROR: --dry-run y --instalar a la vez no tienen sentido: elige uno.")
 
     fuentes = leer_fuentes(a.fuentes_csv)
     if a.lista_fuentes:

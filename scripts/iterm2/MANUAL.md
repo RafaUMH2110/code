@@ -671,6 +671,19 @@ ignoran, con un aviso— u omitir las opcionales. Solo `nombre` y `direccion` so
 obligatorias. La columna `incluir` hace de comentario: las filas con `no` no generan
 nada. La leyenda completa está en la pestaña **Leyenda** de la hoja.
 
+**Vale el CSV de cualquier programa, sin elegir opciones al guardar.** Los scripts
+reconocen solos el separador (coma, punto y coma o tabulador) y la codificación:
+
+| Lo guardas con… | Sale | Se lee |
+|---|---|---|
+| Google Sheets, Numbers, Excel «CSV UTF-8» | UTF-8, comas | sin aviso |
+| Excel para Mac «CSV» | Mac Roman, `;` en español | con un aviso informativo |
+| Excel para Windows «CSV» | Windows-1252, `;` en español | con un aviso informativo |
+
+Antes no era así: un CSV de Excel para Mac daba «Faltan columnas obligatorias:
+nombre, direccion» (por el `;`) o `UnicodeDecodeError ... byte 0xe1` (el `·` de
+«lorca · sctr» en Mac Roman). Si ves esos mensajes, actualiza el kit.
+
 ### 7.2 Valida antes de escribir
 
 `generar_perfiles.py` revisa el lote completo y no escribe nada si hay errores:
