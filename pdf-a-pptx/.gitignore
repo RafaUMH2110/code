@@ -15,6 +15,10 @@ __pycache__/
 *.pptx
 guion*.json
 
+# …pero las plantillas sí se versionan, incluido el .pptx del que heredan patrón
+!plantillas/*.json
+!plantillas/*.pptx
+
 # Sistema
 .DS_Store
 Thumbs.db

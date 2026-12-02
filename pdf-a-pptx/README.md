@@ -8,6 +8,9 @@ merece una diapositiva y devuelve un guion estructurado; el script lo convierte 
 `.pptx` con portada, índice, separadores de bloque, diapositivas de contenido, comparaciones
 a dos columnas, citas destacadas, notas del ponente y cierre.
 
+El **aspecto** se elige con una plantilla (`--plantilla`), y una plantilla se puede sacar
+automáticamente de una presentación que ya tengas (`--crear-plantilla`).
+
 ```
 PDF ──► lectura por lotes ──► modelo (salida JSON validada) ──► guion ──► .pptx
          (nativa o texto)         reintentos y control de truncado        python-pptx
@@ -90,7 +93,11 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--tono` | `docente, claro y concreto` | Cómo se redacta |
 | `--sin-notas` / `--sin-indice` / `--sin-cierre` | — | Quitan esas partes |
 | `--figuras` | no | Intenta llevar imágenes del PDF a las diapositivas |
-| `--color` | `1F3864` | Color principal en hexadecimal; el acento se deriva de él |
+| `--plantilla` | la incorporada | Plantilla de diseño, por nombre o por ruta |
+| `--listar-plantillas` | — | Muestra las plantillas disponibles y termina |
+| `--crear-plantilla PPTX` | — | Deduce una plantilla de una presentación existente y termina |
+| `--nombre-plantilla` | el del fichero | Nombre de la plantilla creada |
+| `--color` | el de la plantilla | Color principal en hexadecimal; manda sobre la plantilla |
 | `--guion-salida` / `--desde-guion` | — | Las dos fases descritas arriba |
 | `-v`, `--verbose` | — | Registro detallado |
 
@@ -111,7 +118,46 @@ corresponde `--effort`. El script lo respeta:
 
 ---
 
-## 4. Cómo funciona por dentro
+## 4. Plantillas
+
+Una plantilla es un **JSON con el aspecto**: colores, tipografías, tamaños, márgenes, si la
+portada es oscura, si hay etiqueta de sección sobre el título, si cada diapositiva termina
+con una banda de remate y qué pone el pie.
+
+```bash
+python pdf_a_pptx.py --listar-plantillas
+python pdf_a_pptx.py apunte.pdf --plantilla umh-azul
+python pdf_a_pptx.py --crear-plantilla presentacion.pptx --nombre-plantilla mi-estilo
+```
+
+Las que vienen en `plantillas/`:
+
+| Plantilla | Aspecto |
+|---|---|
+| *(ninguna)* | Diseño incorporado: azul oscuro sobre blanco, filete de acento bajo el título |
+| `clasica` | El mismo diseño incorporado, en fichero, para copiarlo y retocarlo |
+| `umh-azul` | Azul marino `0B2545`, Calibri, portada y cierre oscuros, etiqueta de sección y banda de remate |
+
+**Dónde viven.** El script busca primero en `DIR_PLANTILLAS`
+(`/Users/rafa/Programas/tmp/plantillas_pptx`) y después en la carpeta `plantillas/` que hay
+junto al script, así que funciona igual en otro equipo. Las presentaciones generadas van a
+`DIR_SALIDAS` (`/Users/rafa/Programas/tmp/salidas_pptx`) cuando `-o` es un nombre suelto;
+si se indica una ruta con carpeta, se respeta, y si esa carpeta no se puede crear, el
+`.pptx` se escribe junto al PDF. Las dos rutas están al principio del script.
+
+**Crear una a partir de una presentación tuya.** `--crear-plantilla` mira los colores,
+tipografías y tamaños más repetidos y reparte los papeles: el color de los fondos oscuros
+pasa a ser el principal, el que aparece a la vez como texto y como relleno es el acento, el
+texto corto que se repite en todas las diapositivas se convierte en el pie… Es una
+deducción: el JSON queda listo para abrirlo y ajustarlo.
+
+**Heredar un patrón de PowerPoint.** Si en la plantilla pones `"base_pptx": "patron.pptx"`,
+la presentación se construye sobre ese fichero: hereda su patrón, su tema y sus fondos (un
+logotipo en el patrón, por ejemplo) y se borran sus diapositivas.
+
+---
+
+## 5. Cómo funciona por dentro
 
 1. **Análisis del PDF.** Páginas, tamaño y texto extraíble (muestreando 10 páginas, no el
    documento entero). Si hay menos de ~180 caracteres por página se considera escaneado.
@@ -150,14 +196,16 @@ corresponde `--effort`. El script lo respeta:
 
 ---
 
-## 5. Personalizar el resultado
+## 6. Personalizar el resultado
 
-Todo en el bloque de configuración del script:
+Lo visual va en la plantilla (sección 4). En el bloque de configuración del script quedan:
 
 - **Autoría del pie** (`AUTORIA`): nombre, departamento, correo y la leyenda
   «Generado con IA · Revisado por el autor», que aparece en la portada y en el cierre.
-- **Diseño** (`DISENO`): colores, tipografías, márgenes y las viñetas de cada nivel.
-  El color principal también se puede cambiar por llamada con `--color`.
+- **Carpetas** (`DIR_PLANTILLAS`, `DIR_SALIDAS`).
+- **Plantilla incorporada** (`PLANTILLA_BASE`): el diseño que se usa cuando no se indica
+  ninguna, y la base sobre la que se funden las demás: una plantilla solo necesita incluir
+  las claves que cambia.
 - **Instrucciones al modelo** (`prompt_sistema`): las diez reglas de redacción. Es la
   palanca más potente: cambiar ahí «máximo 6 puntos» o el criterio de los títulos afecta a
   todas las presentaciones.
@@ -167,7 +215,7 @@ Todo en el bloque de configuración del script:
 
 ---
 
-## 6. Limitaciones
+## 7. Limitaciones
 
 - **Revisa siempre el resultado.** Lo redacta un modelo de lenguaje: acierta mucho, pero los
   errores molestos son los silenciosos (una cifra mal copiada, un matiz invertido). Por eso
@@ -180,13 +228,16 @@ Todo en el bloque de configuración del script:
   el modo `texto`. Al terminar se muestran los tokens de la sesión; para pasarlos a euros,
   mira el precio por millón de tokens de tu modelo.
 
-## 7. Estado de verificación
+## 8. Estado de verificación
 
 Probado de punta a punta con un cliente de API simulado (sin llamadas reales): conversión
 completa por lotes, modo texto y modo documento, rango de páginas, PDF escaneado, reintentos
 ante 429/529, respuesta truncada, rechazo del modelo, falta de clave, argumentos inválidos,
-reconstrucción desde el guion JSON y comportamiento de los parámetros de muestreo según la
-generación del modelo. Las diapositivas resultantes se revisaron convirtiéndolas a PDF.
+reconstrucción desde el guion JSON, comportamiento de los parámetros de muestreo según la
+generación del modelo, carga y validación de plantillas, `--crear-plantilla` (incluida la
+ida y vuelta: generar con una plantilla, deducirla del resultado y volver a generar) y la
+resolución de la carpeta de salidas. Las diapositivas resultantes se revisaron
+convirtiéndolas a PDF.
 **Pruébalo con tu clave y un PDF tuyo antes de usarlo en clase.**
 
 ---

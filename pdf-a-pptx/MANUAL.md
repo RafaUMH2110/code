@@ -18,12 +18,14 @@ El [README](README.md) es la referencia breve; este manual explica el día a dí
 9. Ajustar el contenido de la presentación
 10. Los cinco tipos de diapositiva
 11. Editar el guion a mano
-12. Personalizar el diseño y la autoría
-13. Coste y consumo de tokens
-14. Qué revisar siempre antes de usar la presentación
-15. Problemas frecuentes
-16. Limitaciones conocidas
-17. Referencia rápida
+12. Plantillas de diseño
+13. Crear una plantilla a partir de una presentación tuya
+14. Personalizar lo que no está en la plantilla
+15. Coste y consumo de tokens
+16. Qué revisar siempre antes de usar la presentación
+17. Problemas frecuentes
+18. Limitaciones conocidas
+19. Referencia rápida
 
 ---
 
@@ -255,6 +257,7 @@ El modelo elige el tipo según el contenido; no hay que pedirlo.
 | **portada** | Banda de color, título, subtítulo y tu autoría | Siempre, la primera |
 | **sección** | Fondo de color con número grande | Al empezar un bloque temático |
 | **contenido** | Título, subtítulo y puntos con tres niveles de sangría | El caso normal |
+| **remate** | Banda al pie con la idea de cierre, si la plantilla lo pide | En las de contenido y dos columnas |
 | **dos columnas** | Dos bloques con encabezado | Comparaciones, antes/después, ventajas/inconvenientes |
 | **cita** | Texto grande en cursiva sobre fondo suave | Definiciones e ideas que deben quedar grabadas |
 | **cierre** | Ideas para recordar y la leyenda de autoría | Siempre, la última |
@@ -297,36 +300,167 @@ El JSON de `--guion-salida` tiene esta forma:
 | `subtitulo` | Apoyo del título. En `dos_columnas`, los dos encabezados separados por ` \| `. En `cita`, la fuente |
 | `nivel` | Sangría del punto: 0 principal, 1 detalle, 2 matiz |
 | `columna` | Solo en `dos_columnas`: 0 izquierda, 1 derecha |
+| `remate` | Frase de cierre; las plantillas que lo pidan la dibujan en una banda al pie |
 | `notas` | Notas del ponente (no se ven en la proyección) |
 | `pagina` | Página del PDF de origen; la usa `--figuras` para buscar la imagen |
+| `seccion` | Bloque temático al que pertenece; se usa como etiqueta sobre el título |
 
 Puedes borrar diapositivas, reordenarlas, cambiar textos o añadir una a mano. Guarda y
 reconstruye con `--desde-guion`. Si el JSON tiene un error de sintaxis, el script dice en
 qué línea está.
 
+El campo `seccion` se rellena solo: cada diapositiva hereda el título de la última de tipo
+`seccion` que haya por encima. Si lo escribes a mano, se respeta.
+
 ---
 
-## 12. Personalizar el diseño y la autoría
+## 12. Plantillas de diseño
 
-Todo está en el **bloque de configuración del principio del script**, antes del código:
+Una plantilla es un **fichero JSON con el aspecto** de la presentación. Decide los colores,
+la tipografía, los tamaños de letra, los márgenes y unos cuantos detalles de maqueta: si la
+portada es oscura, si hay una etiqueta con el bloque temático sobre el título, si cada
+diapositiva termina con una banda de remate y qué pone el pie.
+
+```bash
+python pdf_a_pptx.py --listar-plantillas
+python pdf_a_pptx.py apunte.pdf --plantilla umh-azul
+```
+
+### Las que vienen de serie
+
+| Plantilla | Aspecto |
+|---|---|
+| *(ninguna)* | Diseño incorporado: azul oscuro sobre blanco, filete de acento bajo el título, sin etiquetas ni bandas |
+| `clasica` | El mismo diseño, pero en fichero: cópialo para hacer el tuyo |
+| `umh-azul` | Azul marino `0B2545` y Calibri, portada y cierre oscuros, etiqueta de sección, banda de remate y pie con asignatura |
+
+### Dónde se guardan
+
+El script busca las plantillas, por este orden, en:
+
+1. `/Users/rafa/Programas/tmp/plantillas_pptx` (la constante `DIR_PLANTILLAS`)
+2. la carpeta `plantillas/` que está junto al script
+
+Así puedes tener las tuyas fuera del repositorio y, aun así, llevarte el proyecto a otro
+equipo sin que deje de funcionar. `--plantilla` también acepta una ruta completa.
+
+Las presentaciones generadas se escriben en `/Users/rafa/Programas/tmp/salidas_pptx`
+(la constante `DIR_SALIDAS`) cuando `-o` es un nombre suelto:
+
+```bash
+python pdf_a_pptx.py apunte.pdf                      # → salidas_pptx/apunte.pptx
+python pdf_a_pptx.py apunte.pdf -o tema3.pptx        # → salidas_pptx/tema3.pptx
+python pdf_a_pptx.py apunte.pdf -o ~/Escritorio/x.pptx   # → donde tú digas
+```
+
+Si esa carpeta no se puede crear (otro equipo, sin permisos), el `.pptx` se escribe junto al
+PDF y la ruta completa se muestra al terminar. Las dos constantes están al principio del
+script.
+
+### Qué lleva dentro una plantilla
+
+Solo hacen falta las claves que cambies: el resto se heredan de la plantilla incorporada.
+
+| Bloque | Claves | Para qué |
+|---|---|---|
+| `diapositiva` | `ancho_pulgadas`, `alto_pulgadas`, `margen` | Formato y márgenes |
+| `colores` | `principal`, `acento`, `acento_claro`, `sobre_oscuro`, `texto_sobre_oscuro`, `tarjeta_oscura`, `tarjeta`, `banda`, `texto`, `texto_suave`, `fondo` | Paleta, en hexadecimal sin `#` |
+| `tipografia` | `titulos`, `cuerpo` | Tipos de letra |
+| `tamanos` | `titulo_portada`, `subtitulo_portada`, `kicker`, `titulo`, `subtitulo`, `cuerpo`, `cuerpo_minimo`, `cita`, `banda`, `pie` | Cuerpos en puntos. `cuerpo` es el máximo del texto de los puntos y `cuerpo_minimo` el mínimo al que puede bajar si hay mucho texto |
+| `estilo` | `portada_oscura`, `cierre_oscuro`, `kicker`, `filete`, `banda_remate`, `tarjetas_columnas`, `encabezado_columna` (`suave` o `solido`), `numero_diapositiva`, `vinetas` | Detalles de maqueta |
+| `pie` | — | Texto del pie. Admite `{titulo}`, `{asignatura}`, `{autor}`, `{departamento}`, `{email}` y `{fecha}` |
+| `asignatura` | — | Lo que rellena `{asignatura}`; también sale sobre el título de la portada |
+| `base_pptx` | — | `.pptx` del que heredar patrón y tema (ver más abajo) |
+
+Para hacer una variante, copia `plantillas/umh-azul.json`, cámbiale el nombre del fichero y
+toca lo que quieras. Un ejemplo mínimo, que solo cambia el color y la tipografía:
+
+```json
+{
+  "nombre": "granate",
+  "descripcion": "Como umh-azul pero en granate y con Georgia en los títulos",
+  "colores": { "principal": "7A1F3D", "acento": "A33B5C" },
+  "tipografia": { "titulos": "Georgia" },
+  "estilo": { "portada_oscura": true, "kicker": true, "banda_remate": true }
+}
+```
+
+Para una prueba rápida de color no hace falta tocar nada: `--color 7A1F3D` sustituye al
+color principal de la plantilla que estés usando.
+
+### Heredar el patrón de un PowerPoint
+
+Si pones `"base_pptx": "patron.pptx"` (una ruta relativa se busca junto al JSON), la
+presentación se construye **sobre ese fichero**: hereda su patrón, su tema y sus fondos —un
+logotipo en el patrón, por ejemplo— y se borran sus diapositivas. El resto del diseño lo
+siguen poniendo las claves de la plantilla.
+
+---
+
+## 13. Crear una plantilla a partir de una presentación tuya
+
+```bash
+python pdf_a_pptx.py --crear-plantilla Ingenieria_de_prompts.pptx --nombre-plantilla mi-estilo
+```
+
+El script recorre la presentación y reparte los papeles:
+
+- el color de los **fondos oscuros** pasa a ser el principal (y si no hay ninguno, el del
+  texto más grande);
+- el color que aparece **a la vez como texto y como relleno** es el acento, porque así se
+  usan las etiquetas, los iconos y los encabezados;
+- el color de texto oscuro más repetido es el del cuerpo, y el gris azulado, el suave;
+- los rellenos muy claros son las tarjetas y la banda;
+- el **texto corto que se repite en casi todas las diapositivas** es el pie; si lleva un «·»,
+  la última parte se guarda como `asignatura` y el pie queda como `{titulo} · {asignatura}`,
+  para que siga valiendo en otras presentaciones;
+- los tamaños de letra habituales se reparten entre portada, título, cuerpo y pie.
+
+Termina escribiendo el JSON en la carpeta de plantillas y resumiendo lo que ha deducido:
+
+```
+✓ Plantilla «mi-estilo» creada en /Users/rafa/Programas/tmp/plantillas_pptx/mi-estilo.json
+
+  Tipografía   Calibri
+  Principal    #0B2545      Acento   #1F5FA8
+  Texto        #1B2A3A      Suave    #5B6B7C
+  Tarjeta      #F5F8FC      Banda    #EAF2FB
+  Portada      oscura
+  Pie          «{titulo} · {asignatura}»
+```
+
+**Es una deducción, no una copia.** Reproduce la paleta y la tipografía, no la maqueta: las
+tarjetas con iconos, las flechas entre bloques o las tablas de la presentación original no
+se replican, porque el script dibuja sus propios tipos de diapositiva. Abre el JSON y ajusta
+lo que no encaje, sobre todo los tamaños de letra.
+
+---
+
+## 14. Personalizar lo que no está en la plantilla
+
+Lo visual va en la plantilla. En el **bloque de configuración del principio del script**
+quedan las cosas que no cambian de una presentación a otra:
 
 - **`AUTORIA`** — nombre, departamento, correo y la leyenda del pie. Cámbialo una vez y vale
   para todas las presentaciones.
-- **`DISENO`** — colores, tipografías, márgenes y las viñetas de cada nivel. El color
-  principal también se puede cambiar por llamada con `--color 7A1F3D`; el de acento se
-  calcula a partir de él.
-- **`prompt_sistema`** — las diez reglas que recibe el modelo: longitud de los títulos,
+- **`DIR_PLANTILLAS` y `DIR_SALIDAS`** — las dos carpetas de trabajo.
+- **`PLANTILLA`** — la plantilla que se usa cuando no pasas `--plantilla`. Déjala en `""`
+  para la incorporada, o pon `"umh-azul"` si quieres que sea la de siempre.
+- **`PLANTILLA_BASE`** — el diseño incorporado y, a la vez, la base sobre la que se funden
+  las plantillas: por eso un JSON solo necesita las claves que cambia.
+- **`prompt_sistema`** — las once reglas que recibe el modelo: longitud de los títulos,
   número de puntos, cuándo usar cada tipo de diapositiva, qué datos conservar literales. Es
   la palanca más potente: un cambio ahí afecta a todo lo que generes.
 - **`MAX_PUNTOS_POR_DIAPOSITIVA`**, **`PAGINAS_POR_LOTE`**, **`REINTENTOS`** y los topes de
   tokens, por si quieres otro comportamiento por defecto.
 
-La tipografía es Arial porque existe en los tres sistemas. Si la presentación es solo para tu
-equipo, cámbiala en `DISENO` por la corporativa.
+La tipografía por defecto es Arial porque existe en los tres sistemas. Calibri (la de
+`umh-azul`) está en Windows y en macOS con Office; si abres la presentación en un equipo sin
+ella, PowerPoint la sustituye por otra parecida.
 
 ---
 
-## 13. Coste y consumo de tokens
+## 15. Coste y consumo de tokens
 
 Al terminar, el script informa de los tokens de la sesión. **No los convierte a euros** a
 propósito: las tarifas cambian y una cifra escrita en el código sería una cifra falsa.
@@ -352,7 +486,7 @@ informe: haz una primera prueba con `--paginas 1-10` antes de lanzar un document
 
 ---
 
-## 14. Qué revisar siempre antes de usar la presentación
+## 16. Qué revisar siempre antes de usar la presentación
 
 Las diapositivas las ha redactado un modelo de lenguaje. Acierta mucho, pero los fallos que
 más molestan son los silenciosos. Antes de proyectar:
@@ -370,7 +504,7 @@ script, la segunda la pones tú.
 
 ---
 
-## 15. Problemas frecuentes
+## 17. Problemas frecuentes
 
 | Síntoma | Causa y solución |
 |---|---|
@@ -386,14 +520,18 @@ script, la segunda la pones tú.
 | `No puedo escribir «x.pptx»` | Lo tienes abierto en PowerPoint; ciérralo |
 | Sale muy poca cosa del PDF | Puede ser escaneado: mira la primera línea del informe y prueba `--modo documento` con un modelo más capaz |
 | Las figuras no aparecen con `--figuras` | Son vectoriales (habitual en LaTeX): solo se extraen imágenes de mapa de bits |
-| Demasiado texto en una diapositiva | Baja `MAX_PUNTOS_POR_DIAPOSITIVA` en la configuración, o edita el guion |
+| Demasiado texto en una diapositiva | Baja `MAX_PUNTOS_POR_DIAPOSITIVA` en la configuración, o `tamanos.cuerpo` en la plantilla |
+| `No encuentro la plantilla «x»` | Mira `--listar-plantillas`; el nombre es el del fichero sin `.json` |
+| La plantilla no cambia nada | ¿Has escrito bien el nombre? El informe final dice qué plantilla se ha usado |
+| El .pptx no aparece donde esperaba | Con un nombre suelto va a `DIR_SALIDAS`; la ruta completa sale al terminar |
+| La letra se ve distinta al abrirlo | El equipo no tiene la tipografía de la plantilla; cámbiala por Arial |
 | Se repiten ideas entre bloques | Sube `--paginas-por-lote` para que el modelo vea más contexto de una vez |
 
 Con `-v` se ve el detalle de cada llamada, útil para saber dónde falla.
 
 ---
 
-## 16. Limitaciones conocidas
+## 18. Limitaciones conocidas
 
 - **Figuras vectoriales**: `--figuras` solo recupera imágenes de mapa de bits. En modo
   `documento` el modelo sí entiende las vectoriales y las describe en los puntos, pero no se
@@ -403,10 +541,14 @@ Con `-v` se ve el detalle de cada llamada, útil para saber dónde falla.
   blanco. Eso garantiza que se vean igual en cualquier equipo, pero no aplica una plantilla
   `.potx` existente.
 - **Un PDF por ejecución**: para juntar varios documentos, únelos antes en un solo PDF.
+- **Las plantillas copian el estilo, no la maqueta**: `--crear-plantilla` recupera la paleta,
+  la tipografía y los tamaños, pero no las composiciones de la presentación original (tarjetas
+  con iconos, flechas entre bloques, tablas). El script dibuja siempre sus propios tipos de
+  diapositiva.
 
 ---
 
-## 17. Referencia rápida
+## 19. Referencia rápida
 
 ```bash
 # Básico
@@ -425,6 +567,12 @@ python pdf_a_pptx.py apunte.pdf --paginas 8-30
 # Contenido
 python pdf_a_pptx.py apunte.pdf --max-diapositivas 15 --publico "alumnos de primero"
 python pdf_a_pptx.py apunte.pdf --sin-notas --sin-cierre
+
+# Plantillas
+python pdf_a_pptx.py --listar-plantillas
+python pdf_a_pptx.py apunte.pdf --plantilla umh-azul
+python pdf_a_pptx.py apunte.pdf --plantilla umh-azul --color 7A1F3D
+python pdf_a_pptx.py --crear-plantilla presentacion.pptx --nombre-plantilla mi-estilo
 
 # Dos fases
 python pdf_a_pptx.py apunte.pdf --guion-salida guion.json
