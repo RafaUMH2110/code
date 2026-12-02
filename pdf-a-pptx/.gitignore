@@ -1,0 +1,20 @@
+# Claves y configuración local
+.env
+
+# Entorno virtual
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+
+# Resultados de las conversiones (no son código)
+*.pptx
+guion*.json
+
+# Sistema
+.DS_Store
+Thumbs.db

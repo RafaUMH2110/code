@@ -4,7 +4,7 @@ Ejemplos de código y aplicaciones en Python, organizados por sistema operativo.
 
 ## Organización
 
-En la raíz hay tres carpetas por sistema operativo (las apps de escritorio), una carpeta para lo que es idéntico en los tres (`generador-apps/`) y las carpetas de herramientas (`scripts/`, `telemetria/`).
+En la raíz hay tres carpetas por sistema operativo (las apps de escritorio), carpetas para lo que es idéntico en los tres (`generador-apps/`, `pdf-a-pptx/`) y las carpetas de herramientas (`scripts/`, `telemetria/`).
 
 ```
 code/
@@ -15,6 +15,7 @@ code/
 ├── linux/
 │   └── notas-rapidas/          ← app «Notas Rápidas» (.deb para Debian, Ubuntu y Mint)
 ├── generador-apps/             ← generador de apps web con IA (el mismo en los tres sistemas)
+├── pdf-a-pptx/                 ← conversor de PDF a PowerPoint con IA (el mismo en los tres sistemas)
 ├── scripts/                    ← instaladores, informes del colector, mantenimiento de repos, iTerm2
 ├── docs/                       ← guías y documentos generales (parches en git, traspasos…)
 └── telemetria/                 ← scripts Python de telemetría
@@ -68,6 +69,7 @@ Abre `code.code-workspace` (menú *Archivo → Abrir workspace desde archivo*): 
 |---|---|---|---|---|
 | **notas-rapidas** | Bloc de notas de escritorio. Se ejecuta con doble clic. Versiones por toolkit en macOS, Windows y Linux: Tkinter (`app_tk/`), pywebview con interfaz HTML (`app_web/`), PySide6 (`app_pyside6/`), wxPython (`app_wx/`) y Toga (`app_toga/`); solo en macOS, además, PyObjC (`app_pyobjc/`) | [manual](macos/notas-rapidas/MANUAL_VSCODE.md) | [manual](windows/notas-rapidas/MANUAL_VSCODE_WINDOWS.md) | [manual](linux/notas-rapidas/MANUAL_VSCODE_LINUX.md) |
 | **generador-apps** | Script en Python que genera o modifica apps web de un solo HTML con la API de Anthropic u OpenAI. Tres versiones: `python-app-api-anthropic/`, `mejora-de-codigo/` y `optimizada-vscode/` (la recomendada) | [README](generador-apps/README.md) (igual en los tres sistemas) | ← | ← |
+| **pdf-a-pptx** | Script en Python que convierte un PDF en una presentación `.pptx` con la API de Anthropic: lee el documento (texto y figuras), redacta el guion de diapositivas y lo monta con portada, índice, secciones, comparaciones y notas del ponente. Con `.vscode/` para ejecutarlo con F5 | [manual](pdf-a-pptx/MANUAL.md) (igual en los tres sistemas) | ← | ← |
 
 ## Otras carpetas
 

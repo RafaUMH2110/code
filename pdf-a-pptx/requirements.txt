@@ -1,0 +1,11 @@
+# Dependencias de pdf_a_pptx.py
+#   pip install -r requirements.txt
+
+# — Imprescindibles ———————————————————————————————————————————————
+anthropic>=2.13          # SDK oficial de la API de Anthropic (output_config, effort)
+pypdf>=6.0               # leer el PDF, recortar páginas y extraer texto e imágenes
+python-pptx>=1.0         # escribir el fichero .pptx
+
+# — Opcionales (el script funciona sin ellas y avisa si faltan) ————————
+Pillow>=10.0             # necesaria solo con --figuras (medir y validar imágenes)
+python-dotenv>=1.0       # cargar .env; sin ella el script lo lee con un analizador propio

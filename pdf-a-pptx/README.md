@@ -1,0 +1,195 @@
+# pdf-a-pptx
+
+Convierte un **PDF** en una **presentación de PowerPoint** con la API de Anthropic, desde
+VS Code o desde la línea de órdenes. Guía completa de uso en el [manual](MANUAL.md).
+
+El modelo lee el documento (incluidas las figuras, si se le pasa el PDF nativo), decide qué
+merece una diapositiva y devuelve un guion estructurado; el script lo convierte en un
+`.pptx` con portada, índice, separadores de bloque, diapositivas de contenido, comparaciones
+a dos columnas, citas destacadas, notas del ponente y cierre.
+
+```
+PDF ──► lectura por lotes ──► modelo (salida JSON validada) ──► guion ──► .pptx
+         (nativa o texto)         reintentos y control de truncado        python-pptx
+```
+
+---
+
+## 1. Instalación
+
+```bash
+cd pdf-a-pptx
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env               # y pega tu clave dentro
+```
+
+La clave de API se obtiene en [console.anthropic.com](https://console.anthropic.com) → *API
+Keys*. Es **de pago por uso**: hay que tener saldo en la cuenta (la suscripción a Claude es
+otro producto y no sirve). El script lee `ANTHROPIC_API_KEY` del entorno o del `.env`, que
+está excluido por `.gitignore`.
+
+---
+
+## 2. Uso
+
+### Desde VS Code
+
+Abre **esta carpeta** como carpeta raíz (*Archivo → Abrir carpeta…*) para que se apliquen
+`.vscode/launch.json` y `.vscode/tasks.json`. Hay tres formas de lanzarlo:
+
+| Forma | Cómo | Para qué |
+|---|---|---|
+| **F5** | Panel *Ejecutar y depurar* → configuración 1 | Pregunta todo por consola: ruta, modelo, esfuerzo, nº de diapositivas |
+| **F5 con diálogos** | Configuración 3 | Cuadros nativos de VS Code: ruta, modelo, esfuerzo y nº de diapositivas |
+| **Tarea** | *Terminal → Ejecutar tarea…* → `PDF → PPTX` | Convertir sin depurador, con los mismos desplegables |
+
+La configuración 2 convierte **el PDF que tengas abierto** en el editor.
+
+### Desde la línea de órdenes
+
+```bash
+python pdf_a_pptx.py                                   # modo interactivo
+python pdf_a_pptx.py apunte.pdf                        # → apunte.pptx
+python pdf_a_pptx.py apunte.pdf -o tema3.pptx --max-diapositivas 18
+python pdf_a_pptx.py apunte.pdf --modelo claude-opus-5-5 --effort xhigh
+python pdf_a_pptx.py apunte.pdf --paginas 10-25 --modo documento --figuras
+python pdf_a_pptx.py --listar-modelos
+```
+
+### Revisar el guion antes de montar las diapositivas
+
+Dos fases, útil cuando el PDF es importante o largo: el guion en JSON se edita a mano
+(reordenar, reescribir títulos, borrar diapositivas) y el `.pptx` se reconstruye **sin
+volver a llamar a la API**.
+
+```bash
+python pdf_a_pptx.py apunte.pdf --guion-salida guion.json    # 1) cuesta tokens
+python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instantáneo
+```
+
+---
+
+## 3. Parámetros
+
+| Parámetro | Por defecto | Qué hace |
+|---|---|---|
+| `pdf` | — | PDF de entrada (si falta, modo interactivo) |
+| `-o`, `--salida` | `<pdf>.pptx` | Fichero de salida; nunca sobrescribe (añade `-1`, `-2`…) |
+| `--modelo` | `claude-sonnet-5` | Identificador del modelo; admite cualquiera de tu cuenta |
+| `--effort` | `high` | `low`, `medium`, `high`, `xhigh`, `max` o `modelo` (su valor por defecto) |
+| `--max-tokens` | `16000` | Tope de salida por llamada; se duplica solo si la respuesta se trunca |
+| `--modo` | `auto` | `documento` (el modelo ve las figuras), `texto` (más barato) o `auto` |
+| `--paginas` | todas | Rango a convertir, p. ej. `10-25` |
+| `--paginas-por-lote` | `12` | Páginas que se envían en cada llamada |
+| `--contrasena` | — | Si el PDF está protegido |
+| `--max-diapositivas` | `30` | Sin contar portada, índice y cierre |
+| `--idioma` | `español` | Idioma de la presentación |
+| `--publico` | `alumnado universitario` | A quién va dirigida (cambia el nivel de detalle) |
+| `--tono` | `docente, claro y concreto` | Cómo se redacta |
+| `--sin-notas` / `--sin-indice` / `--sin-cierre` | — | Quitan esas partes |
+| `--figuras` | no | Intenta llevar imágenes del PDF a las diapositivas |
+| `--color` | `1F3864` | Color principal en hexadecimal; el acento se deriva de él |
+| `--guion-salida` / `--desde-guion` | — | Las dos fases descritas arriba |
+| `-v`, `--verbose` | — | Registro detallado |
+
+Los valores por defecto están **al principio del script**, en el bloque de configuración,
+junto con la autoría del pie, la tipografía, los colores y los límites de reintentos.
+
+### Sobre `temperature` y `top_p`
+
+En los modelos de la generación 5.x (`claude-sonnet-5`, `claude-opus-5-5`…) la API
+**eliminó** `temperature`, `top_p` y `top_k`; la recomendación oficial es omitirlos y
+controlar el comportamiento con el prompt y con `output_config.effort`, que es a lo que
+corresponde `--effort`. El script lo respeta:
+
+- Con un modelo 5.x envía `effort` y **no** envía los parámetros de muestreo.
+- Si rellenas `PARAMETROS_LEGADO` en la configuración y usas un modelo antiguo
+  (`claude-3-5-sonnet-20241022`, `claude-opus-4-5`…), **sí** los envía.
+- Si los rellenas y usas un modelo 5.x, los ignora y lo advierte por consola.
+
+---
+
+## 4. Cómo funciona por dentro
+
+1. **Análisis del PDF.** Páginas, tamaño y texto extraíble (muestreando 10 páginas, no el
+   documento entero). Si hay menos de ~180 caracteres por página se considera escaneado.
+2. **Elección del modo.** `auto` manda el PDF nativo si es corto y rico en figuras, y solo
+   el texto si es largo; en un escaneado fuerza el modo nativo aunque se pida `texto`.
+3. **Lotes.** Las páginas se procesan de `--paginas-por-lote` en `--paginas-por-lote`. Cada
+   llamada recibe los títulos ya generados, para que la presentación no se repita ni pierda
+   el hilo, y un cupo de diapositivas proporcional al total pedido.
+4. **Salida estructurada.** Se usa `output_config.format` con un esquema JSON, de modo que
+   la respuesta es JSON válido por construcción (no hay que «rescatarlo» de un bloque de
+   texto). El prompt del sistema va marcado para caché, aunque es corto y la API solo
+   cachea a partir de un mínimo de tokens: no cuentes con un ahorro apreciable.
+5. **Marco.** Al final, una llamada más genera portada, índice y cierre viendo ya todos los
+   títulos: el índice agrupa bloques en lugar de copiar la lista de diapositivas.
+6. **Montaje.** Cada diapositiva se dibuja sobre el diseño en blanco, con posiciones y
+   tamaños calculados: el resultado no depende de la plantilla de PowerPoint. El cuerpo
+   ajusta el tamaño de letra al volumen de texto y las diapositivas con más de 6 puntos se
+   parten en dos («(cont.)»).
+
+### Casos límite que están contemplados
+
+| Situación | Qué hace |
+|---|---|
+| PDF de cientos de páginas | Lotes + `--max-diapositivas`; avisa al recortar |
+| PDF escaneado o sin texto | Fuerza el modo nativo (el modelo lo lee como imagen) |
+| PDF protegido | Lo intenta sin contraseña y, si no, pide `--contrasena` |
+| Página rota o ilegible | La salta y sigue, con aviso en `--verbose` |
+| Lote demasiado pesado (>28 MB) | Reenvía ese lote como texto y avisa |
+| 429, 500, 502, 503, 529, caída de red | Hasta 4 reintentos con espera creciente y *jitter*; respeta `retry-after` |
+| Clave inválida, modelo inexistente, sin saldo | **No** reintenta: mensaje concreto y salida con código 1 |
+| Respuesta truncada (`max_tokens`) | Repite duplicando el tope hasta 64.000 |
+| Rechazo del modelo (`refusal`) | Lo dice y para |
+| Modelo que no admite `effort` | Lo detecta, lo quita y repite |
+| `.pptx` abierto en PowerPoint | Mensaje pidiendo que lo cierres, sin traza |
+| El fichero de salida ya existe | Escribe `nombre-1.pptx` en vez de machacarlo |
+
+---
+
+## 5. Personalizar el resultado
+
+Todo en el bloque de configuración del script:
+
+- **Autoría del pie** (`AUTORIA`): nombre, departamento, correo y la leyenda
+  «Generado con IA · Revisado por el autor», que aparece en la portada y en el cierre.
+- **Diseño** (`DISENO`): colores, tipografías, márgenes y las viñetas de cada nivel.
+  El color principal también se puede cambiar por llamada con `--color`.
+- **Instrucciones al modelo** (`prompt_sistema`): las diez reglas de redacción. Es la
+  palanca más potente: cambiar ahí «máximo 6 puntos» o el criterio de los títulos afecta a
+  todas las presentaciones.
+- **Tipos de diapositiva**: `seccion`, `contenido`, `dos_columnas` y `cita`. Para añadir uno
+  nuevo hay que tocar tres sitios: el `enum` del esquema, la regla 7 del prompt y un método
+  en `ConstructorPptx`.
+
+---
+
+## 6. Limitaciones
+
+- **Revisa siempre el resultado.** Lo redacta un modelo de lenguaje: acierta mucho, pero los
+  errores molestos son los silenciosos (una cifra mal copiada, un matiz invertido). Por eso
+  el pie dice «Revisado por el autor»: esa parte la pones tú.
+- Las **figuras vectoriales** (gráficos dibujados con líneas, habituales en LaTeX) no se
+  pueden extraer con `--figuras`: solo se recuperan imágenes de mapa de bits. En modo
+  `documento` el modelo sí las *entiende* y las describe en los puntos.
+- Las **tablas** del PDF se resumen como texto; no se reconstruyen como tablas de PowerPoint.
+- El coste depende del PDF y del modelo: el modo `documento` consume bastantes más tokens que
+  el modo `texto`. Al terminar se muestran los tokens de la sesión; para pasarlos a euros,
+  mira el precio por millón de tokens de tu modelo.
+
+## 7. Estado de verificación
+
+Probado de punta a punta con un cliente de API simulado (sin llamadas reales): conversión
+completa por lotes, modo texto y modo documento, rango de páginas, PDF escaneado, reintentos
+ante 429/529, respuesta truncada, rechazo del modelo, falta de clave, argumentos inválidos,
+reconstrucción desde el guion JSON y comportamiento de los parámetros de muestreo según la
+generación del modelo. Las diapositivas resultantes se revisaron convirtiéndolas a PDF.
+**Pruébalo con tu clave y un PDF tuyo antes de usarlo en clase.**
+
+---
+
+Rafael Puerto · Departamento de Ingeniería de Sistemas y Automática, UMH · r.puerto@umh.es
+*Generado con IA · Revisado por el autor*
