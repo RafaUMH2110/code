@@ -13,7 +13,16 @@ Uso rápido
     python pdf_a_pptx.py apunte.pdf                        # salida: apunte.pptx
     python pdf_a_pptx.py apunte.pdf -o tema3.pptx --max-diapositivas 20
     python pdf_a_pptx.py apunte.pdf --modelo claude-opus-5-5 --effort xhigh
-    python pdf_a_pptx.py --listar-modelos
+    python pdf_a_pptx.py apunte.pdf --plantilla umh-azul       # diseño guardado
+    python pdf_a_pptx.py --listar-modelos / --listar-plantillas
+
+Plantillas
+----------
+El aspecto (colores, tipografías, portada oscura, etiqueta de sección, banda de
+remate…) vive en ficheros JSON dentro de la carpeta de plantillas. Para sacar una
+de una presentación que ya tengas:
+
+    python pdf_a_pptx.py --crear-plantilla presentacion.pptx --nombre-plantilla mi-estilo
 
 Separación en dos fases (útil para revisar o repetir sin gastar tokens)
 ----------------------------------------------------------------------
@@ -40,6 +49,7 @@ import random
 import re
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -145,22 +155,72 @@ AUTORIA: Final[dict[str, str]] = {
     "leyenda": "Generado con IA · Revisado por el autor",
 }
 
-# ── 1.6 Diseño ───────────────────────────────────────────────────────────────
-DISENO: Final[dict[str, Any]] = {
-    "ancho_pulgadas": 13.333,  # 16:9
-    "alto_pulgadas": 7.5,
-    "color_principal": "1F3864",  # azul corporativo oscuro
-    "color_acento": "2E74B5",
-    "color_fondo_suave": "F4F6FA",
-    "color_texto": "262626",
-    "color_texto_suave": "595959",
-    "tipografia_titulos": "Arial",  # disponible en Windows, macOS y Linux
-    "tipografia_cuerpo": "Arial",
-    "margen": 0.85,
-    "vinetas": ("▪", "–", "·"),  # una por nivel de sangría
+# ── 1.6 Carpetas de trabajo ──────────────────────────────────────────────────
+# Dónde se buscan las plantillas y dónde se dejan las presentaciones generadas.
+# Si la carpeta de plantillas no existe, se usa la carpeta «plantillas/» que hay
+# junto al script; si la de salidas no se puede crear, se escribe junto al PDF.
+DIR_PLANTILLAS: Path = Path("/Users/rafa/Programas/tmp/plantillas_pptx")
+DIR_SALIDAS: Path = Path("/Users/rafa/Programas/tmp/salidas_pptx")
+DIR_PLANTILLAS_LOCAL: Final[Path] = Path(__file__).resolve().parent / "plantillas"
+
+# ── 1.7 Diseño ───────────────────────────────────────────────────────────────
+# Plantilla incorporada. Una plantilla en JSON (ver carpeta «plantillas/») puede
+# redefinir cualquiera de estas claves; las que no aparezcan se heredan de aquí.
+PLANTILLA: str = ""  # nombre de la plantilla por defecto; "" = la incorporada
+
+PLANTILLA_BASE: Final[dict[str, Any]] = {
+    "nombre": "clasica",
+    "descripcion": "Diseño incorporado: sobrio, azul oscuro sobre blanco",
+    "diapositiva": {
+        "ancho_pulgadas": 13.333,  # 16:9
+        "alto_pulgadas": 7.5,
+        "margen": 0.85,
+    },
+    "colores": {
+        "principal": "1F3864",  # títulos y fondos oscuros
+        "acento": "2E74B5",  # filete, etiqueta de sección, encabezados
+        "acento_claro": "6CA0DA",
+        "sobre_oscuro": "9EC1E8",  # texto secundario sobre fondo oscuro
+        "texto_sobre_oscuro": "DCE9F7",
+        "tarjeta_oscura": "17294A",
+        "tarjeta": "F4F6FA",  # paneles claros
+        "banda": "EAF0F8",  # banda de remate
+        "texto": "262626",
+        "texto_suave": "595959",
+        "fondo": "FFFFFF",
+    },
+    "tipografia": {"titulos": "Arial", "cuerpo": "Arial"},
+    "tamanos": {
+        "titulo_portada": 40,
+        "subtitulo_portada": 18,
+        "kicker": 12,
+        "titulo": 30,
+        "subtitulo": 15,
+        "cuerpo": 20,
+        "cuerpo_minimo": 12,
+        "cita": 28,
+        "banda": 14,
+        "pie": 9,
+    },
+    "estilo": {
+        "portada_oscura": False,  # portada con fondo de color
+        "cierre_oscuro": False,
+        "kicker": False,  # etiqueta de sección sobre el título
+        "filete": True,  # filete de acento bajo el título
+        "banda_remate": False,  # banda inferior con la idea de cierre
+        "tarjetas_columnas": False,  # panel de fondo en las dos columnas
+        "encabezado_columna": "suave",  # «suave» o «solido»
+        "numero_diapositiva": True,
+        "vinetas": ["▪", "–", "·"],  # una por nivel de sangría
+    },
+    # Texto del pie. Admite {titulo}, {asignatura}, {autor}, {departamento},
+    # {email} y {fecha}. Si queda vacío tras sustituir, no se dibuja.
+    "pie": "{autor} · {departamento}",
+    "asignatura": "",
+    "base_pptx": None,  # .pptx del que heredar patrón y tema (opcional)
 }
 
-# ── 1.7 Red y reintentos ─────────────────────────────────────────────────────
+# ── 1.8 Red y reintentos ─────────────────────────────────────────────────────
 REINTENTOS: int = 4  # intentos ante errores pasajeros (429, 5xx, red)
 ESPERA_BASE_SEGUNDOS: float = 2.0  # retroceso exponencial 2, 4, 8, 16 s (+ jitter)
 TIEMPO_ESPERA_API: float = 600.0  # segundos por llamada
@@ -175,6 +235,77 @@ log = logging.getLogger("pdf_a_pptx")
 # ╔═══════════════════════════════════════════════════════════════════════════╗
 # ║ 2. MODELO DE DATOS                                                       ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
+
+
+@dataclass(slots=True)
+class Plantilla:
+    """
+    Aspecto de la presentación: colores, tipografías, tamaños y detalles de
+    maqueta. Se parte de `PLANTILLA_BASE` y se funde encima el JSON elegido.
+    """
+
+    datos: dict[str, Any] = field(default_factory=lambda: copiar_hondo(PLANTILLA_BASE))
+    ruta: Path | None = None
+
+    @property
+    def nombre(self) -> str:
+        return str(self.datos.get("nombre") or "clasica")
+
+    @property
+    def descripcion(self) -> str:
+        return str(self.datos.get("descripcion") or "")
+
+    def color(self, clave: str) -> str:
+        """Color en hexadecimal; cae en la plantilla incorporada si falta."""
+        colores = self.datos.get("colores", {})
+        valor = colores.get(clave) or PLANTILLA_BASE["colores"].get(clave, "000000")
+        return str(valor).lstrip("#").upper()
+
+    def tam(self, clave: str) -> int:
+        """Tamaño de letra en puntos."""
+        valor = self.datos.get("tamanos", {}).get(clave)
+        return int(valor if valor is not None else PLANTILLA_BASE["tamanos"][clave])
+
+    def fuente(self, clave: str = "cuerpo") -> str:
+        tipos = self.datos.get("tipografia", {})
+        return str(tipos.get(clave) or PLANTILLA_BASE["tipografia"][clave])
+
+    def estilo(self, clave: str) -> Any:
+        valor = self.datos.get("estilo", {}).get(clave)
+        return PLANTILLA_BASE["estilo"][clave] if valor is None else valor
+
+    def medida(self, clave: str) -> float:
+        valor = self.datos.get("diapositiva", {}).get(clave)
+        return float(valor if valor is not None else PLANTILLA_BASE["diapositiva"][clave])
+
+    @property
+    def base_pptx(self) -> Path | None:
+        """`.pptx` del que heredar el patrón, resuelto junto a la plantilla."""
+        valor = self.datos.get("base_pptx")
+        if not valor:
+            return None
+        ruta = Path(str(valor)).expanduser()
+        if not ruta.is_absolute() and self.ruta is not None:
+            ruta = self.ruta.parent / ruta
+        return ruta if ruta.is_file() else None
+
+    def texto_pie(self, titulo: str) -> str:
+        """Pie de página con los campos sustituidos."""
+        plantilla_pie = str(self.datos.get("pie", PLANTILLA_BASE["pie"]) or "")
+        try:
+            texto = plantilla_pie.format(
+                titulo=titulo,
+                asignatura=self.datos.get("asignatura", "") or "",
+                autor=AUTORIA["nombre"],
+                departamento=AUTORIA["departamento"],
+                email=AUTORIA["email"],
+                fecha=f"{date.today():%d/%m/%Y}",
+            )
+        except (KeyError, IndexError, ValueError):
+            log.warning("⚠ El campo «pie» de la plantilla tiene un marcador desconocido.")
+            return ""
+        # Si falta un dato, el pie puede quedar con separadores sueltos.
+        return re.sub(r"(^[\s·|–-]+)|([\s·|–-]+$)", "", re.sub(r"·\s*·", "·", texto))
 
 
 @dataclass(slots=True)
@@ -194,8 +325,10 @@ class Diapositiva:
     titulo: str = ""
     subtitulo: str = ""
     puntos: list[Punto] = field(default_factory=list)
+    remate: str = ""  # idea de cierre; la plantilla puede mostrarla en una banda
     notas: str = ""
     pagina: int = 0  # página del PDF de la que proviene (0 = sin determinar)
+    seccion: str = ""  # bloque al que pertenece; se usa como etiqueta (kicker)
 
 
 @dataclass(slots=True)
@@ -256,7 +389,8 @@ class Config:
     indice: bool = INCLUIR_INDICE
     cierre: bool = INCLUIR_CIERRE
     figuras: bool = INCLUIR_FIGURAS
-    color: str = DISENO["color_principal"]
+    plantilla: Plantilla = field(default_factory=Plantilla)
+    color: str = ""  # si se indica, sustituye al color principal de la plantilla
     guion_salida: Path | None = None
     contrasena: str | None = None
     contador: Contador = field(default_factory=Contador)
@@ -335,6 +469,345 @@ def aclarar(hexadecimal: str, factor: float) -> str:
 def normalizar_texto(valor: Any) -> str:
     """Convierte a texto plano de una línea, sin espacios sobrantes."""
     return re.sub(r"\s+", " ", str(valor or "")).strip()
+
+
+def copiar_hondo(datos: dict[str, Any]) -> dict[str, Any]:
+    """Copia un diccionario anidado de un solo nivel de profundidad."""
+    return {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v) for k, v in datos.items()}
+
+
+def fundir(base: dict[str, Any], encima: dict[str, Any]) -> dict[str, Any]:
+    """Funde `encima` sobre `base` respetando los diccionarios anidados."""
+    resultado = copiar_hondo(base)
+    for clave, valor in encima.items():
+        if isinstance(valor, dict) and isinstance(resultado.get(clave), dict):
+            resultado[clave] = {**resultado[clave], **valor}
+        else:
+            resultado[clave] = valor
+    return resultado
+
+
+def luminancia(hexadecimal: str) -> float:
+    """Luminancia percibida de un color (0 negro, 1 blanco)."""
+    h = hexadecimal.lstrip("#")
+    r, g, b = (int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+# ╔═══════════════════════════════════════════════════════════════════════════╗
+# ║ 3 bis. PLANTILLAS                                                        ║
+# ╚═══════════════════════════════════════════════════════════════════════════╝
+
+
+def carpetas_plantillas() -> list[Path]:
+    """Carpetas donde se buscan plantillas, en orden de preferencia."""
+    carpetas = [DIR_PLANTILLAS.expanduser(), DIR_PLANTILLAS_LOCAL]
+    vistas, unicas = set(), []
+    for carpeta in carpetas:
+        if carpeta.is_dir() and carpeta not in vistas:
+            vistas.add(carpeta)
+            unicas.append(carpeta)
+    return unicas
+
+
+def plantillas_disponibles() -> dict[str, Path]:
+    """Nombre → ruta de las plantillas encontradas (la primera carpeta manda)."""
+    encontradas: dict[str, Path] = {}
+    for carpeta in carpetas_plantillas():
+        for ruta in sorted(carpeta.glob("*.json")):
+            encontradas.setdefault(ruta.stem, ruta)
+    return encontradas
+
+
+def cargar_plantilla(nombre: str) -> Plantilla:
+    """
+    Carga una plantilla por nombre o por ruta.
+
+    Se busca, en este orden: la ruta tal cual, `<carpeta>/<nombre>` y
+    `<carpeta>/<nombre>.json` en cada carpeta de plantillas.
+    """
+    if not nombre:
+        return Plantilla()
+
+    candidatas: list[Path] = [Path(nombre).expanduser()]
+    for carpeta in carpetas_plantillas():
+        candidatas += [carpeta / nombre, carpeta / f"{nombre}.json"]
+
+    ruta = next((c for c in candidatas if c.is_file()), None)
+    if ruta is None:
+        disponibles = ", ".join(plantillas_disponibles()) or "ninguna"
+        raise ErrorDeUso(
+            f"No encuentro la plantilla «{nombre}».\n"
+            f"Disponibles: {disponibles}.\n"
+            f"Se buscan en {DIR_PLANTILLAS} y en {DIR_PLANTILLAS_LOCAL}."
+        )
+
+    if ruta.suffix.lower() == ".pptx":
+        raise ErrorDeUso(
+            f"«{ruta.name}» es una presentación, no una plantilla. Conviértela con:\n"
+            f"    python pdf_a_pptx.py --crear-plantilla {ruta}"
+        )
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ErrorDeUso(f"La plantilla «{ruta.name}» no es un JSON válido: {exc}") from exc
+    if not isinstance(datos, dict):
+        raise ErrorDeUso(f"La plantilla «{ruta.name}» debería ser un objeto JSON.")
+
+    plantilla = Plantilla(datos=fundir(PLANTILLA_BASE, datos), ruta=ruta)
+    plantilla.datos.setdefault("nombre", ruta.stem)
+
+    for clave, valor in plantilla.datos.get("colores", {}).items():
+        if not re.fullmatch(r"#?[0-9A-Fa-f]{6}", str(valor)):
+            raise ErrorDeUso(
+                f"El color «{clave}» de la plantilla «{ruta.name}» no es un hexadecimal "
+                f"de 6 dígitos: {valor!r}"
+            )
+    log.debug("Plantilla «%s» cargada de %s", plantilla.nombre, ruta)
+    return plantilla
+
+
+def listar_plantillas() -> int:
+    """Muestra las plantillas disponibles y de dónde salen."""
+    disponibles = plantillas_disponibles()
+    print("\nCarpetas de plantillas:")
+    for carpeta in carpetas_plantillas():
+        print(f"  {carpeta}")
+    if not carpetas_plantillas():
+        print(f"  (ninguna existe todavía; crea {DIR_PLANTILLAS})")
+
+    print("\nPlantillas (--plantilla <nombre>):\n")
+    print(f"  {'(sin plantilla)':20} {PLANTILLA_BASE['descripcion']}")
+    for nombre, ruta in disponibles.items():
+        try:
+            descripcion = json.loads(ruta.read_text(encoding="utf-8")).get("descripcion", "")
+        except Exception:  # noqa: BLE001 - el JSON roto se avisa al usarla
+            descripcion = "(no se ha podido leer)"
+        print(f"  {nombre:20} {descripcion}")
+    print(
+        "\nPara crear una a partir de una presentación tuya:\n"
+        "  python pdf_a_pptx.py --crear-plantilla presentacion.pptx\n"
+    )
+    return 0
+
+
+def saturacion(hexadecimal: str) -> float:
+    """Diferencia entre el canal mayor y el menor: 0 en los grises."""
+    h = hexadecimal.lstrip("#")
+    canales = [int(h[i : i + 2], 16) for i in (0, 2, 4)]
+    return (max(canales) - min(canales)) / 255
+
+
+@dataclass(slots=True)
+class RasgosPptx:
+    """Lo que se puede medir de una presentación para deducir su plantilla."""
+
+    texto: Counter = field(default_factory=Counter)  # color de texto → veces
+    relleno: Counter = field(default_factory=Counter)  # color de relleno → veces
+    fondos: Counter = field(default_factory=Counter)  # fondo de diapositiva → veces
+    tamanos: Counter = field(default_factory=Counter)  # cuerpo en puntos → veces
+    fuentes: Counter = field(default_factory=Counter)
+    repetidos: Counter = field(default_factory=Counter)  # textos que salen en casi todas
+    color_mayor: str = ""  # color del texto más grande (suele ser el del título)
+    tamano_mayor: int = 0
+
+
+def _rasgos_de_presentacion(presentacion: Presentation) -> RasgosPptx:
+    """Recorre el .pptx y recoge colores, tamaños, tipografías y textos fijos."""
+    r = RasgosPptx()
+    for slide in presentacion.slides:
+        try:
+            if slide.background.fill.type == 1:
+                r.fondos[str(slide.background.fill.fore_color.rgb)] += 1
+        except Exception:  # noqa: BLE001 - el fondo puede heredarse del patrón
+            pass
+        for forma in slide.shapes:
+            try:
+                if forma.fill.type == 1:
+                    r.relleno[str(forma.fill.fore_color.rgb)] += 1
+            except Exception:  # noqa: BLE001 - degradados, imágenes, herencia
+                pass
+            if not forma.has_text_frame:
+                continue
+            entero = normalizar_texto(forma.text_frame.text)
+            if 10 < len(entero) < 120:
+                r.repetidos[entero] += 1
+            for parrafo in forma.text_frame.paragraphs:
+                if not parrafo.text.strip():
+                    continue
+                fuente = parrafo.runs[0].font if parrafo.runs else parrafo.font
+                if fuente.name:
+                    r.fuentes[fuente.name] += 1
+                puntos = round(fuente.size.pt) if fuente.size else 0
+                if puntos:
+                    r.tamanos[puntos] += 1
+                try:
+                    color = str(fuente.color.rgb)
+                except Exception:  # noqa: BLE001 - colores de tema, sin RGB directo
+                    continue
+                r.texto[color] += 1
+                if puntos > r.tamano_mayor:
+                    r.tamano_mayor, r.color_mayor = puntos, color
+    return r
+
+
+def crear_plantilla_desde_pptx(origen: Path, nombre: str | None, destino: Path | None) -> int:
+    """
+    Deduce una plantilla JSON a partir de una presentación existente.
+
+    Mira los colores, tipografías y tamaños más repetidos y los reparte entre
+    los papeles que usa el script. Es un punto de partida: conviene abrir el
+    JSON y ajustarlo.
+    """
+    if not origen.is_file():
+        raise ErrorDeUso(f"No encuentro la presentación: {origen}")
+    if origen.suffix.lower() not in {".pptx", ".potx"}:
+        raise ErrorDeUso(f"«{origen.name}» no es un .pptx.")
+    try:
+        presentacion = Presentation(str(origen))
+    except Exception as exc:  # noqa: BLE001 - fichero corrupto o no soportado
+        raise ErrorDeUso(f"No puedo abrir «{origen.name}»: {exc}") from exc
+    if not presentacion.slides:
+        raise ErrorDeUso(f"«{origen.name}» no tiene diapositivas que analizar.")
+
+    r = _rasgos_de_presentacion(presentacion)
+    if not r.texto:
+        raise ErrorDeUso(
+            f"«{origen.name}» no usa colores de texto explícitos (van por tema), "
+            "así que no puedo deducir la plantilla. Créala a mano copiando una de ejemplo."
+        )
+
+    textos = [c for c, _ in r.texto.most_common()]
+    rellenos = [c for c, _ in r.relleno.most_common()]
+    fondos_oscuros = [c for c, _ in r.fondos.most_common() if luminancia(c) < 0.3]
+
+    # El principal es el azul (o el color que sea) de los fondos oscuros; si no
+    # hay ninguno, el del texto más grande, que casi siempre es el del título.
+    principal = fondos_oscuros[0] if fondos_oscuros else (r.color_mayor or textos[0])
+
+    # El acento aparece a la vez como texto y como relleno: etiquetas, iconos,
+    # encabezados. Eso lo distingue del color del cuerpo de texto.
+    acento = next(
+        (c for c in textos if c in r.relleno and c != principal and 0.08 < luminancia(c) < 0.6),
+        next((c for c in rellenos if 0.08 < luminancia(c) < 0.6 and c != principal), principal),
+    )
+    texto = next((c for c in textos if luminancia(c) < 0.35 and c not in {principal, acento}), principal)
+    suave = next(
+        (c for c in textos if 0.25 < luminancia(c) < 0.72 and saturacion(c) < 0.35 and c != acento),
+        "595959",
+    )
+    claros = [c for c in rellenos if luminancia(c) > 0.86 and c != "FFFFFF"]
+    tarjeta = claros[0] if claros else "F4F6FA"
+    banda = next((c for c in claros if c != tarjeta), tarjeta)
+    oscura = next((c for c in rellenos if luminancia(c) < 0.25 and c != principal), principal)
+    sobre_oscuro = next((c for c in textos if 0.55 < luminancia(c) < 0.95), "8DB8E8")
+    texto_sobre_oscuro = next(
+        (c for c in textos if 0.7 < luminancia(c) < 0.99 and c != sobre_oscuro), sobre_oscuro
+    )
+    acento_claro = next(
+        (c for c in rellenos if 0.4 < luminancia(c) < 0.8 and saturacion(c) > 0.2), sobre_oscuro
+    )
+
+    tipografia = r.fuentes.most_common(1)[0][0] if r.fuentes else "Arial"
+
+    # Tamaños: el mayor es el de la portada; el del título es el mayor que se
+    # repite; el pie, el más pequeño; el cuerpo, el mayor de los intermedios.
+    umbral = max(3, round(0.04 * sum(r.tamanos.values())))
+    habituales = sorted(t for t, n in r.tamanos.items() if n >= umbral)
+    titulo_portada = r.tamano_mayor or 40
+    titulo = max((t for t in habituales if t <= titulo_portada - 4), default=max(24, titulo_portada - 8))
+    pie = min(habituales, default=9)
+    kicker = next((t for t in habituales if t > pie), pie + 1)
+    cuerpo = max((t for t in habituales if 14 <= t <= 22), default=18)
+
+    # Un texto corto que se repite en casi todas las diapositivas es el pie.
+    pie_detectado = next(
+        (t for t, n in r.repetidos.most_common(3) if n >= max(3, len(presentacion.slides) * 0.5)), ""
+    )
+    asignatura = ""
+    if "·" in pie_detectado:
+        # «Título de la presentación · Asignatura» → se generaliza con marcadores
+        # para que el pie siga valiendo en otras presentaciones.
+        asignatura = pie_detectado.split("·")[-1].strip()
+        pie_detectado = "{titulo} · {asignatura}"
+
+    try:  # ¿la primera diapositiva tiene fondo oscuro?
+        portada_oscura = luminancia(str(presentacion.slides[0].background.fill.fore_color.rgb)) < 0.35
+    except Exception:  # noqa: BLE001 - fondo heredado del patrón
+        portada_oscura = bool(fondos_oscuros)
+
+    nombre_final = nombre or re.sub(r"[^a-z0-9]+", "-", origen.stem.lower()).strip("-") or "plantilla"
+    datos = {
+        "nombre": nombre_final,
+        "descripcion": f"Deducida de {origen.name} el {date.today():%d/%m/%Y}",
+        "diapositiva": {
+            "ancho_pulgadas": round(presentacion.slide_width / 914400, 3),
+            "alto_pulgadas": round(presentacion.slide_height / 914400, 3),
+            "margen": 0.6,
+        },
+        "colores": {
+            "principal": principal,
+            "acento": acento,
+            "acento_claro": acento_claro,
+            "sobre_oscuro": sobre_oscuro,
+            "texto_sobre_oscuro": texto_sobre_oscuro,
+            "tarjeta_oscura": oscura,
+            "tarjeta": tarjeta,
+            "banda": banda,
+            "texto": texto,
+            "texto_suave": suave,
+            "fondo": "FFFFFF",
+        },
+        "tipografia": {"titulos": tipografia, "cuerpo": tipografia},
+        "tamanos": {
+            "titulo_portada": titulo_portada,
+            "subtitulo_portada": max(16, round(titulo_portada * 0.5)),
+            "kicker": kicker,
+            "titulo": titulo,
+            "subtitulo": max(12, kicker + 3),
+            "cuerpo": cuerpo,
+            "cuerpo_minimo": max(11, cuerpo - 6),
+            "cita": max(20, titulo - 4),
+            "banda": max(13, cuerpo - 3),
+            "pie": pie,
+        },
+        "estilo": {
+            "portada_oscura": portada_oscura,
+            "cierre_oscuro": portada_oscura,
+            "kicker": True,
+            "filete": False,
+            "banda_remate": bool(banda and banda != tarjeta),
+            "tarjetas_columnas": True,
+            "encabezado_columna": "solido",
+            "numero_diapositiva": True,
+            "vinetas": ["▪", "–", "·"],
+        },
+        "pie": pie_detectado or "{titulo} · {asignatura}",
+        "asignatura": asignatura,
+        "base_pptx": None,
+    }
+
+    carpeta = destino or (DIR_PLANTILLAS.expanduser() if DIR_PLANTILLAS.expanduser().is_dir() else DIR_PLANTILLAS_LOCAL)
+    try:
+        carpeta.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ErrorDeUso(f"No puedo crear la carpeta de plantillas «{carpeta}»: {exc}") from exc
+    ruta = ruta_libre(carpeta / f"{nombre_final}.json")
+    ruta.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    print(f"\n✓ Plantilla «{ruta.stem}» creada en {ruta}\n")
+    print(f"  Tipografía   {tipografia}")
+    print(f"  Principal    #{principal}      Acento   #{acento}")
+    print(f"  Texto        #{texto}      Suave    #{suave}")
+    print(f"  Tarjeta      #{tarjeta}      Banda    #{banda}")
+    print(f"  Portada      {'oscura' if portada_oscura else 'clara'}")
+    if pie_detectado:
+        print(f"  Pie          «{pie_detectado}»")
+    print(
+        "\n  Es una deducción: abre el JSON y ajusta lo que no encaje.\n"
+        f"  Úsala con:  python pdf_a_pptx.py apunte.pdf --plantilla {ruta.stem}\n"
+    )
+    return 0
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
@@ -591,6 +1064,14 @@ ESQUEMA_LOTE: Final[dict[str, Any]] = {
                             "additionalProperties": False,
                         },
                     },
+                    "remate": {
+                        "type": "string",
+                        "description": (
+                            "Una sola frase que cierre la diapositiva: la conclusión o la "
+                            "advertencia que debe quedar. Máximo 110 caracteres. Cadena "
+                            "vacía en las de tipo seccion y cita."
+                        ),
+                    },
                     "notas": {
                         "type": "string",
                         "description": "Notas del ponente: qué contar al exponer. Cadena vacía si no procede.",
@@ -600,7 +1081,7 @@ ESQUEMA_LOTE: Final[dict[str, Any]] = {
                         "description": "Página del PDF de la que sale el contenido; 0 si no se puede precisar.",
                     },
                 },
-                "required": ["tipo", "titulo", "subtitulo", "puntos", "notas", "pagina"],
+                "required": ["tipo", "titulo", "subtitulo", "puntos", "remate", "notas", "pagina"],
                 "additionalProperties": False,
             },
         }
@@ -660,7 +1141,10 @@ REGLAS
 9. Indica en «pagina» la página del PDF de la que procede cada diapositiva.
 10. Si el PDF incluye figuras, tablas o esquemas relevantes, explícalos en los
     puntos (qué muestran y qué se concluye), porque la diapositiva puede no
-    llevar la imagen."""
+    llevar la imagen.
+11. En «remate», una frase que cierre la diapositiva: la conclusión, el criterio
+    o la advertencia que debe quedar. No repitas el título ni resumas los puntos;
+    di lo que se sigue de ellos. Déjalo vacío en «seccion» y en «cita»."""
 
 
 def prompt_lote(
@@ -907,11 +1391,28 @@ def convertir_diapositivas(bruto: Any) -> list[Diapositiva]:
                 titulo=titulo or "(sin título)",
                 subtitulo=normalizar_texto(item.get("subtitulo")),
                 puntos=puntos,
+                remate=normalizar_texto(item.get("remate")),
                 notas=str(item.get("notas") or "").strip(),
                 pagina=max(0, int(item.get("pagina") or 0)),
+                seccion=normalizar_texto(item.get("seccion")),
             )
         )
     return diapositivas
+
+
+def marcar_secciones(diapositivas: Sequence[Diapositiva]) -> None:
+    """
+    Anota en cada diapositiva a qué bloque temático pertenece.
+
+    La etiqueta es el título de la última diapositiva de tipo «seccion», y las
+    plantillas que lo pidan la muestran sobre el título (el «kicker»).
+    """
+    actual = ""
+    for d in diapositivas:
+        if d.tipo == "seccion":
+            actual = d.titulo
+        elif not d.seccion:
+            d.seccion = actual
 
 
 def dividir_largas(diapositivas: Iterable[Diapositiva], maximo: int) -> list[Diapositiva]:
@@ -934,8 +1435,10 @@ def dividir_largas(diapositivas: Iterable[Diapositiva], maximo: int) -> list[Dia
                     titulo=d.titulo if i == 0 else f"{d.titulo} (cont.)",
                     subtitulo=d.subtitulo if i == 0 else "",
                     puntos=trozo,
+                    remate=d.remate if i == len(trozos) - 1 else "",
                     notas=d.notas if i == 0 else "",
                     pagina=d.pagina,
+                    seccion=d.seccion,
                 )
             )
         log.debug("Diapositiva «%s» partida en %d.", d.titulo, len(trozos))
@@ -993,6 +1496,7 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
         )
 
     guion.diapositivas = dividir_largas(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA)
+    marcar_secciones(guion.diapositivas)
     if len(guion.diapositivas) > cfg.max_diapositivas:
         log.info("Recorto de %d a %d diapositivas.", len(guion.diapositivas), cfg.max_diapositivas)
         guion.diapositivas = guion.diapositivas[: cfg.max_diapositivas]
@@ -1059,36 +1563,65 @@ def construir_contenido(
 
 class ConstructorPptx:
     """
-    Convierte un Guion en un fichero .pptx.
+    Convierte un Guion en un fichero .pptx siguiendo una plantilla.
 
-    Todas las diapositivas se dibujan sobre el diseño en blanco: así el resultado
-    no depende de la plantilla por defecto de PowerPoint y la jerarquía visual
-    (posiciones, tamaños y colores) queda controlada aquí.
+    Las diapositivas se dibujan sobre el diseño en blanco, con posiciones y
+    tamaños calculados aquí: el resultado no depende de la plantilla por defecto
+    de PowerPoint. Todo lo que es «aspecto» (colores, tipografías, tamaños, si la
+    portada es oscura, si hay etiqueta de sección o banda de remate) sale del
+    objeto `Plantilla`, de modo que cambiar de diseño no toca este código.
+
+    Si la plantilla declara un `base_pptx`, se parte de ese fichero: se heredan su
+    patrón, su tema y sus fondos, y se borran sus diapositivas.
     """
 
-    def __init__(self, cfg: Config, diseno: dict[str, Any] | None = None) -> None:
+    def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
-        self.d = {**DISENO, **(diseno or {})}
-        self.d["color_principal"] = cfg.color.lstrip("#").upper()
-        self.d["color_acento"] = aclarar(self.d["color_principal"], 0.25)
-        self.presentacion = Presentation()
-        self.presentacion.slide_width = Inches(self.d["ancho_pulgadas"])
-        self.presentacion.slide_height = Inches(self.d["alto_pulgadas"])
-        self.ancho: float = self.d["ancho_pulgadas"]
-        self.alto: float = self.d["alto_pulgadas"]
-        self.margen: float = self.d["margen"]
+        self.p = cfg.plantilla
+        if cfg.color:  # --color manda sobre la plantilla
+            self.p.datos.setdefault("colores", {})["principal"] = cfg.color.lstrip("#").upper()
+
+        base = self.p.base_pptx
+        self.presentacion = Presentation(str(base)) if base else Presentation()
+        if base:
+            self._vaciar()
+            log.info("Plantilla «%s» sobre el patrón de %s", self.p.nombre, base.name)
+        self.hereda_patron = base is not None
+
+        self.ancho: float = self.p.medida("ancho_pulgadas")
+        self.alto: float = self.p.medida("alto_pulgadas")
+        self.margen: float = self.p.medida("margen")
+        self.presentacion.slide_width = Inches(self.ancho)
+        self.presentacion.slide_height = Inches(self.alto)
+
         self.numero: int = 0  # número visible de diapositiva
+        self.titulo_presentacion: str = ""  # para el pie; se fija en construir()
 
     # ── Primitivas de dibujo ────────────────────────────────────────────────
 
-    def _lienzo(self):
-        """Diapositiva nueva con el diseño en blanco (índice 6 de la plantilla)."""
-        return self.presentacion.slides.add_slide(self.presentacion.slide_layouts[6])
+    def _vaciar(self) -> None:
+        """Borra las diapositivas del .pptx base, conservando patrón y tema."""
+        lista = self.presentacion.slides._sldIdLst  # noqa: SLF001 - python-pptx no lo expone
+        espacio = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+        for identificador in list(lista):
+            self.presentacion.part.drop_rel(identificador.get(espacio))
+            lista.remove(identificador)
 
-    def _rectangulo(
-        self, slide, x: float, y: float, ancho: float, alto: float, color: str
-    ) -> None:
-        """Rectángulo plano, sin borde ni texto: bandas y fondos."""
+    def _lienzo(self, fondo: str | None = None):
+        """Diapositiva nueva con el diseño en blanco (índice 6 de la plantilla)."""
+        slide = self.presentacion.slides.add_slide(self.presentacion.slide_layouts[6])
+        color = fondo or self.p.color("fondo")
+        # Con un patrón heredado no se pinta el fondo claro: dejamos que se vea.
+        if not (self.hereda_patron and color == "FFFFFF"):
+            try:
+                slide.background.fill.solid()
+                slide.background.fill.fore_color.rgb = rgb(color)
+            except Exception as exc:  # noqa: BLE001 - algún patrón no lo admite
+                log.debug("No he podido fijar el fondo: %s", exc)
+        return slide
+
+    def _rectangulo(self, slide, x: float, y: float, ancho: float, alto: float, color: str) -> None:
+        """Rectángulo plano, sin borde ni texto: bandas, tarjetas y filetes."""
         forma = slide.shapes.add_shape(
             MSO_SHAPE.RECTANGLE, Inches(x), Inches(y), Inches(ancho), Inches(alto)
         )
@@ -1098,16 +1631,7 @@ class ConstructorPptx:
         forma.shadow.inherit = False
         forma.text_frame.text = ""
 
-    def _caja(
-        self,
-        slide,
-        x: float,
-        y: float,
-        ancho: float,
-        alto: float,
-        *,
-        anclaje=MSO_ANCHOR.TOP,
-    ):
+    def _caja(self, slide, x: float, y: float, ancho: float, alto: float, *, anclaje=MSO_ANCHOR.TOP):
         """Cuadro de texto preparado para contenido con salto de línea."""
         caja = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(ancho), Inches(alto))
         marco = caja.text_frame
@@ -1165,71 +1689,123 @@ class ConstructorPptx:
         """
         Elige el tamaño de letra del cuerpo para que el texto no se desborde.
 
-        Estima las líneas que ocupará cada punto (unos 2,1 caracteres por
-        milímetro a 18 pt) y baja de tamaño por tramos.
+        Estima las líneas que ocupará cada punto y baja de tamaño por tramos,
+        entre el tamaño de cuerpo de la plantilla y su mínimo.
         """
+        maximo, minimo = self.p.tam("cuerpo"), self.p.tam("cuerpo_minimo")
         if not puntos:
-            return 20
+            return maximo
         caracteres_por_linea = max(20, int(ancho_caja * 8.6))
         lineas = sum(
             max(1, math.ceil(len(p.texto) / max(10, caracteres_por_linea - p.nivel * 6)))
             for p in puntos
         )
-        for limite, tamano in ((6, 20), (8, 18), (10, 16), (13, 14)):
+        escalones = (6, 8, 10, 13)
+        for n, limite in enumerate(escalones):
             if lineas <= limite:
-                return tamano
-        return 12
+                return max(minimo, maximo - n * 2)
+        return minimo
 
     # ── Elementos comunes ───────────────────────────────────────────────────
 
-    def _titulo(self, slide, texto: str, subtitulo: str = "") -> float:
-        """Título de diapositiva con filete de acento. Devuelve la Y del cuerpo."""
-        marco = self._caja(slide, self.margen, 0.5, self.ancho - 2 * self.margen, 1.0)
-        tamano = 30 if len(texto) <= 60 else 26 if len(texto) <= 85 else 22
+    def _kicker(self, slide, texto: str, y: float) -> float:
+        """Etiqueta en mayúsculas sobre el título (el bloque temático)."""
+        if not texto:
+            return y
+        marco = self._caja(slide, self.margen, y, self.ancho - 2 * self.margen, 0.3)
+        self._escribir(
+            marco.paragraphs[0],
+            texto.upper(),
+            tamano=self.p.tam("kicker"),
+            color=self.p.color("acento"),
+            fuente=self.p.fuente("titulos"),
+            negrita=True,
+        )
+        return y + 0.34
+
+    def _titulo(self, slide, texto: str, subtitulo: str = "", kicker: str = "") -> float:
+        """Cabecera de la diapositiva. Devuelve la Y donde empieza el cuerpo."""
+        y = 0.4 if (kicker and self.p.estilo("kicker")) else 0.5
+        if self.p.estilo("kicker"):
+            y = self._kicker(slide, kicker, y)
+
+        base = self.p.tam("titulo")
+        tamano = base if len(texto) <= 60 else base - 4 if len(texto) <= 85 else base - 8
+        marco = self._caja(slide, self.margen, y, self.ancho - 2 * self.margen, 1.0)
         self._escribir(
             marco.paragraphs[0],
             texto,
-            tamano=tamano,
-            color=self.d["color_principal"],
-            fuente=self.d["tipografia_titulos"],
+            tamano=max(18, tamano),
+            color=self.p.color("principal"),
+            fuente=self.p.fuente("titulos"),
             negrita=True,
             interlineado=0.95,
         )
-        y = 1.52
-        self._rectangulo(slide, self.margen, y, 1.6, 0.045, self.d["color_acento"])
-        y += 0.28
+        y += 1.02 if tamano >= base - 4 else 1.12
+
+        if self.p.estilo("filete"):
+            self._rectangulo(slide, self.margen, y, 1.6, 0.045, self.p.color("acento"))
+            y += 0.28
         if subtitulo:
             marco_sub = self._caja(slide, self.margen, y, self.ancho - 2 * self.margen, 0.4)
             self._escribir(
                 marco_sub.paragraphs[0],
                 subtitulo,
-                tamano=15,
-                color=self.d["color_texto_suave"],
-                fuente=self.d["tipografia_cuerpo"],
-                cursiva=True,
+                tamano=self.p.tam("subtitulo"),
+                color=self.p.color("texto_suave"),
+                fuente=self.p.fuente("cuerpo"),
+                cursiva=not self.p.estilo("kicker"),
             )
             y += 0.52
         return y + 0.18
 
-    def _pie(self, slide, *, con_numero: bool = True) -> None:
-        """Pie con la autoría y el número de diapositiva."""
-        y = self.alto - 0.52
-        marco = self._caja(slide, self.margen, y, self.ancho - 2 * self.margen - 0.8, 0.32)
+    def _banda(self, slide, texto: str) -> float:
+        """
+        Banda inferior con la idea de cierre de la diapositiva.
+
+        Devuelve la altura que ocupa, para que el cuerpo se acorte.
+        """
+        if not texto or not self.p.estilo("banda_remate"):
+            return 0.0
+        alto = 0.52 if len(texto) <= 95 else 0.74
+        y = self.alto - 0.9 - alto  # deja aire sobre el pie
+        self._rectangulo(slide, self.margen, y, self.ancho - 2 * self.margen, alto, self.p.color("banda"))
+        marco = self._caja(
+            slide, self.margen + 0.3, y, self.ancho - 2 * self.margen - 0.6, alto, anclaje=MSO_ANCHOR.MIDDLE
+        )
         self._escribir(
             marco.paragraphs[0],
-            f"{AUTORIA['nombre']} · {AUTORIA['departamento']}",
-            tamano=9,
-            color=self.d["color_texto_suave"],
-            fuente=self.d["tipografia_cuerpo"],
+            texto,
+            tamano=self.p.tam("banda"),
+            color=self.p.color("principal"),
+            fuente=self.p.fuente("cuerpo"),
+            negrita=True,
+            interlineado=1.0,
         )
-        if con_numero:
+        return alto + 0.22
+
+    def _pie(self, slide, *, oscuro: bool = False) -> None:
+        """Pie con el texto de la plantilla y el número de diapositiva."""
+        color = self.p.color("sobre_oscuro") if oscuro else self.p.color("texto_suave")
+        y = self.alto - 0.52
+        texto = self.p.texto_pie(self.titulo_presentacion)
+        if texto:
+            marco = self._caja(slide, self.margen, y, self.ancho - 2 * self.margen - 0.8, 0.32)
+            self._escribir(
+                marco.paragraphs[0],
+                texto,
+                tamano=self.p.tam("pie"),
+                color=color,
+                fuente=self.p.fuente("cuerpo"),
+            )
+        if self.p.estilo("numero_diapositiva"):
             marco_num = self._caja(slide, self.ancho - self.margen - 0.8, y, 0.8, 0.32)
             self._escribir(
                 marco_num.paragraphs[0],
                 str(self.numero),
-                tamano=9,
-                color=self.d["color_texto_suave"],
-                fuente=self.d["tipografia_cuerpo"],
+                tamano=self.p.tam("pie"),
+                color=color,
+                fuente=self.p.fuente("cuerpo"),
                 alineacion=PP_ALIGN.RIGHT,
             )
 
@@ -1238,19 +1814,20 @@ class ConstructorPptx:
         if texto and self.cfg.notas:
             slide.notes_slide.notes_text_frame.text = texto
 
-    def _cuerpo(self, marco, puntos: Sequence[Punto], ancho_caja: float) -> None:
+    def _cuerpo(self, marco, puntos: Sequence[Punto], ancho_caja: float, *, oscuro: bool = False) -> None:
         """Escribe los puntos con viñeta, sangría y tamaño adaptado."""
         tamano = self._tamano_cuerpo(puntos, ancho_caja)
-        vinetas = self.d["vinetas"]
+        vinetas = list(self.p.estilo("vinetas")) or ["▪", "–", "·"]
+        principal = self.p.color("texto_sobre_oscuro") if oscuro else self.p.color("texto")
+        secundario = self.p.color("sobre_oscuro") if oscuro else self.p.color("texto_suave")
         for i, punto in enumerate(puntos):
             parrafo = marco.paragraphs[0] if i == 0 else marco.add_paragraph()
             self._escribir(
                 parrafo,
-                f"{vinetas[punto.nivel]}  {punto.texto}",
-                tamano=tamano - punto.nivel * 2,
-                color=self.d["color_texto"] if punto.nivel == 0 else self.d["color_texto_suave"],
-                fuente=self.d["tipografia_cuerpo"],
-                negrita=False,
+                f"{vinetas[min(punto.nivel, len(vinetas) - 1)]}  {punto.texto}",
+                tamano=max(self.p.tam("cuerpo_minimo"), tamano - punto.nivel * 2),
+                color=principal if punto.nivel == 0 else secundario,
+                fuente=self.p.fuente("cuerpo"),
                 espacio_antes=0 if i == 0 else (10 if punto.nivel == 0 else 4),
                 interlineado=1.05,
             )
@@ -1259,50 +1836,65 @@ class ConstructorPptx:
     # ── Tipos de diapositiva ────────────────────────────────────────────────
 
     def portada(self, guion: Guion) -> None:
-        """Portada: banda de color, título, subtítulo y autoría."""
-        slide = self._lienzo()
-        self._rectangulo(slide, 0, 0, 0.42, self.alto, self.d["color_principal"])
-        self._rectangulo(slide, 0.42, 0, 0.1, self.alto, self.d["color_acento"])
+        """Portada: banda o fondo de color, título, subtítulo y autoría."""
+        oscura = bool(self.p.estilo("portada_oscura"))
+        slide = self._lienzo(self.p.color("principal") if oscura else None)
 
-        x = 1.25
+        if oscura:
+            x = self.margen + 0.2
+            color_titulo, color_sub = "FFFFFF", self.p.color("sobre_oscuro")
+            color_autor, color_dato = "FFFFFF", self.p.color("sobre_oscuro")
+            self._rectangulo(slide, 0, self.alto - 0.14, self.ancho, 0.14, self.p.color("acento"))
+        else:
+            self._rectangulo(slide, 0, 0, 0.42, self.alto, self.p.color("principal"))
+            self._rectangulo(slide, 0.42, 0, 0.1, self.alto, self.p.color("acento"))
+            x = 1.25
+            color_titulo, color_sub = self.p.color("principal"), self.p.color("texto_suave")
+            color_autor, color_dato = self.p.color("texto"), self.p.color("texto_suave")
+
         ancho = self.ancho - x - self.margen
-        marco = self._caja(slide, x, 2.1, ancho, 2.2)
+        if self.p.datos.get("asignatura"):
+            marco_kicker = self._caja(slide, x, 1.5, ancho, 0.35)
+            self._escribir(
+                marco_kicker.paragraphs[0],
+                str(self.p.datos["asignatura"]).upper(),
+                tamano=self.p.tam("kicker") + 2,
+                color=self.p.color("sobre_oscuro") if oscura else self.p.color("acento"),
+                fuente=self.p.fuente("titulos"),
+                negrita=True,
+            )
+
+        marco = self._caja(slide, x, 2.1, ancho, 2.4)
+        base = self.p.tam("titulo_portada")
         self._escribir(
             marco.paragraphs[0],
             guion.titulo,
-            tamano=40 if len(guion.titulo) <= 55 else 32,
-            color=self.d["color_principal"],
-            fuente=self.d["tipografia_titulos"],
+            tamano=base if len(guion.titulo) <= 55 else max(24, base - 8),
+            color=color_titulo,
+            fuente=self.p.fuente("titulos"),
             negrita=True,
             interlineado=0.95,
         )
         if guion.subtitulo:
-            parrafo = marco.add_paragraph()
             self._escribir(
-                parrafo,
+                marco.add_paragraph(),
                 guion.subtitulo,
-                tamano=18,
-                color=self.d["color_texto_suave"],
-                fuente=self.d["tipografia_cuerpo"],
+                tamano=self.p.tam("subtitulo_portada"),
+                color=color_sub,
+                fuente=self.p.fuente("cuerpo"),
                 espacio_antes=16,
                 interlineado=1.1,
             )
 
         marco_autor = self._caja(slide, x, self.alto - 2.0, ancho, 1.3)
-        for i, linea in enumerate(
-            (
-                AUTORIA["nombre"],
-                AUTORIA["departamento"],
-                AUTORIA["email"],
-            )
-        ):
+        for i, linea in enumerate((AUTORIA["nombre"], AUTORIA["departamento"], AUTORIA["email"])):
             parrafo = marco_autor.paragraphs[0] if i == 0 else marco_autor.add_paragraph()
             self._escribir(
                 parrafo,
                 linea,
                 tamano=12 if i else 13,
-                color=self.d["color_texto"] if i == 0 else self.d["color_texto_suave"],
-                fuente=self.d["tipografia_cuerpo"],
+                color=color_autor if i == 0 else color_dato,
+                fuente=self.p.fuente("cuerpo"),
                 negrita=i == 0,
                 espacio_antes=0 if i == 0 else 2,
             )
@@ -1312,9 +1904,9 @@ class ConstructorPptx:
         self._escribir(
             marco_pie.paragraphs[0],
             f"{date.today():%d/%m/%Y} · {AUTORIA['leyenda']}{origen}",
-            tamano=9,
-            color=self.d["color_texto_suave"],
-            fuente=self.d["tipografia_cuerpo"],
+            tamano=self.p.tam("pie"),
+            color=color_dato,
+            fuente=self.p.fuente("cuerpo"),
         )
 
     def indice(self, entradas: Sequence[str]) -> None:
@@ -1323,7 +1915,7 @@ class ConstructorPptx:
             return
         self.numero += 1
         slide = self._lienzo()
-        y = self._titulo(slide, "Contenido")
+        y = self._titulo(slide, "Contenido", kicker="índice")
         dos_columnas = len(entradas) > 5
         ancho = (self.ancho - 2 * self.margen - 0.6) / 2 if dos_columnas else self.ancho - 2 * self.margen
         mitad = math.ceil(len(entradas) / 2) if dos_columnas else len(entradas)
@@ -1339,8 +1931,8 @@ class ConstructorPptx:
                     parrafo,
                     f"{columna * mitad + i + 1}.  {entrada}",
                     tamano=18 if len(entradas) <= 6 else 16,
-                    color=self.d["color_texto"],
-                    fuente=self.d["tipografia_cuerpo"],
+                    color=self.p.color("texto"),
+                    fuente=self.p.fuente("cuerpo"),
                     espacio_antes=0 if i == 0 else 12,
                     interlineado=1.05,
                 )
@@ -1350,37 +1942,35 @@ class ConstructorPptx:
     def seccion(self, diapositiva: Diapositiva, orden: int) -> None:
         """Separador de bloque: fondo de color, número grande y título."""
         self.numero += 1
-        slide = self._lienzo()
-        self._rectangulo(slide, 0, 0, self.ancho, self.alto, self.d["color_principal"])
-        self._rectangulo(slide, 0, self.alto - 0.12, self.ancho, 0.12, self.d["color_acento"])
+        slide = self._lienzo(self.p.color("principal"))
+        self._rectangulo(slide, 0, self.alto - 0.12, self.ancho, 0.12, self.p.color("acento"))
 
-        marco_num = self._caja(slide, 1.2, 2.35, 2.0, 1.2)
+        marco_num = self._caja(slide, self.margen + 0.35, 2.35, 2.0, 1.2)
         self._escribir(
             marco_num.paragraphs[0],
             f"{orden:02d}",
             tamano=56,
-            color=aclarar(self.d["color_principal"], 0.55),
-            fuente=self.d["tipografia_titulos"],
+            color=self.p.color("sobre_oscuro"),
+            fuente=self.p.fuente("titulos"),
             negrita=True,
         )
-        marco = self._caja(slide, 1.3, 3.55, self.ancho - 2.6, 1.6)
+        marco = self._caja(slide, self.margen + 0.45, 3.55, self.ancho - 2 * self.margen - 0.9, 1.6)
         self._escribir(
             marco.paragraphs[0],
             diapositiva.titulo,
             tamano=34 if len(diapositiva.titulo) <= 55 else 28,
             color="FFFFFF",
-            fuente=self.d["tipografia_titulos"],
+            fuente=self.p.fuente("titulos"),
             negrita=True,
             interlineado=1.0,
         )
         if diapositiva.subtitulo:
-            parrafo = marco.add_paragraph()
             self._escribir(
-                parrafo,
+                marco.add_paragraph(),
                 diapositiva.subtitulo,
                 tamano=15,
-                color=aclarar(self.d["color_principal"], 0.75),
-                fuente=self.d["tipografia_cuerpo"],
+                color=self.p.color("texto_sobre_oscuro"),
+                fuente=self.p.fuente("cuerpo"),
                 espacio_antes=12,
             )
         self._notas(slide, diapositiva.notas)
@@ -1389,8 +1979,9 @@ class ConstructorPptx:
         """Diapositiva estándar: título, puntos y, si hay, una figura a la derecha."""
         self.numero += 1
         slide = self._lienzo()
-        y = self._titulo(slide, diapositiva.titulo, diapositiva.subtitulo)
-        alto_cuerpo = self.alto - y - 0.75
+        y = self._titulo(slide, diapositiva.titulo, diapositiva.subtitulo, diapositiva.seccion)
+        alto_banda = self._banda(slide, diapositiva.remate)
+        alto_cuerpo = self.alto - y - 0.75 - alto_banda
         ancho_total = self.ancho - 2 * self.margen
         ancho_cuerpo = ancho_total * 0.56 if figura else ancho_total
 
@@ -1399,7 +1990,14 @@ class ConstructorPptx:
             self._cuerpo(marco, diapositiva.puntos, ancho_cuerpo)
 
         if figura:
-            self._insertar_figura(slide, figura, self.margen + ancho_cuerpo + 0.35, y, ancho_total - ancho_cuerpo - 0.35, alto_cuerpo)
+            self._insertar_figura(
+                slide,
+                figura,
+                self.margen + ancho_cuerpo + 0.35,
+                y,
+                ancho_total - ancho_cuerpo - 0.35,
+                alto_cuerpo,
+            )
         self._pie(slide)
         self._notas(slide, diapositiva.notas)
 
@@ -1407,10 +2005,12 @@ class ConstructorPptx:
         """Comparación en dos columnas (encabezados en «subtitulo», separados por |)."""
         self.numero += 1
         slide = self._lienzo()
-        y = self._titulo(slide, diapositiva.titulo)
-        alto_cuerpo = self.alto - y - 0.75
+        y = self._titulo(slide, diapositiva.titulo, kicker=diapositiva.seccion)
+        alto_banda = self._banda(slide, diapositiva.remate)
+        alto_cuerpo = self.alto - y - 0.75 - alto_banda
         ancho = (self.ancho - 2 * self.margen - 0.5) / 2
         encabezados = [h.strip() for h in diapositiva.subtitulo.split("|")] if diapositiva.subtitulo else []
+        solido = self.p.estilo("encabezado_columna") == "solido"
 
         izquierda = [p for p in diapositiva.puntos if p.columna == 0]
         derecha = [p for p in diapositiva.puntos if p.columna == 1]
@@ -1423,31 +2023,49 @@ class ConstructorPptx:
             if not puntos:
                 continue
             x = self.margen + columna * (ancho + 0.5)
-            desplazamiento = 0.0
+            if self.p.estilo("tarjetas_columnas"):
+                self._rectangulo(slide, x, y, ancho, alto_cuerpo, self.p.color("tarjeta"))
+            relleno = 0.22 if self.p.estilo("tarjetas_columnas") else 0.0
+            desplazamiento = relleno
             if columna < len(encabezados) and encabezados[columna]:
-                self._rectangulo(slide, x, y, ancho, 0.46, aclarar(self.d["color_principal"], 0.88))
-                marco_h = self._caja(slide, x + 0.16, y + 0.06, ancho - 0.32, 0.34, anclaje=MSO_ANCHOR.MIDDLE)
+                self._rectangulo(
+                    slide,
+                    x + relleno,
+                    y + relleno,
+                    ancho - 2 * relleno,
+                    0.46,
+                    self.p.color("acento") if solido else aclarar(self.p.color("principal"), 0.88),
+                )
+                marco_h = self._caja(
+                    slide, x + relleno + 0.16, y + relleno + 0.06, ancho - 2 * relleno - 0.32, 0.34,
+                    anclaje=MSO_ANCHOR.MIDDLE,
+                )
                 self._escribir(
                     marco_h.paragraphs[0],
                     encabezados[columna],
                     tamano=14,
-                    color=self.d["color_principal"],
-                    fuente=self.d["tipografia_titulos"],
+                    color="FFFFFF" if solido else self.p.color("principal"),
+                    fuente=self.p.fuente("titulos"),
                     negrita=True,
+                    alineacion=PP_ALIGN.CENTER if solido else PP_ALIGN.LEFT,
                 )
-                desplazamiento = 0.66
-            if puntos:
-                marco = self._caja(slide, x, y + desplazamiento, ancho, alto_cuerpo - desplazamiento)
-                self._cuerpo(marco, puntos, ancho)
+                desplazamiento = relleno + 0.66
+            marco = self._caja(
+                slide,
+                x + relleno,
+                y + desplazamiento,
+                ancho - 2 * relleno,
+                alto_cuerpo - desplazamiento - relleno,
+            )
+            self._cuerpo(marco, puntos, ancho - 2 * relleno)
         self._pie(slide)
         self._notas(slide, diapositiva.notas)
 
     def cita(self, diapositiva: Diapositiva) -> None:
-        """Idea o definición destacada, centrada sobre fondo suave."""
+        """Idea o definición destacada, centrada sobre un panel de color."""
         self.numero += 1
-        slide = self._lienzo()
-        self._rectangulo(slide, 0, 0, self.ancho, self.alto, self.d["color_fondo_suave"])
-        self._rectangulo(slide, self.margen, 2.1, 0.075, 3.0, self.d["color_acento"])
+        slide = self._lienzo(self.p.color("tarjeta"))
+        self._rectangulo(slide, self.margen, 2.1, 0.075, 3.0, self.p.color("acento"))
 
         texto = diapositiva.puntos[0].texto if diapositiva.puntos else diapositiva.titulo
         x = self.margen + 0.5
@@ -1456,32 +2074,32 @@ class ConstructorPptx:
             self._escribir(
                 marco.paragraphs[0],
                 diapositiva.titulo.upper(),
-                tamano=13,
-                color=self.d["color_acento"],
-                fuente=self.d["tipografia_titulos"],
+                tamano=self.p.tam("kicker") + 2,
+                color=self.p.color("acento"),
+                fuente=self.p.fuente("titulos"),
                 negrita=True,
                 espacio_despues=10,
             )
             parrafo = marco.add_paragraph()
         else:
             parrafo = marco.paragraphs[0]
+        base = self.p.tam("cita")
         self._escribir(
             parrafo,
             texto,
-            tamano=28 if len(texto) <= 120 else 22,
-            color=self.d["color_principal"],
-            fuente=self.d["tipografia_titulos"],
+            tamano=base if len(texto) <= 120 else max(18, base - 6),
+            color=self.p.color("principal"),
+            fuente=self.p.fuente("titulos"),
             cursiva=True,
             interlineado=1.15,
         )
         if diapositiva.subtitulo:
-            fuente = marco.add_paragraph()
             self._escribir(
-                fuente,
+                marco.add_paragraph(),
                 f"— {diapositiva.subtitulo}",
                 tamano=13,
-                color=self.d["color_texto_suave"],
-                fuente=self.d["tipografia_cuerpo"],
+                color=self.p.color("texto_suave"),
+                fuente=self.p.fuente("cuerpo"),
                 espacio_antes=14,
             )
         self._pie(slide)
@@ -1492,38 +2110,49 @@ class ConstructorPptx:
         if not puntos:
             return
         self.numero += 1
-        slide = self._lienzo()
-        y = self._titulo(slide, titulo)
+        oscuro = bool(self.p.estilo("cierre_oscuro"))
+        slide = self._lienzo(self.p.color("principal") if oscuro else None)
+
+        if oscuro:
+            self._rectangulo(slide, 0, self.alto - 0.14, self.ancho, 0.14, self.p.color("acento"))
+            y = 1.1
+            marco_t = self._caja(slide, self.margen, y, self.ancho - 2 * self.margen, 1.0)
+            self._escribir(
+                marco_t.paragraphs[0],
+                titulo,
+                tamano=self.p.tam("titulo"),
+                color="FFFFFF",
+                fuente=self.p.fuente("titulos"),
+                negrita=True,
+            )
+            y += 1.15
+        else:
+            y = self._titulo(slide, titulo)
+
         marco = self._caja(slide, self.margen, y, self.ancho - 2 * self.margen, self.alto - y - 1.3)
-        self._cuerpo(
-            marco,
-            [Punto(texto=p) for p in puntos],
-            self.ancho - 2 * self.margen,
-        )
+        self._cuerpo(marco, [Punto(texto=p) for p in puntos], self.ancho - 2 * self.margen, oscuro=oscuro)
+
         marco_pie = self._caja(slide, self.margen, self.alto - 1.15, self.ancho - 2 * self.margen, 0.5)
         self._escribir(
             marco_pie.paragraphs[0],
             f"{AUTORIA['nombre']} · {AUTORIA['email']}",
             tamano=12,
-            color=self.d["color_texto"],
-            fuente=self.d["tipografia_cuerpo"],
+            color="FFFFFF" if oscuro else self.p.color("texto"),
+            fuente=self.p.fuente("cuerpo"),
             negrita=True,
         )
-        parrafo = marco_pie.add_paragraph()
         self._escribir(
-            parrafo,
+            marco_pie.add_paragraph(),
             AUTORIA["leyenda"],
             tamano=10,
-            color=self.d["color_texto_suave"],
-            fuente=self.d["tipografia_cuerpo"],
+            color=self.p.color("sobre_oscuro") if oscuro else self.p.color("texto_suave"),
+            fuente=self.p.fuente("cuerpo"),
             cursiva=True,
             espacio_antes=3,
         )
-        self._pie(slide)
+        self._pie(slide, oscuro=oscuro)
 
-    def _insertar_figura(
-        self, slide, datos: bytes, x: float, y: float, ancho: float, alto: float
-    ) -> None:
+    def _insertar_figura(self, slide, datos: bytes, x: float, y: float, ancho: float, alto: float) -> None:
         """Coloca una imagen dentro del hueco dado, conservando su proporción."""
         try:
             from PIL import Image
@@ -1549,6 +2178,7 @@ class ConstructorPptx:
 
     def construir(self, guion: Guion) -> None:
         """Monta la presentación completa a partir del guion."""
+        self.titulo_presentacion = guion.titulo
         self.portada(guion)
         if self.cfg.indice:
             self.indice(guion.indice)
@@ -1574,13 +2204,15 @@ class ConstructorPptx:
     def guardar(self, ruta: Path) -> Path:
         """Guarda el .pptx, sin sobrescribir uno existente."""
         destino = ruta_libre(ruta)
-        destino.parent.mkdir(parents=True, exist_ok=True)
         try:
+            destino.parent.mkdir(parents=True, exist_ok=True)
             self.presentacion.save(str(destino))
         except PermissionError as exc:
             raise ErrorDeUso(
                 f"No puedo escribir «{destino.name}»: ciérralo si lo tienes abierto en PowerPoint."
             ) from exc
+        except OSError as exc:
+            raise ErrorDeUso(f"No puedo escribir «{destino}»: {exc}") from exc
         return destino
 
 
@@ -1604,8 +2236,10 @@ def guion_a_json(guion: Guion) -> dict[str, Any]:
                 "titulo": d.titulo,
                 "subtitulo": d.subtitulo,
                 "puntos": [{"texto": p.texto, "nivel": p.nivel, "columna": p.columna} for p in d.puntos],
+                "remate": d.remate,
                 "notas": d.notas,
                 "pagina": d.pagina,
+                "seccion": d.seccion,
             }
             for d in guion.diapositivas
         ],
@@ -1614,7 +2248,7 @@ def guion_a_json(guion: Guion) -> dict[str, Any]:
 
 def json_a_guion(datos: dict[str, Any]) -> Guion:
     """Reconstruye un Guion desde el JSON (admite ediciones manuales)."""
-    return Guion(
+    guion = Guion(
         titulo=normalizar_texto(datos.get("titulo")) or "Presentación",
         subtitulo=normalizar_texto(datos.get("subtitulo")),
         indice=[normalizar_texto(x) for x in datos.get("indice") or [] if normalizar_texto(x)],
@@ -1625,6 +2259,8 @@ def json_a_guion(datos: dict[str, Any]) -> Guion:
         ],
         origen=normalizar_texto(datos.get("origen")),
     )
+    marcar_secciones(guion.diapositivas)
+    return guion
 
 
 def guardar_guion(guion: Guion, ruta: Path) -> Path:
@@ -1725,8 +2361,15 @@ def menu_interactivo(cfg: Config) -> Config:
             break
         print(f"  No encuentro «{ruta}». Arrastra el fichero a la terminal para pegar su ruta.")
 
-    por_defecto = cfg.pdf.with_suffix(".pptx").name
-    cfg.salida = cfg.pdf.parent / preguntar("Fichero .pptx de salida", por_defecto)
+    cfg.salida = Path(preguntar("Fichero .pptx de salida", cfg.pdf.with_suffix(".pptx").name))
+
+    disponibles = list(plantillas_disponibles())
+    if disponibles:
+        elegida = elegir_de_lista(
+            "Plantilla de diseño:", ["(la incorporada)"] + disponibles, 0
+        )
+        if elegida != "(la incorporada)":
+            cfg.plantilla = cargar_plantilla(elegida)
 
     cfg.modelo = elegir_de_lista(
         "Modelo:",
@@ -1772,6 +2415,9 @@ def construir_parser() -> argparse.ArgumentParser:
             "  python pdf_a_pptx.py apunte.pdf -o tema3.pptx --max-diapositivas 18\n"
             "  python pdf_a_pptx.py apunte.pdf --modelo claude-opus-5-5 --effort xhigh\n"
             "  python pdf_a_pptx.py apunte.pdf --paginas 10-25 --modo documento --figuras\n"
+            "  python pdf_a_pptx.py apunte.pdf --plantilla umh-azul\n"
+            "  python pdf_a_pptx.py --listar-plantillas\n"
+            "  python pdf_a_pptx.py --crear-plantilla mi_presentacion.pptx\n"
             "  python pdf_a_pptx.py apunte.pdf --guion-salida guion.json\n"
             "  python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx\n"
         ),
@@ -1812,7 +2458,20 @@ def construir_parser() -> argparse.ArgumentParser:
     g.add_argument("--figuras", action="store_true", help="llevar imágenes del PDF a las diapositivas")
 
     g = parser.add_argument_group("diseño y salida")
-    g.add_argument("--color", default=DISENO["color_principal"], help="color principal en hexadecimal (1F3864)")
+    g.add_argument(
+        "--plantilla",
+        default=PLANTILLA,
+        help="nombre (o ruta) de la plantilla de diseño; sin ella se usa la incorporada",
+    )
+    g.add_argument("--listar-plantillas", action="store_true", help="muestra las plantillas y termina")
+    g.add_argument(
+        "--crear-plantilla",
+        type=Path,
+        metavar="PPTX",
+        help="deduce una plantilla a partir de una presentación existente y termina",
+    )
+    g.add_argument("--nombre-plantilla", help="nombre de la plantilla creada con --crear-plantilla")
+    g.add_argument("--color", default="", help="color principal en hexadecimal; manda sobre la plantilla")
     g.add_argument("--guion-salida", type=Path, help="guarda además el guion en JSON")
     g.add_argument("--desde-guion", type=Path, help="construye el .pptx desde un guion JSON (sin llamar a la API)")
     g.add_argument("-v", "--verbose", action="store_true", help="registro detallado")
@@ -1837,6 +2496,7 @@ def configurar(args: argparse.Namespace) -> Config:
         indice=not args.sin_indice,
         cierre=not args.sin_cierre,
         figuras=args.figuras,
+        plantilla=cargar_plantilla(args.plantilla),
         color=args.color,
         guion_salida=args.guion_salida,
         contrasena=args.contrasena,
@@ -1848,7 +2508,7 @@ def configurar(args: argparse.Namespace) -> Config:
         raise ErrorDeUso("--paginas-por-lote debe ser 1 o más.")
     if cfg.max_diapositivas < 1:
         raise ErrorDeUso("--max-diapositivas debe ser 1 o más.")
-    if not re.fullmatch(r"#?[0-9A-Fa-f]{6}", cfg.color):
+    if cfg.color and not re.fullmatch(r"#?[0-9A-Fa-f]{6}", cfg.color):
         raise ErrorDeUso(f"--color debe ser un hexadecimal de 6 dígitos, no {cfg.color!r}.")
 
     if args.paginas:
@@ -1861,6 +2521,27 @@ def configurar(args: argparse.Namespace) -> Config:
             raise ErrorDeUso(f"Rango de páginas inválido: {args.paginas!r}.")
         cfg.paginas = (primera, ultima)
     return cfg
+
+
+def resolver_salida(indicada: Path | None, por_defecto: Path) -> Path:
+    """
+    Decide dónde se escribe el .pptx.
+
+    Una ruta con carpeta se respeta tal cual; un nombre suelto va a DIR_SALIDAS
+    y, si esa carpeta no se puede crear (otro equipo, sin permisos), junto al
+    fichero de origen.
+    """
+    nombre = (indicada or por_defecto).name
+    if indicada is not None and (indicada.is_absolute() or len(indicada.parts) > 1):
+        return indicada.expanduser()
+
+    carpeta = DIR_SALIDAS.expanduser()
+    try:
+        carpeta.mkdir(parents=True, exist_ok=True)
+        return carpeta / nombre
+    except OSError as exc:
+        log.debug("No puedo usar la carpeta de salidas %s: %s", carpeta, exc)
+        return por_defecto.parent / nombre
 
 
 def ejecutar(cfg: Config) -> int:
@@ -1888,13 +2569,15 @@ def ejecutar(cfg: Config) -> int:
 
     constructor = ConstructorPptx(cfg)
     constructor.construir(guion)
-    salida = constructor.guardar(cfg.salida or cfg.pdf.with_suffix(".pptx"))
+    salida = constructor.guardar(resolver_salida(cfg.salida, cfg.pdf.with_suffix(".pptx")))
 
     log.info(
-        "\n✓ %s · %d diapositivas · %.0f s\n  %s",
+        "\n✓ %s · %d diapositivas · plantilla «%s» · %.0f s\n  %s\n  %s",
         salida.name,
         len(constructor.presentacion.slides),
+        cfg.plantilla.nombre,
         time.monotonic() - inicio,
+        salida.parent,
         cfg.contador.resumen(),
     )
     log.info("  Revisa el resultado antes de usarlo: lo ha redactado un modelo de lenguaje.")
@@ -1911,6 +2594,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.listar_modelos:
             return listar_modelos()
+        if args.listar_plantillas:
+            return listar_plantillas()
+        if args.crear_plantilla:
+            return crear_plantilla_desde_pptx(args.crear_plantilla, args.nombre_plantilla, None)
 
         cfg = configurar(args)
 
@@ -1919,8 +2606,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             guion = cargar_guion(args.desde_guion)
             constructor = ConstructorPptx(cfg)
             constructor.construir(guion)
-            salida = constructor.guardar(cfg.salida or args.desde_guion.with_suffix(".pptx"))
-            log.info("✓ %s (desde %s)", salida.name, args.desde_guion.name)
+            salida = constructor.guardar(
+                resolver_salida(cfg.salida, args.desde_guion.with_suffix(".pptx"))
+            )
+            log.info(
+                "✓ %s · plantilla «%s» (desde %s)\n  %s",
+                salida.name,
+                cfg.plantilla.nombre,
+                args.desde_guion.name,
+                salida.parent,
+            )
             return 0
 
         # Sin argumentos (caso típico del botón ▶ de VS Code): preguntamos.
