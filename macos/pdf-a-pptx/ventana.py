@@ -58,7 +58,7 @@ import estilo
 from dialogos import DialogoNuevaPlantilla, DialogoPreferencias, mostrar_acerca_de
 from motor import MODELOS, ErrorDeUso, analizar_pdf, cargar_plantilla, plantillas_disponibles
 from motor import pdf_a_pptx as nucleo
-from trabajador import Peticion, Trabajador
+from trabajador import ComprobadorClave, Peticion, Trabajador
 from vista_plantilla import VistaPlantilla
 
 VERSION = "1.0.0"
@@ -104,6 +104,10 @@ class Ventana(QMainWindow):
         self.carpeta_app = carpeta_app
         self.hilo: QThread | None = None
         self.trabajador: Trabajador | None = None
+        # Hilo aparte para comprobar una clave: es una llamada corta, pero con
+        # la red de por medio no debe congelar la ventana.
+        self._hilo_clave: QThread | None = None
+        self._comprobador: ComprobadorClave | None = None
         self.ultima_salida: Path | None = None
         self.color_elegido = ""
 
