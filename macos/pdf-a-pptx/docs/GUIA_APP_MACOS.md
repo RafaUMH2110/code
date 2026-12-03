@@ -116,6 +116,21 @@ mínimo calculado a partir de lo que de verdad ocupa el formulario.
 
 Como el resto de apps del repositorio (ver el `CLAUDE.md` de la raíz), esta carpeta no comparte ficheros con otras. `motor/pdf_a_pptx.py` es una **copia exacta** de [`pdf-a-pptx/pdf_a_pptx.py`](../../../pdf-a-pptx/pdf_a_pptx.py) (la versión de línea de órdenes). Cuando cambies uno, replica el cambio en el otro — la tarea de VS Code *«Comprobar que el motor está al día»* hace un `diff` entre ambos y avisa si han divergido. Es una comprobación manual (no se ejecuta sola en cada guardado) porque dos ficheros idénticos byte a byte en dos apps distintas es justo lo que la convención del repositorio pide, y automatizar la sincronía (por ejemplo con un símbolo o un paquete compartido) rompería la autocontención.
 
+## 9 bis. Figuras: PyMuPDF es opcional, y se nota
+
+La casilla «llevar las figuras» acaba en `motor/pdf_a_pptx.py`, en el bloque de figuras.
+Allí se buscan **regiones con contenido gráfico** de la página de origen —rásteres y
+trazos vectoriales fusionados— en vez de «la imagen más grande», que en un apunte técnico
+casi siempre es el logotipo de la cabecera o un trozo de un mosaico.
+
+Lo importante para la app: **PyMuPDF es una dependencia opcional**. Si no está instalada,
+el motor se repliega a las imágenes incrustadas (pypdf) y los esquemas vectoriales se
+quedan fuera; avisa una vez por el registro, que la ventana enseña en su panel derecho.
+Por eso la casilla lo dice en su tooltip y `requirements.txt` la lista como recomendada.
+No hay que detectar nada desde la interfaz: el motor ya avisa por donde mira el usuario.
+
+---
+
 ## 10. Pruebas
 
 No hay pruebas con `pytest` dentro de esta carpeta: se reutiliza el cliente de API simulado de `pruebas/probar.py` (en la raíz del repositorio de pruebas, fuera de este repositorio de código), que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales. La tarea **«Ejecutar las pruebas (motor + app)»** lo lanza.

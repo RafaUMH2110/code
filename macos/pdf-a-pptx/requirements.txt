@@ -10,5 +10,7 @@ pypdf>=6.0                   # leer el PDF, recortar páginas y extraer texto e 
 python-pptx>=1.0             # escribir el fichero .pptx
 
 # — Opcionales (el motor funciona sin ellas y avisa si faltan) ———————
-Pillow>=10.0                 # necesaria solo con la casilla «llevar las figuras»
+Pillow>=10.0                 # necesaria con la casilla «llevar las figuras»
+pymupdf>=1.24                # muy recomendable con esa casilla: detecta además las
+                             #   figuras vectoriales (GRAFCET, diagramas, gráficas)
 python-dotenv>=1.0           # no imprescindible: ajustes.py ya sabe leer un .env sencillo

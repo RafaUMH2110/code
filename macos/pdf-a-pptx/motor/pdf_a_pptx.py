@@ -147,6 +147,22 @@ INCLUIR_INDICE: bool = True
 INCLUIR_CIERRE: bool = True
 INCLUIR_FIGURAS: bool = False  # intentar llevar imágenes del PDF a las diapositivas
 
+# ── 1.4 bis Cómo se buscan las figuras ───────────────────────────────────────
+# Con PyMuPDF instalado se localizan las *regiones* con contenido gráfico de
+# cada página (imágenes incrustadas Y dibujos vectoriales: esquemas, GRAFCET,
+# gráficas…) y se rasteriza esa región tal como se ve. Sin PyMuPDF solo se
+# pueden sacar las imágenes incrustadas, con pypdf.
+FIGURA_DPI: int = 200  # resolución de rasterizado de la región
+FIGURA_ANCHO_MAXIMO_PX: int = 1600  # se reduce por encima de esto (peso del .pptx)
+FIGURA_LADO_MINIMO_PT: float = 85.0  # lado menor mínimo de una región, en puntos
+FIGURA_AREA_MINIMA: float = 0.025  # fracción mínima de la página
+FIGURA_AREA_MAXIMA: float = 0.93  # por encima es el fondo de la página, no una figura
+FIGURA_PROPORCION: tuple[float, float] = (0.10, 9.0)  # alto/ancho admisible
+FIGURA_MARGEN_CABECERA: float = 0.07  # banda superior e inferior que se descarta
+FIGURA_TINTA_MINIMA: float = 0.006  # fracción de píxeles no-fondo: menos es papel en blanco
+FIGURA_PAGINAS_MUESTRA: int = 14  # páginas que se miran para detectar logotipos
+FIGURA_REPETICIONES_LOGOTIPO: int = 3  # apariciones a partir de las cuales es un logotipo
+
 # ── 1.5 Autoría del pie (convención de documentos académicos) ────────────────
 AUTORIA: Final[dict[str, str]] = {
     "nombre": "Rafael Puerto",
@@ -984,34 +1000,587 @@ def texto_de_lote(ruta: Path, desde: int, hasta: int, contrasena: str | None) ->
     return "\n\n".join(partes)
 
 
-def imagen_de_pagina(ruta: Path, pagina: int, contrasena: str | None) -> bytes | None:
-    """Imagen más grande de una página (para llevarla a la diapositiva), si hay alguna."""
+# ╔═══════════════════════════════════════════════════════════════════════════╗
+# ║ 4 bis. FIGURAS DEL PDF                                                   ║
+# ╚═══════════════════════════════════════════════════════════════════════════╝
+#
+# La figura buena de una página casi nunca es «la imagen incrustada más
+# grande». En unos apuntes técnicos los esquemas (GRAFCET, diagramas de
+# bloques, gráficas, tablas) son **dibujo vectorial**, sin ninguna imagen
+# dentro del PDF; y las imágenes que sí hay suelen venir troceadas en mosaico
+# o ser el logotipo de la cabecera, que se repite en todas las páginas.
+#
+# Por eso aquí no se buscan imágenes, sino *regiones con contenido gráfico*:
+#
+#   1. se localizan los rásteres y los trazos vectoriales de la página y se
+#      fusionan los que se tocan (así un mosaico o un esquema suelto en
+#      veinte líneas vuelven a ser una sola figura);
+#   2. se descartan cabeceras, pies, filetes, fondos de página y bloques que
+#      en realidad son párrafos enmarcados;
+#   3. se puntúan las que quedan y se rasteriza la región tal como se ve, con
+#      su rótulo si lo lleva («Figura 3: …»);
+#   4. se recorta el blanco de alrededor y se tira lo que salga casi vacío;
+#   5. se le toma una huella visual, para no repetir la misma figura en varias
+#      diapositivas y para reconocer el logotipo que sale en todas las páginas.
+#
+# Todo esto necesita PyMuPDF. Sin él se cae al método antiguo —solo imágenes
+# incrustadas, con pypdf— avisando una vez de lo que se está perdiendo.
+
+
+@dataclass(slots=True)
+class Figura:
+    """Una figura ya rasterizada y lista para ponerla en una diapositiva."""
+
+    pagina: int
+    datos: bytes  # PNG
+    ancho: int  # píxeles
+    alto: int
+    tipo: str  # "vectorial" | "imagen" | "mixta"
+    puntuacion: float
+    huella: int  # huella visual (dHash de 64 bits)
+    rotulo: str = ""  # «Figura 3: …», si la lleva
+
+
+Caja = tuple[float, float, float, float]  # (x0, y0, x1, y1) en puntos
+
+PATRON_ROTULO: Final[re.Pattern[str]] = re.compile(
+    r"^\s*(fig(?:\.|ura)?|tabla|cuadro|esquema|gr[áa]fic[ao]|imagen|diagrama)\b[\s.:nº]*\d*",
+    re.IGNORECASE,
+)
+
+_aviso_pymupdf = False
+_documentos: dict[tuple[str, str | None], Any] = {}
+_figuras_pagina: dict[tuple[str, str | None, int], list[Figura]] = {}
+_huellas_repetidas: dict[tuple[str, str | None], list[int]] = {}
+
+
+def _pymupdf() -> Any:
+    """Módulo PyMuPDF, o None si no está instalado (avisando una sola vez)."""
+    global _aviso_pymupdf
+    for nombre in ("pymupdf", "fitz"):  # nombre nuevo y nombre histórico
+        try:
+            return __import__(nombre)
+        except ModuleNotFoundError:
+            continue
+    if not _aviso_pymupdf:
+        _aviso_pymupdf = True
+        log.warning(
+            "⚠ Sin PyMuPDF solo puedo sacar imágenes incrustadas: los esquemas "
+            "vectoriales (GRAFCET, diagramas, gráficas) se quedarán fuera.\n"
+            "  Instálalo con:  python -m pip install pymupdf"
+        )
+    return None
+
+
+def _documento(ruta: Path, contrasena: str | None) -> Any:
+    """Documento de PyMuPDF, en caché; None si no se puede abrir."""
+    modulo = _pymupdf()
+    if modulo is None:
+        return None
+    clave = (str(ruta.resolve() if ruta.exists() else ruta), contrasena)
+    if clave not in _documentos:
+        try:
+            doc = modulo.open(str(ruta))
+            if doc.needs_pass and not doc.authenticate(contrasena or ""):
+                log.debug("PyMuPDF no ha podido descifrar «%s».", ruta.name)
+                return None
+        except Exception as exc:  # noqa: BLE001 - PyMuPDF lanza excepciones variadas
+            log.debug("PyMuPDF no ha podido abrir «%s»: %s", ruta.name, exc)
+            return None
+        _documentos[clave] = doc
+    return _documentos[clave]
+
+
+# ── Geometría de regiones ───────────────────────────────────────────────────
+
+
+def _area(caja: Caja) -> float:
+    return max(0.0, caja[2] - caja[0]) * max(0.0, caja[3] - caja[1])
+
+
+def _union(una: Caja, otra: Caja) -> Caja:
+    return (min(una[0], otra[0]), min(una[1], otra[1]), max(una[2], otra[2]), max(una[3], otra[3]))
+
+
+def _solapan(una: Caja, otra: Caja) -> float:
+    """Área común a las dos cajas."""
+    ancho = min(una[2], otra[2]) - max(una[0], otra[0])
+    alto = min(una[3], otra[3]) - max(una[1], otra[1])
+    return ancho * alto if ancho > 0 and alto > 0 else 0.0
+
+
+def _se_tocan(una: Caja, otra: Caja, holgura: float) -> bool:
+    """¿Se tocan, o se quedan a menos de «holgura» puntos?"""
+    return not (
+        una[0] - holgura > otra[2]
+        or otra[0] - holgura > una[2]
+        or una[1] - holgura > otra[3]
+        or otra[1] - holgura > una[3]
+    )
+
+
+def _fusionar(cajas: Sequence[Caja], holgura: float) -> list[Caja]:
+    """
+    Une en un solo rectángulo los trozos que se tocan.
+
+    Es lo que vuelve a juntar una imagen partida en mosaico, o las decenas de
+    trazos sueltos de un esquema vectorial, en una única figura.
+    """
+    grupos: list[Caja] = []
+    for caja in cajas:
+        fusionada, sueltos = caja, []
+        for grupo in grupos:
+            if _se_tocan(fusionada, grupo, holgura):
+                fusionada = _union(fusionada, grupo)
+            else:
+                sueltos.append(grupo)
+        grupos = [*sueltos, fusionada]
+    # Una segunda pasada cierra las cadenas que la primera dejó a medias.
+    if len(grupos) > 1:
+        for _ in range(3):
+            reducidos: list[Caja] = []
+            for caja in grupos:
+                fusionada, sueltos = caja, []
+                for grupo in reducidos:
+                    if _se_tocan(fusionada, grupo, holgura):
+                        fusionada = _union(fusionada, grupo)
+                    else:
+                        sueltos.append(grupo)
+                reducidos = [*sueltos, fusionada]
+            if len(reducidos) == len(grupos):
+                break
+            grupos = reducidos
+    return grupos
+
+
+def _trozos_graficos(pagina: Any) -> list[tuple[Caja, str]]:
+    """Rásteres y trazos vectoriales de la página, cada uno con su tipo."""
+    area_pagina = _area(tuple(pagina.rect)) or 1.0
+    trozos: list[tuple[Caja, str]] = []
+
+    try:
+        for imagen in pagina.get_image_info():
+            caja = tuple(float(v) for v in imagen["bbox"])
+            if 4.0 < _area(caja) < area_pagina * 1.02:
+                trozos.append((caja, "imagen"))  # type: ignore[arg-type]
+    except Exception as exc:  # noqa: BLE001 - alguna página rara no lo admite
+        log.debug("Sin información de imágenes en una página: %s", exc)
+
+    try:
+        for dibujo in pagina.get_drawings():
+            caja = tuple(float(v) for v in dibujo["rect"])
+            ancho, alto = caja[2] - caja[0], caja[3] - caja[1]
+            # Por el largo, no por el área: una línea recta mide cero de ancho
+            # y es justo lo que une las etapas de un GRAFCET o las celdas de
+            # una tabla. Si se descartan, el esquema se deshace en trozos.
+            if max(ancho, alto) < 8.0:  # motas y puntos sueltos
+                continue
+            if ancho * alto > area_pagina * 0.85:  # el fondo de la página
+                continue
+            trozos.append((caja, "vectorial"))  # type: ignore[arg-type]
+    except Exception as exc:  # noqa: BLE001 - idem
+        log.debug("Sin dibujos vectoriales en una página: %s", exc)
+
+    return trozos
+
+
+def _bloques_de_texto(pagina: Any) -> list[tuple[Caja, str]]:
+    """Bloques de texto de la página, para no confundir un párrafo con una figura."""
+    try:
+        return [
+            ((float(b[0]), float(b[1]), float(b[2]), float(b[3])), str(b[4]))
+            for b in pagina.get_text("blocks")
+            if len(b) > 6 and b[6] == 0 and str(b[4]).strip()
+        ]
+    except Exception as exc:  # noqa: BLE001 - página sin texto extraíble
+        log.debug("Sin bloques de texto en una página: %s", exc)
+        return []
+
+
+def _candidatas(pagina: Any) -> list[tuple[Caja, str, str]]:
+    """
+    Regiones de la página que pueden ser una figura: (caja, tipo, rótulo).
+
+    Aquí solo se hace geometría —no se rasteriza nada—, porque esto también lo
+    usa la pasada que detecta el logotipo repetido de la cabecera.
+    """
+    caja_pagina: Caja = tuple(float(v) for v in pagina.rect)  # type: ignore[assignment]
+    area_pagina = _area(caja_pagina)
+    if area_pagina <= 0:
+        return []
+    alto_pagina = caja_pagina[3] - caja_pagina[1]
+    banda = alto_pagina * FIGURA_MARGEN_CABECERA
+    cabecera = (caja_pagina[0], caja_pagina[1], caja_pagina[2], caja_pagina[1] + banda)
+    pie = (caja_pagina[0], caja_pagina[3] - banda, caja_pagina[2], caja_pagina[3])
+
+    trozos = _trozos_graficos(pagina)
+    if not trozos:
+        return []
+    bloques = _bloques_de_texto(pagina)
+
+    candidatas: list[tuple[Caja, str, str]] = []
+    for region in _fusionar([caja for caja, _ in trozos], holgura=12.0):
+        area = _area(region)
+        ancho, alto = region[2] - region[0], region[3] - region[1]
+        if area < area_pagina * FIGURA_AREA_MINIMA or area > area_pagina * FIGURA_AREA_MAXIMA:
+            continue
+        if min(ancho, alto) < FIGURA_LADO_MINIMO_PT:
+            continue
+        proporcion = alto / ancho if ancho else 0.0
+        if not FIGURA_PROPORCION[0] <= proporcion <= FIGURA_PROPORCION[1]:
+            continue
+        # Lo que vive casi entero en la cabecera o en el pie es membrete.
+        if (_solapan(region, cabecera) + _solapan(region, pie)) > area * 0.7:
+            continue
+        dentro = [(caja, tipo) for caja, tipo in trozos if _solapan(region, caja) > 0]
+        vectoriales = sum(1 for _, tipo in dentro if tipo == "vectorial")
+        rasteres = len(dentro) - vectoriales
+
+        # Cuánto de la región es texto. Un esquema lleva rótulos sueltos; un
+        # párrafo, no: está cubierto de arriba abajo.
+        cubierto = sum(_solapan(region, caja) for caja, _ in bloques)
+        if cubierto > area * 0.60:
+            continue
+        # Y un párrafo dentro de un marco (o subrayado) tiene mucho texto pero
+        # apenas cuatro trazos: un dibujo de verdad tiene bastantes más.
+        if cubierto > area * 0.30 and vectoriales <= 3 and rasteres == 0:
+            continue
+
+        tipos = {tipo for _, tipo in dentro}
+        tipo = "mixta" if len(tipos) > 1 else next(iter(tipos), "imagen")
+
+        # El rótulo («Figura 3: …») se busca justo debajo, y si no, encima.
+        rotulo = ""
+        for caja, texto in bloques:
+            debajo = 0 <= caja[1] - region[3] <= 34
+            encima = 0 <= region[1] - caja[3] <= 24
+            horizontal = _solapan((region[0], caja[1], region[2], caja[3]), caja) > 0
+            if (debajo or encima) and horizontal and PATRON_ROTULO.match(texto):
+                rotulo = " ".join(texto.split())[:160]
+                if debajo:  # el rótulo forma parte de la figura: se incluye
+                    region = _union(region, caja)
+                break
+
+        candidatas.append((region, tipo, rotulo))
+    return candidatas
+
+
+def _puntuar(region: Caja, tipo: str, rotulo: str, caja_pagina: Caja) -> float:
+    """Cuánto promete una región como figura de diapositiva."""
+    area_pagina = _area(caja_pagina) or 1.0
+    ancho, alto = region[2] - region[0], region[3] - region[1]
+    puntos = 100.0 * _area(region) / area_pagina
+    if tipo in {"vectorial", "mixta"}:
+        puntos += 12.0  # un esquema explica más que una foto de adorno
+    if rotulo:
+        puntos += 18.0  # si el autor la ha rotulado, es que importa
+    proporcion = alto / ancho if ancho else 1.0
+    if proporcion < 0.25 or proporcion > 4.0:
+        puntos -= 15.0  # tiras muy alargadas: casi siempre adorno
+    centro = (region[0] + region[2]) / 2
+    if abs(centro - (caja_pagina[0] + caja_pagina[2]) / 2) < (caja_pagina[2] - caja_pagina[0]) * 0.12:
+        puntos += 6.0  # centrada en la caja de texto
+    return puntos
+
+
+# ── Rasterizado y limpieza ──────────────────────────────────────────────────
+
+
+def _pillow() -> Any:
+    """Módulo Image de Pillow, o None si no está instalado."""
+    try:
+        from PIL import Image
+
+        return Image
+    except ModuleNotFoundError:
+        log.warning("⚠ Para extraer figuras hace falta Pillow: python -m pip install Pillow")
+        return None
+
+
+def _rasterizar(pagina: Any, region: Caja, dpi: int) -> bytes | None:
+    """Dibuja la región tal como se ve (vectorial incluido) y la devuelve en PNG."""
+    try:
+        mapa = pagina.get_pixmap(clip=region, dpi=dpi, alpha=False)
+        return bytes(mapa.tobytes("png"))
+    except Exception as exc:  # noqa: BLE001 - alguna página no se deja rasterizar
+        log.debug("No he podido rasterizar una región: %s", exc)
+        return None
+
+
+def _limpiar(datos: bytes, ancho_maximo: int = FIGURA_ANCHO_MAXIMO_PX) -> tuple[bytes, int, int] | None:
+    """
+    Recorta el blanco de alrededor, reduce si es enorme y descarta lo vacío.
+
+    Devuelve (PNG, ancho, alto), o None si la región no tenía apenas tinta
+    (un hueco en blanco, una trama de fondo…).
+    """
+    Image = _pillow()
+    if Image is None:
+        return None
+    try:
+        with Image.open(io.BytesIO(datos)) as original:
+            img = original.convert("RGB")
+            gris = img.convert("L")
+            # Máscara de lo que no es papel: así medimos tinta y recortamos.
+            tinta = gris.point(lambda p: 255 if p < 246 else 0)
+            marco = tinta.getbbox()
+            if marco is None:
+                return None
+            pintados = sum(tinta.histogram()[1:])
+            if pintados / float(img.width * img.height or 1) < FIGURA_TINTA_MINIMA:
+                return None
+
+            margen = max(2, min(img.width, img.height) // 120)
+            img = img.crop(
+                (
+                    max(0, marco[0] - margen),
+                    max(0, marco[1] - margen),
+                    min(img.width, marco[2] + margen),
+                    min(img.height, marco[3] + margen),
+                )
+            )
+            if img.width > ancho_maximo:
+                alto = max(1, round(img.height * ancho_maximo / img.width))
+                img = img.resize((ancho_maximo, alto), Image.Resampling.LANCZOS)
+
+            memoria = io.BytesIO()
+            img.save(memoria, format="PNG", optimize=True)
+            return memoria.getvalue(), img.width, img.height
+    except Exception as exc:  # noqa: BLE001 - imagen que Pillow no sabe tratar
+        log.debug("No he podido limpiar una figura: %s", exc)
+        return None
+
+
+def _huella(datos: bytes) -> int:
+    """
+    Huella visual de 64 bits (dHash): compara figuras aunque cambie el tamaño.
+
+    Se usa para no poner dos veces la misma figura y para reconocer el
+    logotipo que aparece en todas las páginas.
+    """
+    Image = _pillow()
+    if Image is None:
+        return 0
+    try:
+        with Image.open(io.BytesIO(datos)) as original:
+            gris = original.convert("L").resize((9, 8), Image.Resampling.LANCZOS)
+        pixeles = list(gris.getdata())
+    except Exception:  # noqa: BLE001 - sin huella, se tratará como única
+        return 0
+    bits = 0
+    for fila in range(8):
+        for columna in range(8):
+            izquierda = pixeles[fila * 9 + columna]
+            derecha = pixeles[fila * 9 + columna + 1]
+            bits = (bits << 1) | int(izquierda > derecha)
+    return bits
+
+
+def _parecidas(una: int, otra: int, tolerancia: int = 6) -> bool:
+    """¿Son la misma figura? (distancia de Hamming entre las dos huellas)"""
+    return bool(una) and bool(otra) and bin(una ^ otra).count("1") <= tolerancia
+
+
+def _repetidas(ruta: Path, contrasena: str | None) -> list[int]:
+    """
+    Huellas del membrete: logotipos, cabeceras y marcas de agua de cada página.
+
+    Se miran unas cuantas páginas repartidas por el documento, rasterizando a
+    baja resolución (para comparar sobra, y cuesta poco). Repetirse no basta
+    para ser membrete: un apunte puede llevar el mismo tipo de esquema en
+    todas las páginas. Solo cuenta lo que además es **pequeño** o vive en la
+    banda de cabecera o de pie.
+    """
+    clave = (str(ruta.resolve() if ruta.exists() else ruta), contrasena)
+    if clave in _huellas_repetidas:
+        return _huellas_repetidas[clave]
+
+    doc = _documento(ruta, contrasena)
+    repetidas: list[int] = []
+    if doc is None:
+        _huellas_repetidas[clave] = repetidas
+        return repetidas
+
+    total = doc.page_count
+    if total >= 3:
+        paso = max(1, total // FIGURA_PAGINAS_MUESTRA)
+        muestra = list(range(0, total, paso))[:FIGURA_PAGINAS_MUESTRA]
+        vistas: list[dict[str, Any]] = []
+        for indice in muestra:
+            try:
+                pagina = doc.load_page(indice)
+            except Exception:  # noqa: BLE001 - página ilegible
+                continue
+            caja_pagina: Caja = tuple(float(v) for v in pagina.rect)  # type: ignore[assignment]
+            area_pagina = _area(caja_pagina) or 1.0
+            banda = (caja_pagina[3] - caja_pagina[1]) * FIGURA_MARGEN_CABECERA
+            cabecera = (caja_pagina[0], caja_pagina[1], caja_pagina[2], caja_pagina[1] + banda * 1.8)
+            pie = (caja_pagina[0], caja_pagina[3] - banda * 1.8, caja_pagina[2], caja_pagina[3])
+            for region, _tipo, _rotulo in _candidatas(pagina):
+                datos = _rasterizar(pagina, region, dpi=50)
+                limpia = _limpiar(datos, ancho_maximo=180) if datos else None
+                if limpia is None:
+                    continue
+                huella = _huella(limpia[0])
+                area = _area(region)
+                rasgos = {
+                    "huella": huella,
+                    "veces": 1,
+                    "fraccion": area / area_pagina,
+                    "en_banda": (_solapan(region, cabecera) + _solapan(region, pie)) > area * 0.5,
+                }
+                for conocida in vistas:
+                    if _parecidas(huella, conocida["huella"], tolerancia=4):
+                        conocida["veces"] += 1
+                        conocida["fraccion"] = min(conocida["fraccion"], rasgos["fraccion"])
+                        conocida["en_banda"] = conocida["en_banda"] or rasgos["en_banda"]
+                        break
+                else:
+                    vistas.append(rasgos)
+        minimo = min(FIGURA_REPETICIONES_LOGOTIPO, max(2, len(muestra) // 2))
+        repetidas = [
+            v["huella"]
+            for v in vistas
+            if v["veces"] >= minimo and (v["fraccion"] < 0.12 or v["en_banda"])
+        ]
+        if repetidas:
+            log.debug("%d elemento(s) de membrete en el documento: no los llevo a las diapositivas.", len(repetidas))
+
+    _huellas_repetidas[clave] = repetidas
+    return repetidas
+
+
+# ── Punto de entrada ────────────────────────────────────────────────────────
+
+
+def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Figura]:
+    """Figuras de una página buscando regiones gráficas (rásteres y vectorial)."""
+    doc = _documento(ruta, contrasena)
+    if doc is None or not 1 <= numero <= doc.page_count:
+        return []
+    try:
+        pagina = doc.load_page(numero - 1)
+    except Exception as exc:  # noqa: BLE001 - página ilegible
+        log.debug("No he podido abrir la página %d: %s", numero, exc)
+        return []
+
+    caja_pagina: Caja = tuple(float(v) for v in pagina.rect)  # type: ignore[assignment]
+    membretes = _repetidas(ruta, contrasena)
+    figuras: list[Figura] = []
+    for region, tipo, rotulo in _candidatas(pagina):
+        datos = _rasterizar(pagina, region, dpi=FIGURA_DPI)
+        limpia = _limpiar(datos) if datos else None
+        if limpia is None:
+            continue
+        png, ancho, alto = limpia
+        huella = _huella(png)
+        if any(_parecidas(huella, membrete, tolerancia=4) for membrete in membretes):
+            continue  # el logotipo de la cabecera, otra vez
+        figuras.append(
+            Figura(
+                pagina=numero,
+                datos=png,
+                ancho=ancho,
+                alto=alto,
+                tipo=tipo,
+                puntuacion=_puntuar(region, tipo, rotulo, caja_pagina),
+                huella=huella,
+                rotulo=rotulo,
+            )
+        )
+    figuras.sort(key=lambda f: f.puntuacion, reverse=True)
+    return figuras
+
+
+def _figuras_pypdf(ruta: Path, numero: int, contrasena: str | None) -> list[Figura]:
+    """Repliegue sin PyMuPDF: solo las imágenes incrustadas, con pypdf."""
+    Image = _pillow()
+    if Image is None:
+        return []
     try:
         lector = abrir_pdf(ruta, contrasena)
-        if not 1 <= pagina <= len(lector.pages):
-            return None
-        from PIL import Image  # import local: solo se necesita con --figuras
-
-        mejor: tuple[int, bytes] | None = None
-        for imagen in lector.pages[pagina - 1].images:
-            datos = imagen.data
+        if not 1 <= numero <= len(lector.pages):
+            return []
+        figuras: list[Figura] = []
+        for imagen in lector.pages[numero - 1].images:
             try:
-                with Image.open(io.BytesIO(datos)) as img:
+                with Image.open(io.BytesIO(imagen.data)) as img:
                     ancho, alto = img.size
             except Exception:  # noqa: BLE001 - formato que Pillow no abre
                 continue
-            # Descartamos iconos, logotipos y tiras decorativas.
-            if ancho < 220 or alto < 160 or not 0.2 < ancho / alto < 5:
+            if ancho < 200 or alto < 150 or not 0.12 < ancho / alto < 9:
                 continue
-            if mejor is None or ancho * alto > mejor[0]:
-                mejor = (ancho * alto, datos)
-        return mejor[1] if mejor else None
-    except ModuleNotFoundError:
-        log.warning("⚠ Para extraer figuras hace falta Pillow: pip install Pillow")
-        return None
+            limpia = _limpiar(imagen.data)
+            if limpia is None:
+                continue
+            png, ancho, alto = limpia
+            figuras.append(
+                Figura(
+                    pagina=numero,
+                    datos=png,
+                    ancho=ancho,
+                    alto=alto,
+                    tipo="imagen",
+                    puntuacion=float(ancho * alto),
+                    huella=_huella(png),
+                )
+            )
+        figuras.sort(key=lambda f: f.puntuacion, reverse=True)
+        return figuras
     except Exception as exc:  # noqa: BLE001 - la extracción de imágenes es frágil
-        log.debug("Sin figura utilizable en la página %d: %s", pagina, exc)
-        return None
+        log.debug("Sin figura utilizable en la página %d: %s", numero, exc)
+        return []
+
+
+def _proporcion(datos: bytes) -> float:
+    """Alto/ancho de una imagen (0,75 si no se puede medir)."""
+    Image = _pillow()
+    if Image is None:
+        return 0.75
+    try:
+        with Image.open(io.BytesIO(datos)) as img:
+            return img.height / img.width if img.width else 0.75
+    except Exception:  # noqa: BLE001 - imagen que Pillow no abre
+        return 0.75
+
+
+def figuras_de_pagina(ruta: Path, pagina: int, contrasena: str | None = None) -> list[Figura]:
+    """Figuras utilizables de una página, de la que más promete a la que menos."""
+    clave = (str(ruta.resolve() if ruta.exists() else ruta), contrasena, pagina)
+    if clave not in _figuras_pagina:
+        if _pymupdf() is not None:
+            figuras = _figuras_pymupdf(ruta, pagina, contrasena)
+        else:
+            figuras = _figuras_pypdf(ruta, pagina, contrasena)
+        _figuras_pagina[clave] = figuras
+    return _figuras_pagina[clave]
+
+
+def imagen_de_pagina(
+    ruta: Path, pagina: int, contrasena: str | None = None, usadas: set[int] | None = None
+) -> bytes | None:
+    """
+    Mejor figura de una página, en PNG, o None si no hay ninguna aprovechable.
+
+    `usadas` lleva las huellas de las figuras ya colocadas, para que dos
+    diapositivas de la misma página no acaben con el mismo dibujo; la figura
+    elegida se añade al conjunto.
+    """
+    for figura in figuras_de_pagina(ruta, pagina, contrasena):
+        if usadas is not None and any(_parecidas(figura.huella, previa) for previa in usadas):
+            continue
+        if usadas is not None:
+            usadas.add(figura.huella)
+        log.debug(
+            "Figura %s de la página %d (%d×%d px)%s",
+            figura.tipo,
+            figura.pagina,
+            figura.ancho,
+            figura.alto,
+            f" · {figura.rotulo}" if figura.rotulo else "",
+        )
+        return figura.datos
+    return None
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
@@ -2008,7 +2577,19 @@ class ConstructorPptx:
         alto_banda = self._banda(slide, diapositiva.remate)
         alto_cuerpo = self.alto - y - 0.75 - alto_banda
         ancho_total = self.ancho - 2 * self.margen
-        ancho_cuerpo = ancho_total * 0.56 if figura else ancho_total
+        # El hueco de la figura se reparte según su forma: una figura vertical
+        # la limita el alto, así que una columna ancha solo le dejaría aire a
+        # los lados; ese ancho se lo queda el texto. Una apaisada, al revés.
+        if figura:
+            proporcion = _proporcion(figura)
+            if proporcion >= 1.30:  # vertical (un GRAFCET, un organigrama)
+                ancho_cuerpo = ancho_total * 0.64
+            elif proporcion <= 0.70:  # apaisada (una gráfica, una foto)
+                ancho_cuerpo = ancho_total * 0.50
+            else:
+                ancho_cuerpo = ancho_total * 0.56
+        else:
+            ancho_cuerpo = ancho_total
 
         if diapositiva.puntos:
             marco = self._caja(slide, self.margen, y, ancho_cuerpo, alto_cuerpo)
@@ -2179,14 +2760,7 @@ class ConstructorPptx:
 
     def _insertar_figura(self, slide, datos: bytes, x: float, y: float, ancho: float, alto: float) -> None:
         """Coloca una imagen dentro del hueco dado, conservando su proporción."""
-        try:
-            from PIL import Image
-
-            with Image.open(io.BytesIO(datos)) as img:
-                proporcion = img.height / img.width
-        except Exception:  # noqa: BLE001 - si no sabemos la proporción, cuadrada
-            proporcion = 0.75
-
+        proporcion = _proporcion(datos)
         ancho_final = min(ancho, alto / proporcion) if proporcion else ancho
         alto_final = ancho_final * proporcion
         try:
@@ -2209,10 +2783,15 @@ class ConstructorPptx:
             self.indice(guion.indice)
 
         orden_seccion = 0
+        # Huellas de las figuras ya colocadas: si dos diapositivas salen de la
+        # misma página, la segunda recibe la siguiente figura, no la misma.
+        usadas: set[int] = set()
         for diapositiva in guion.diapositivas:
             figura = None
             if self.cfg.figuras and self.cfg.pdf and diapositiva.pagina:
-                figura = imagen_de_pagina(self.cfg.pdf, diapositiva.pagina, self.cfg.contrasena)
+                figura = imagen_de_pagina(
+                    self.cfg.pdf, diapositiva.pagina, self.cfg.contrasena, usadas
+                )
             if diapositiva.tipo == "seccion":
                 orden_seccion += 1
                 self.seccion(diapositiva, orden_seccion)
@@ -2225,6 +2804,12 @@ class ConstructorPptx:
 
         if self.cfg.cierre:
             self.cierre(guion.cierre_titulo, guion.cierre_puntos)
+
+        if self.cfg.figuras:
+            if usadas:
+                log.info("   %d figura(s) del PDF llevada(s) a las diapositivas", len(usadas))
+            else:
+                log.info("   Sin figuras aprovechables en las páginas de origen")
 
     def guardar(self, ruta: Path) -> Path:
         """Guarda el .pptx, sin sobrescribir uno existente."""

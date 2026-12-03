@@ -26,6 +26,15 @@ ARGS=(--noconfirm --clean --windowed
       --name "PDF a PPTX"
       --osx-bundle-identifier es.umh.isa.pdf-a-pptx
       --add-data "motor/plantillas:motor/plantillas")
+
+# PyMuPDF se importa a propósito de forma dinámica (es opcional), así que
+# PyInstaller no lo ve al analizar el código: hay que nombrarlo a mano o la
+# app empaquetada se quedaría sin figuras vectoriales.
+if python -c "import pymupdf" 2>/dev/null; then
+  ARGS+=(--hidden-import pymupdf --collect-binaries pymupdf)
+elif python -c "import fitz" 2>/dev/null; then
+  ARGS+=(--hidden-import fitz --collect-binaries fitz)
+fi
 [ -f recursos/icono.icns ] && ARGS+=(--icon recursos/icono.icns)
 
 pyinstaller "${ARGS[@]}" main.py

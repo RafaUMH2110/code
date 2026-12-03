@@ -410,7 +410,13 @@ class Ventana(QMainWindow):
         self.casilla_indice = QCheckBox("Diapositiva de índice")
         self.casilla_cierre = QCheckBox("Diapositiva de cierre")
         self.casilla_figuras = QCheckBox("Llevar las figuras del PDF a las diapositivas")
-        self.casilla_figuras.setToolTip("Necesita Pillow instalado")
+        self.casilla_figuras.setToolTip(
+            "Busca esquemas, gráficas, tablas y fotos en la página de origen de cada\n"
+            "diapositiva, y lleva la mejor. Descarta logotipos, cabeceras y párrafos\n"
+            "enmarcados, y no repite la misma figura dos veces.\n\n"
+            "Necesita Pillow. Con PyMuPDF (pip install pymupdf) reconoce además los\n"
+            "esquemas vectoriales: GRAFCET, diagramas de bloques, gráficas…"
+        )
         for casilla in (self.casilla_notas, self.casilla_indice, self.casilla_cierre, self.casilla_figuras):
             formulario.addRow(casilla)
 

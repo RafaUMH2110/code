@@ -23,6 +23,7 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 
 - Convierte un PDF en una presentación `.pptx` arrastrándolo a la ventana o eligiéndolo con *Archivo → Abrir PDF…*.
 - Expone todos los parámetros del motor: modelo, esfuerzo, modo de lectura, páginas, idioma, público, tono, notas/índice/cierre/figuras, plantilla y color.
+- Con la casilla «llevar las figuras» busca en cada página de origen esquemas, gráficas, tablas y fotos —incluidos los **dibujos vectoriales**, si está instalado PyMuPDF— y descarta logotipos y cabeceras.
 - Permite generar solo el guion (JSON) para revisarlo antes de gastar tokens montando el `.pptx`, y luego construir desde ese guion sin volver a llamar a la API.
 - Crea plantillas nuevas deduciéndolas de una presentación `.pptx` existente (*Plantillas → Crear desde una presentación…*).
 - Guarda la clave de la API de Anthropic en el **Llavero de macOS** (nunca en las preferencias ni en disco en claro).

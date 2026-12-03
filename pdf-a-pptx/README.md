@@ -96,7 +96,7 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--publico` | `alumnado universitario` | A quién va dirigida (cambia el nivel de detalle) |
 | `--tono` | `docente, claro y concreto` | Cómo se redacta |
 | `--sin-notas` / `--sin-indice` / `--sin-cierre` | — | Quitan esas partes |
-| `--figuras` | no | Intenta llevar imágenes del PDF a las diapositivas |
+| `--figuras` | no | Lleva la figura de la página de origen a la diapositiva (ver §4 bis) |
 | `--plantilla` | la incorporada | Plantilla de diseño, por nombre o por ruta |
 | `--listar-plantillas` | — | Muestra las plantillas disponibles y termina |
 | `--crear-plantilla PPTX` | — | Deduce una plantilla de una presentación existente y termina |
@@ -167,6 +167,35 @@ logotipo en el patrón, por ejemplo) y se borran sus diapositivas.
 
 ---
 
+## 4 bis. Figuras del PDF (`--figuras`)
+
+Con `--figuras`, cada diapositiva busca una figura en **su** página de origen (la que
+anotó el modelo en el guion) y la lleva a la derecha del texto.
+
+Lo que se busca no son «imágenes incrustadas», sino **regiones con contenido gráfico**:
+
+1. se localizan los rásteres y los trazos vectoriales de la página y **se fusionan los
+   que se tocan**, así que una figura partida en mosaico, o un esquema hecho de treinta
+   líneas sueltas, vuelven a ser una sola figura;
+2. se descartan cabeceras, pies, filetes, fondos de página y párrafos enmarcados;
+3. se puntúa lo que queda (tamaño, si es dibujo, si lleva rótulo «Figura 3: …», dónde
+   está) y se rasteriza la mejor **tal como se ve**, con su rótulo si lo lleva;
+4. se recorta el blanco de alrededor y se tira lo que salga casi vacío;
+5. cada figura lleva una huella visual: el logotipo que sale en todas las páginas se
+   reconoce y se deja fuera, y la misma figura no se repite en dos diapositivas.
+
+| | Sin PyMuPDF | Con PyMuPDF (`pip install pymupdf`) |
+|---|---|---|
+| Imagen incrustada | sí | sí |
+| Esquema vectorial (GRAFCET, diagramas, gráficas de LaTeX) | **no** | **sí** |
+| Figura en mosaico recompuesta | no | sí |
+| Logotipo de cabecera descartado | no | sí |
+| Rótulo «Figura N» incluido | no | sí |
+
+Ajustes finos (resolución, tamaños mínimos, umbrales) en el bloque **1.4 bis** del
+script. En modo `documento` el modelo además *entiende* las figuras y las explica en los
+puntos, aunque no se extraigan.
+
 ## 5. Cómo funciona por dentro
 
 1. **Análisis del PDF.** Páginas, tamaño y texto extraíble (muestreando 10 páginas, no el
@@ -230,9 +259,9 @@ Lo visual va en la plantilla (sección 4). En el bloque de configuración del sc
 - **Revisa siempre el resultado.** Lo redacta un modelo de lenguaje: acierta mucho, pero los
   errores molestos son los silenciosos (una cifra mal copiada, un matiz invertido). Por eso
   el pie dice «Revisado por el autor»: esa parte la pones tú.
-- Las **figuras vectoriales** (gráficos dibujados con líneas, habituales en LaTeX) no se
-  pueden extraer con `--figuras`: solo se recuperan imágenes de mapa de bits. En modo
-  `documento` el modelo sí las *entiende* y las describe en los puntos.
+- `--figuras` necesita **PyMuPDF** (`pip install pymupdf`) para reconocer las figuras
+  **vectoriales** (esquemas, GRAFCET, gráficas de LaTeX). Sin él solo se recuperan
+  imágenes de mapa de bits, que en un apunte técnico suelen ser las menos.
 - Las **tablas** del PDF se resumen como texto; no se reconstruyen como tablas de PowerPoint.
 - El coste depende del PDF y del modelo: el modo `documento` consume bastantes más tokens que
   el modo `texto`. Al terminar se muestran los tokens de la sesión; para pasarlos a euros,
