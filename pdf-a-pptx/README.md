@@ -144,6 +144,9 @@ Las que vienen en `plantillas/`:
 | `esmeralda-moderna` | Verde esmeralda `0B4D3C`, Corbel/Calibri, portada clara y cierre oscuro, tarjetas suaves en dos columnas |
 | `terracota-editorial` | Terracota `6B3324`, títulos en Garamond (serif), portada y cierre oscuros, banda de remate |
 | `grafito-tecnico` | Grafito `1B1F24` con acento turquesa, Segoe UI, portada y cierre oscuros — pensada para automatización/control |
+| `azul-pizarra` | Diapositivas de contenido con fondo celeste `D7E3F0` (no blanco), Cambria/Calibri, portada y cierre azul marino oscuro |
+| `musgo-calido` | Diapositivas de contenido con fondo verde oliva `E1E6C9` (no blanco), Candara/Calibri, portada y cierre oscuros |
+| `lavanda-suave` | Diapositivas de contenido con fondo violeta `E4DEF3` (no blanco), títulos en Constantia (serif), portada y cierre oscuros |
 
 **Dónde viven.** El script busca primero en `DIR_PLANTILLAS`
 (`/Users/rafa/Programas/tmp/plantillas_pptx`) y después en la carpeta `plantillas/` que hay

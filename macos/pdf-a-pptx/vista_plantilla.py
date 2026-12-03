@@ -33,6 +33,8 @@ EQUIVALENTES: dict[str, tuple[str, ...]] = {
     "Segoe UI": ("Helvetica Neue", "Helvetica"),
     "Corbel": ("Lato", "Helvetica Neue", "Helvetica"),
     "Garamond": ("Georgia", "Times New Roman", "Times"),
+    "Candara": ("Lato", "Helvetica Neue", "Helvetica"),
+    "Constantia": ("Georgia", "Times New Roman", "Times"),
 }
 
 _resueltas: dict[str, str] = {}

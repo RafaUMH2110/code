@@ -336,6 +336,9 @@ python pdf_a_pptx.py apunte.pdf --plantilla umh-azul
 | `esmeralda-moderna` | Verde esmeralda `0B4D3C`, Corbel/Calibri, portada clara y cierre oscuro, tarjetas suaves |
 | `terracota-editorial` | Terracota `6B3324`, títulos en Garamond (serif), portada y cierre oscuros, banda de remate |
 | `grafito-tecnico` | Grafito `1B1F24` con acento turquesa, Segoe UI, portada y cierre oscuros — para automatización/control |
+| `azul-pizarra` | Contenido con fondo celeste `D7E3F0` (no blanco), Cambria/Calibri, portada y cierre azul marino oscuro |
+| `musgo-calido` | Contenido con fondo verde oliva `E1E6C9` (no blanco), Candara/Calibri, portada y cierre oscuros |
+| `lavanda-suave` | Contenido con fondo violeta `E4DEF3` (no blanco), títulos en Constantia (serif), portada y cierre oscuros |
 
 ### Dónde se guardan
 
