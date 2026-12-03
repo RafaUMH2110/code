@@ -35,7 +35,7 @@ Luego selecciona el intérprete: `Cmd+Shift+P` → *Python: Select Interpreter* 
 La app la busca, en este orden: **Llavero de macOS** → variable de entorno `ANTHROPIC_API_KEY` → fichero `.env` junto a la app. Para programar sin usar el Llavero, lo más cómodo es:
 
 ```bash
-cp ../../pdf-a-pptx/.env.example .env
+cp .env.example .env
 # edítalo y pon tu clave
 ```
 
