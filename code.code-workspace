@@ -5,6 +5,8 @@
     { "name": "code (raíz: README, CLAUDE.md)", "path": "." },
     { "name": "macOS · Panel de Servidores",     "path": "macos/panel-servidores" },
     { "name": "macOS · Notas rápidas",           "path": "macos/notas-rapidas" },
+    { "name": "macOS · PDF a PPTX",              "path": "macos/pdf-a-pptx" },
+    { "name": "PDF a PPTX (línea de comandos)",  "path": "pdf-a-pptx" },
     { "name": "Windows · Notas rápidas",         "path": "windows/notas-rapidas" },
     { "name": "Linux · Notas rápidas",           "path": "linux/notas-rapidas" },
     { "name": "Generador · Mejora de código",    "path": "generador-apps/mejora-de-codigo" },
