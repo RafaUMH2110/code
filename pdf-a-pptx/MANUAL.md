@@ -333,6 +333,9 @@ python pdf_a_pptx.py apunte.pdf --plantilla umh-azul
 | *(ninguna)* | Diseño incorporado: azul oscuro sobre blanco, filete de acento bajo el título, sin etiquetas ni bandas |
 | `clasica` | El mismo diseño, pero en fichero: cópialo para hacer el tuyo |
 | `umh-azul` | Azul marino `0B2545` y Calibri, portada y cierre oscuros, etiqueta de sección, banda de remate y pie con asignatura |
+| `esmeralda-moderna` | Verde esmeralda `0B4D3C`, Corbel/Calibri, portada clara y cierre oscuro, tarjetas suaves |
+| `terracota-editorial` | Terracota `6B3324`, títulos en Garamond (serif), portada y cierre oscuros, banda de remate |
+| `grafito-tecnico` | Grafito `1B1F24` con acento turquesa, Segoe UI, portada y cierre oscuros — para automatización/control |
 
 ### Dónde se guardan
 

@@ -141,6 +141,9 @@ Las que vienen en `plantillas/`:
 | *(ninguna)* | Diseño incorporado: azul oscuro sobre blanco, filete de acento bajo el título |
 | `clasica` | El mismo diseño incorporado, en fichero, para copiarlo y retocarlo |
 | `umh-azul` | Azul marino `0B2545`, Calibri, portada y cierre oscuros, etiqueta de sección y banda de remate |
+| `esmeralda-moderna` | Verde esmeralda `0B4D3C`, Corbel/Calibri, portada clara y cierre oscuro, tarjetas suaves en dos columnas |
+| `terracota-editorial` | Terracota `6B3324`, títulos en Garamond (serif), portada y cierre oscuros, banda de remate |
+| `grafito-tecnico` | Grafito `1B1F24` con acento turquesa, Segoe UI, portada y cierre oscuros — pensada para automatización/control |
 
 **Dónde viven.** El script busca primero en `DIR_PLANTILLAS`
 (`/Users/rafa/Programas/tmp/plantillas_pptx`) y después en la carpeta `plantillas/` que hay

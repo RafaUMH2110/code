@@ -107,7 +107,7 @@ mínimo calculado a partir de lo que de verdad ocupa el formulario.
 
 ## 8. Plantillas: dos carpetas, no una
 
-- `motor/plantillas/`: las plantillas **incorporadas** (`clasica.json`, `umh-azul.json`), junto a `motor/pdf_a_pptx.py`. Es la ruta que usa `DIR_PLANTILLAS_LOCAL` dentro del propio motor (`Path(__file__).resolve().parent / "plantillas"`) — por eso tienen que vivir ahí y no en la raíz de la app. Si las mueves, el motor deja de encontrarlas.
+- `motor/plantillas/`: las plantillas **incorporadas** (`clasica.json`, `umh-azul.json`, `esmeralda-moderna.json`, `terracota-editorial.json`, `grafito-tecnico.json`), junto a `motor/pdf_a_pptx.py`. Es la ruta que usa `DIR_PLANTILLAS_LOCAL` dentro del propio motor (`Path(__file__).resolve().parent / "plantillas"`) — por eso tienen que vivir ahí y no en la raíz de la app. Si las mueves, el motor deja de encontrarlas.
 - La carpeta configurable en Preferencias (por defecto `/Users/rafa/Programas/tmp/plantillas_pptx`, la misma ruta que usa la versión de línea de órdenes): plantillas **del usuario**, añadidas o creadas con *Plantillas → Crear desde una presentación…*. Si no existe o no se puede crear, la app sigue funcionando solo con las incorporadas.
 
 `Ventana.recargar_plantillas()` fija `nucleo.DIR_PLANTILLAS` a la carpeta de Preferencias y vuelve a listar (`motor.plantillas_disponibles()` ya mira las dos carpetas).

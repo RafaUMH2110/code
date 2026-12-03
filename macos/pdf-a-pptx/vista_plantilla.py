@@ -31,6 +31,8 @@ EQUIVALENTES: dict[str, tuple[str, ...]] = {
     "Arial": ("Helvetica Neue", "Helvetica", "Liberation Sans"),
     "Times New Roman": ("Times", "Liberation Serif"),
     "Segoe UI": ("Helvetica Neue", "Helvetica"),
+    "Corbel": ("Lato", "Helvetica Neue", "Helvetica"),
+    "Garamond": ("Georgia", "Times New Roman", "Times"),
 }
 
 _resueltas: dict[str, str] = {}
