@@ -56,18 +56,67 @@ Así el motor no sabe nada de Qt — solo escribe en su logger de siempre — y 
 
 `QSettings` escribe en claro (un `.plist` normal); por eso la clave de la API tiene su propio camino, separado de todo lo demás, y `Ajustes` no tiene ningún método que la toque.
 
-## 6. Plantillas: dos carpetas, no una
+## 6. Colores: `estilo.py`, nunca a mano
+
+**Regla:** en la interfaz no se escribe ningún color. Todos salen de `estilo.py`.
+
+El motivo es concreto. La primera versión atenuaba los textos de ayuda con
+`setStyleSheet("color: palette(mid)")`, y en modo oscuro `mid` queda casi del
+color del fondo: los textos desaparecían. Un color fijo tiene el problema
+simétrico. Así que `estilo.py`:
+
+- Decide el tema mirando la luminosidad real del fondo (`es_oscuro`), no un
+  ajuste del sistema, de modo que funciona también con temas a medida.
+- Calcula el gris del texto secundario (`atenuado`) **mezclando** el color del
+  texto con el del fondo lo máximo que permita mantener un contraste de 4,5:1
+  (el mínimo de la WCAG para texto normal). Se mide con `contraste()`, que
+  implementa la fórmula de luminancia relativa.
+- Tiene cuatro colores con significado —`acento`, `exito`, `aviso`, `error`—
+  con una variante para cada tema, todas por encima de 5:1 de contraste.
+- Genera la hoja de estilo de la ventana (`hoja_de_estilo`) con esos colores ya
+  resueltos: títulos de grupo en el color de acento, marcos suaves y barra de
+  progreso.
+
+Si el usuario cambia de claro a oscuro con la app abierta, `Ventana.changeEvent`
+detecta el `PaletteChange` y lo repinta todo. Las pruebas comprueban el
+contraste en los dos temas, así que un color nuevo que no se lea hace fallar
+`probar_app.py`.
+
+**Dónde se ve el color:** títulos de los grupos, línea de estado con su punto,
+datos del PDF (verde si está bien, ámbar si parece escaneado, rojo si falla),
+barra de progreso y, sobre todo, el registro: los pasos `→` en el color de
+acento, los `✓` en verde, los `⚠`/`■` en ámbar y los `✖` en rojo.
+
+## 7. El formulario cabe entero en la ventana inicial
+
+Los parámetros van en **dos columnas de grupos** (`_panel_parametros`), cada
+una con su `QVBoxLayout` propio y un `addStretch` al final. Dos detalles que
+cuestan un rato descubrir:
+
+- Las columnas son *layouts* independientes, no una `QGridLayout`. Con una
+  rejilla, las filas se igualan en altura y los grupos cortos se estiran con un
+  hueco muerto dentro del marco.
+- Una `QLabel` con `setWordWrap(True)` calcula su `sizeHint` como si fuera de
+  una sola línea. Dentro de un grupo que adopta su altura natural, eso recorta
+  el texto o lo hace pisar la fila siguiente. Por eso `_ajustar_alto()` le pone
+  `setHeightForWidth(True)`: es obligatorio en toda etiqueta que ajuste línea.
+
+`_restaurar_geometria()` abre la ventana a 1340×790 (o lo que quepa en la
+pantalla), restaura el tamaño que dejó el usuario si todavía cabe, y fija un
+mínimo calculado a partir de lo que de verdad ocupa el formulario.
+
+## 8. Plantillas: dos carpetas, no una
 
 - `motor/plantillas/`: las plantillas **incorporadas** (`clasica.json`, `umh-azul.json`), junto a `motor/pdf_a_pptx.py`. Es la ruta que usa `DIR_PLANTILLAS_LOCAL` dentro del propio motor (`Path(__file__).resolve().parent / "plantillas"`) — por eso tienen que vivir ahí y no en la raíz de la app. Si las mueves, el motor deja de encontrarlas.
 - La carpeta configurable en Preferencias (por defecto `/Users/rafa/Programas/tmp/plantillas_pptx`, la misma ruta que usa la versión de línea de órdenes): plantillas **del usuario**, añadidas o creadas con *Plantillas → Crear desde una presentación…*. Si no existe o no se puede crear, la app sigue funcionando solo con las incorporadas.
 
 `Ventana.recargar_plantillas()` fija `nucleo.DIR_PLANTILLAS` a la carpeta de Preferencias y vuelve a listar (`motor.plantillas_disponibles()` ya mira las dos carpetas).
 
-## 7. Convención: app autocontenida y copia del motor
+## 9. Convención: app autocontenida y copia del motor
 
 Como el resto de apps del repositorio (ver el `CLAUDE.md` de la raíz), esta carpeta no comparte ficheros con otras. `motor/pdf_a_pptx.py` es una **copia exacta** de [`pdf-a-pptx/pdf_a_pptx.py`](../../../pdf-a-pptx/pdf_a_pptx.py) (la versión de línea de órdenes). Cuando cambies uno, replica el cambio en el otro — la tarea de VS Code *«Comprobar que el motor está al día»* hace un `diff` entre ambos y avisa si han divergido. Es una comprobación manual (no se ejecuta sola en cada guardado) porque dos ficheros idénticos byte a byte en dos apps distintas es justo lo que la convención del repositorio pide, y automatizar la sincronía (por ejemplo con un símbolo o un paquete compartido) rompería la autocontención.
 
-## 8. Pruebas
+## 10. Pruebas
 
 No hay pruebas con `pytest` dentro de esta carpeta: se reutiliza el cliente de API simulado de `pruebas/probar.py` (en la raíz del repositorio de pruebas, fuera de este repositorio de código), que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales. La tarea **«Ejecutar las pruebas (motor + app)»** lo lanza.
 
@@ -76,6 +125,6 @@ Para probar la interfaz sin un Mac ni pantalla, usa `QT_QPA_PLATFORM=offscreen` 
 - El Llavero de macOS (`security`): en Linux, `ajustes.hay_llavero()` devuelve `False` y la app cae a la variable de entorno o a un `.env`. Compórtate como si eso fuera correcto: no es un error, es el *fallback* previsto.
 - `QMessageBox.about` y otros diálogos modales bloquean esperando interacción; en una prueba automática no los abras directamente (prueba la lógica que hay detrás, no el cuadro de diálogo en sí).
 
-## 9. Empaquetado: PyInstaller, no py2app
+## 11. Empaquetado: PyInstaller, no py2app
 
 Las demás apps PySide6 del repositorio (`macos/notas-rapidas/app_pyside6`) también usan **PyInstaller**, no `py2app`: con Qt, PyInstaller detecta mejor los *plugins* nativos (plataforma, estilos, códecs de imagen) sin configuración adicional. `construir_app.sh` sigue el mismo patrón que esa app: entorno virtual propio, conversión de icono con `sips`/`iconutil`, `pyinstaller --windowed`, firma *ad-hoc* con `codesign`. Para distribuir el `.app` a otros Macs (fuera del que lo construyó) hace falta una cuenta de desarrollador de Apple, firma con certificado real y notarización — fuera del alcance de este script.

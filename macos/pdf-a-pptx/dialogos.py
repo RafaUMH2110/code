@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 import ajustes as aj
+import estilo
 from motor import MODELOS
 
 NIVELES_EFFORT = ["low", "medium", "high", "xhigh", "max"]
@@ -42,7 +43,7 @@ class CampoCarpeta(QWidget):
         caja = QHBoxLayout(self)
         caja.setContentsMargins(0, 0, 0, 0)
         self.campo = QLineEdit(valor)
-        self.campo.setMinimumWidth(320)
+        self.campo.setMinimumWidth(360)
         boton = QPushButton("Elegir…")
         boton.clicked.connect(self._elegir)
         abrir = QPushButton("Abrir")
@@ -76,7 +77,7 @@ class DialogoPreferencias(QDialog):
         self.ajustes = ajustes
         self.carpeta_app = carpeta_app
         self.setWindowTitle("Preferencias")
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(620)
 
         pestanas = QTabWidget()
         pestanas.addTab(self._pestana_clave(), "Clave de API")
@@ -113,6 +114,7 @@ class DialogoPreferencias(QDialog):
         self.campo_clave = QLineEdit()
         self.campo_clave.setEchoMode(QLineEdit.EchoMode.Password)
         self.campo_clave.setPlaceholderText("sk-ant-…")
+        self.campo_clave.setMinimumWidth(360)
 
         guardar = QPushButton("Guardar en el llavero")
         guardar.setDefault(False)
@@ -140,7 +142,7 @@ class DialogoPreferencias(QDialog):
             "Se obtiene en console.anthropic.com → API Keys. Es de pago por uso."
         )
         aviso.setWordWrap(True)
-        aviso.setStyleSheet("color: palette(mid);")
+        estilo.atenuar(aviso)
 
         caja.addWidget(grupo)
         caja.addWidget(aviso)
@@ -159,7 +161,7 @@ class DialogoPreferencias(QDialog):
             "Si la de salidas no se puede crear, la presentación se guarda junto al PDF."
         )
         nota.setWordWrap(True)
-        nota.setStyleSheet("color: palette(mid);")
+        estilo.atenuar(nota)
         formulario.addRow(nota)
         return pagina
 
@@ -176,7 +178,7 @@ class DialogoPreferencias(QDialog):
         formulario.addRow("Correo:", self.autor_email)
         formulario.addRow("Leyenda:", self.autor_leyenda)
         nota = QLabel("Aparecen en la portada y en la diapositiva de cierre.")
-        nota.setStyleSheet("color: palette(mid);")
+        estilo.atenuar(nota)
         formulario.addRow(nota)
         return pagina
 
@@ -187,6 +189,7 @@ class DialogoPreferencias(QDialog):
         self.modelo = QComboBox()
         self.modelo.setEditable(True)
         self.modelo.addItems(list(MODELOS))
+        self.modelo.setMinimumWidth(280)
         self.modelo.setCurrentText(str(self.ajustes.obtener("modelo")))
 
         self.effort = QComboBox()
@@ -209,7 +212,7 @@ class DialogoPreferencias(QDialog):
             "En los modelos 5.x el esfuerzo sustituye a «temperature», que la API eliminó."
         )
         nota.setWordWrap(True)
-        nota.setStyleSheet("color: palette(mid);")
+        estilo.atenuar(nota)
         formulario.addRow(nota)
         return pagina
 
@@ -288,10 +291,11 @@ class DialogoNuevaPlantilla(QDialog):
     def __init__(self, padre, carpeta_destino: Path) -> None:
         super().__init__(padre)
         self.setWindowTitle("Crear plantilla desde una presentación")
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(560)
 
         self.origen = QLineEdit()
         self.origen.setPlaceholderText("Presentación .pptx de la que copiar el estilo")
+        self.origen.setMinimumWidth(360)
         examinar = QPushButton("Elegir…")
         examinar.clicked.connect(self._elegir)
         fila = QHBoxLayout()
@@ -300,6 +304,7 @@ class DialogoNuevaPlantilla(QDialog):
 
         self.nombre = QLineEdit()
         self.nombre.setPlaceholderText("mi-estilo")
+        self.nombre.setMinimumWidth(240)
 
         formulario = QFormLayout()
         formulario.addRow("Presentación:", fila)
@@ -312,7 +317,7 @@ class DialogoNuevaPlantilla(QDialog):
             "reproducen. Revisa el JSON cuando termine."
         )
         nota.setWordWrap(True)
-        nota.setStyleSheet("color: palette(mid);")
+        estilo.atenuar(nota)
 
         botones = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel

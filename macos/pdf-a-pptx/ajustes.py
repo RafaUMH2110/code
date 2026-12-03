@@ -100,6 +100,17 @@ class Ajustes:
     def carpeta(self, clave: str) -> Path:
         return Path(str(self.obtener(clave))).expanduser()
 
+    # ── Geometría de la ventana ─────────────────────────────────────────────
+    #
+    # Va aparte de POR_DEFECTO porque no es una preferencia que el usuario
+    # edite: es un QByteArray que guarda y restaura la propia Qt.
+
+    def guardar_geometria(self, datos: Any) -> None:
+        self._q.setValue("geometria", datos)
+
+    def leer_geometria(self) -> Any:
+        return self._q.value("geometria")
+
     # ── Lista de ficheros recientes ─────────────────────────────────────────
 
     def recientes(self) -> list[str]:

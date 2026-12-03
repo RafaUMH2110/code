@@ -1,0 +1,170 @@
+"""
+Colores y detalles visuales de la app.
+
+**Regla:** ningún color escrito a mano en la interfaz; todos salen de aquí, y
+aquí se eligen según el tema del sistema. Es justo lo que falla al poner
+`setStyleSheet("color: palette(mid)")`: en modo oscuro ese rol queda casi del
+color del fondo y el texto desaparece. Los colores secundarios se calculan
+mezclando el color real del texto con el real del fondo, así que son legibles
+en cualquier tema, también si el usuario lo cambia con la app abierta.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QApplication, QWidget
+
+# Color de marca para cada tema: (claro, oscuro). El de modo claro es el acento
+# de la plantilla «umh-azul»; el de modo oscuro es el mismo tono aclarado hasta
+# tener contraste suficiente sobre un fondo oscuro.
+_COLORES: dict[str, tuple[str, str]] = {
+    "acento": ("#1F5FA8", "#7FB4F5"),
+    "exito": ("#176B32", "#6FD38F"),
+    "aviso": ("#8A5A00", "#E9B44C"),
+    "error": ("#B3261E", "#FF9B92"),
+}
+
+
+def _paleta(widget: QWidget | None = None) -> QPalette:
+    if widget is not None:
+        return widget.palette()
+    app = QApplication.instance()
+    return app.palette() if app is not None else QPalette()
+
+
+def es_oscuro(widget: QWidget | None = None) -> bool:
+    """¿Está el sistema en modo oscuro? Se mira el fondo real, no un ajuste."""
+    return _paleta(widget).color(QPalette.ColorRole.Window).lightness() < 128
+
+
+def color(nombre: str, widget: QWidget | None = None) -> QColor:
+    """Color con significado: «acento», «exito», «aviso» o «error»."""
+    claro, oscuro = _COLORES[nombre]
+    return QColor(oscuro if es_oscuro(widget) else claro)
+
+
+def _mezclar(uno: QColor, otro: QColor, proporcion: float) -> QColor:
+    """Punto intermedio entre dos colores (0 = el primero, 1 = el segundo)."""
+    return QColor(
+        round(uno.red() + (otro.red() - uno.red()) * proporcion),
+        round(uno.green() + (otro.green() - uno.green()) * proporcion),
+        round(uno.blue() + (otro.blue() - uno.blue()) * proporcion),
+    )
+
+
+def _luminancia(color: QColor) -> float:
+    """Luminancia relativa según la WCAG."""
+    canales = []
+    for valor in (color.redF(), color.greenF(), color.blueF()):
+        canales.append(valor / 12.92 if valor <= 0.03928 else ((valor + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * canales[0] + 0.7152 * canales[1] + 0.0722 * canales[2]
+
+
+def contraste(frente: QColor, fondo: QColor) -> float:
+    """Relación de contraste entre dos colores (1:1 = iguales, 21:1 = máximo)."""
+    uno, otro = _luminancia(frente), _luminancia(fondo)
+    return (max(uno, otro) + 0.05) / (min(uno, otro) + 0.05)
+
+
+# Mínimo de la WCAG para texto normal. Los textos de apoyo son pequeños, así
+# que no se baja de aquí por mucho que se quiera un gris discreto.
+CONTRASTE_MINIMO = 4.5
+
+
+def atenuado(widget: QWidget | None = None) -> QColor:
+    """
+    Color del texto secundario (ayudas, notas, unidades).
+
+    Se mezcla el color del texto con el del fondo —no se usa un rol fijo de la
+    paleta— y se mezcla **lo máximo que permita** seguir cumpliendo el contraste
+    mínimo. Así el texto queda en segundo plano sin volverse ilegible, y vale
+    igual para el tema claro que para el oscuro.
+    """
+    paleta = _paleta(widget)
+    texto = paleta.color(QPalette.ColorRole.WindowText)
+    fondo = paleta.color(QPalette.ColorRole.Window)
+
+    elegido = texto
+    proporcion = 0.0
+    while proporcion <= 0.60:
+        candidato = _mezclar(texto, fondo, proporcion)
+        if contraste(candidato, fondo) < CONTRASTE_MINIMO:
+            break
+        elegido = candidato
+        proporcion += 0.05
+    return elegido
+
+
+def borde(widget: QWidget | None = None) -> QColor:
+    """Línea suave para marcos y separadores."""
+    paleta = _paleta(widget)
+    return _mezclar(
+        paleta.color(QPalette.ColorRole.Window),
+        paleta.color(QPalette.ColorRole.WindowText),
+        0.22,
+    )
+
+
+def pintar(widget: QWidget, tono: QColor, rol: QPalette.ColorRole = QPalette.ColorRole.WindowText) -> None:
+    """Fija el color de un widget por paleta (no por hoja de estilo)."""
+    paleta = widget.palette()
+    paleta.setColor(rol, tono)
+    widget.setPalette(paleta)
+
+
+def atenuar(widget: QWidget) -> None:
+    """Deja un texto en segundo plano, legible en claro y en oscuro."""
+    pintar(widget, atenuado(widget))
+
+
+def hoja_de_estilo(widget: QWidget | None = None) -> str:
+    """
+    Hoja de estilo de la ventana, con los colores ya resueltos para el tema.
+
+    Se toca lo mínimo: los títulos de los grupos (que es donde entra el color),
+    los marcos y la barra de progreso. Los botones se dejan como los pinta
+    macOS — el sistema ya resalta en azul el botón por defecto.
+    """
+    acento = color("acento", widget).name()
+    linea = borde(widget).name()
+    return f"""
+    QGroupBox {{
+        border: 1px solid {linea};
+        border-radius: 8px;
+        margin-top: 18px;
+        padding: 14px 12px 12px 12px;
+        font-weight: 600;
+    }}
+    QGroupBox::title {{
+        subcontrol-origin: margin;
+        subcontrol-position: top left;
+        left: 12px;
+        padding: 0 6px;
+        color: {acento};
+    }}
+    QProgressBar {{
+        border: 1px solid {linea};
+        border-radius: 7px;
+        text-align: center;
+        min-height: 18px;
+    }}
+    QProgressBar::chunk {{
+        background-color: {acento};
+        border-radius: 6px;
+        margin: 1px;
+    }}
+    QPlainTextEdit {{
+        border: 1px solid {linea};
+        border-radius: 8px;
+        padding: 8px;
+    }}
+    """
+
+
+def hoja_zona_de_soltar(widget: QWidget | None = None) -> str:
+    """Igual que la anterior, pero marcando el panel al arrastrar un fichero."""
+    return hoja_de_estilo(widget) + f"""
+    QPlainTextEdit {{
+        border: 2px dashed {color("acento", widget).name()};
+    }}
+    """
