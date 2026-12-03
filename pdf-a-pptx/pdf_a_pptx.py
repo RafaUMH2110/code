@@ -154,7 +154,7 @@ INCLUIR_FIGURAS: bool = False  # intentar llevar imágenes del PDF a las diaposi
 # pueden sacar las imágenes incrustadas, con pypdf.
 FIGURA_DPI: int = 200  # resolución de rasterizado de la región
 FIGURA_ANCHO_MAXIMO_PX: int = 1600  # se reduce por encima de esto (peso del .pptx)
-FIGURA_LADO_MINIMO_PT: float = 85.0  # lado menor mínimo de una región, en puntos
+FIGURA_LADO_MINIMO_PT: float = 55.0  # lado menor mínimo de una región, en puntos
 FIGURA_AREA_MINIMA: float = 0.025  # fracción mínima de la página
 FIGURA_AREA_MAXIMA: float = 0.93  # por encima es el fondo de la página, no una figura
 FIGURA_PROPORCION: tuple[float, float] = (0.10, 9.0)  # alto/ancho admisible
@@ -1376,6 +1376,43 @@ def _bloques_de_texto(pagina: Any) -> list[tuple[Caja, str]]:
         return []
 
 
+def _con_sus_etiquetas(region: Caja, bloques: Sequence[tuple[Caja, str]], area_original: float) -> Caja:
+    """
+    Amplía la región para que no corte ningún texto por la mitad.
+
+    Se absorben los bloques que la región ya toca (si no, saldrían recortados)
+    y los que están pegados a un lado a la misma altura, que es donde van las
+    etiquetas de un esquema. Un párrafo entero no se absorbe nunca: se
+    reconoce porque es grande comparado con la figura.
+    """
+    for _ in range(2):  # dos pasadas: una etiqueta puede arrastrar a otra
+        crecida = region
+        for caja, texto in bloques:
+            # Un rótulo es corto y pequeño. Un párrafo del cuerpo, aunque esté
+            # pegado a la figura, no forma parte de ella: absorberlo convierte
+            # la figura en un recorte de la página con el texto partido.
+            if len(" ".join(texto.split())) > 80 or _area(caja) > area_original * 0.35:
+                continue
+            if _solapan(region, caja) > 0:
+                crecida = _union(crecida, caja)
+                continue
+            # Pegada al lado y a la misma altura que la figura.
+            alto_comun = min(region[3], caja[3]) - max(region[1], caja[1])
+            if alto_comun <= 0 or alto_comun < (caja[3] - caja[1]) * 0.5:
+                continue
+            hueco = max(region[0] - caja[2], caja[0] - region[2])
+            if 0 <= hueco <= 40:
+                crecida = _union(crecida, caja)
+        # Y un tope de crecimiento: los rótulos ensanchan un poco la figura, no
+        # la convierten en media página. Si se pasa, se deja como estaba.
+        if _area(crecida) > area_original * 1.6:
+            break
+        if crecida == region:
+            break
+        region = crecida
+    return region
+
+
 def _candidatas(pagina: Any) -> list[tuple[Caja, str, str]]:
     """
     Regiones de la página que pueden ser una figura: (caja, tipo, rótulo).
@@ -1415,18 +1452,29 @@ def _candidatas(pagina: Any) -> list[tuple[Caja, str, str]]:
         vectoriales = sum(1 for _, tipo in dentro if tipo == "vectorial")
         rasteres = len(dentro) - vectoriales
 
-        # Cuánto de la región es texto. Un esquema lleva rótulos sueltos; un
-        # párrafo, no: está cubierto de arriba abajo.
+        # Cuánto de la región es texto. Cuánto se admite depende de lo que
+        # haya dibujado: una tabla es casi todo texto y aun así es una figura
+        # que merece ir a la diapositiva, pero un párrafo dentro de un marco
+        # no lo es. Lo que los distingue es el número de trazos: una rejilla
+        # lleva unos cuantos; un recuadro, cuatro.
         cubierto = sum(_solapan(region, caja) for caja, _ in bloques)
-        if cubierto > area * 0.60:
-            continue
-        # Y un párrafo dentro de un marco (o subrayado) tiene mucho texto pero
-        # apenas cuatro trazos: un dibujo de verdad tiene bastantes más.
-        if cubierto > area * 0.30 and vectoriales <= 3 and rasteres == 0:
+        if vectoriales >= 5:
+            tope = 1.30  # tabla o esquema rotulado: el texto vive dentro
+        elif rasteres:
+            tope = 0.60  # imagen con su pie o sus etiquetas
+        else:
+            tope = 0.30  # cuatro trazos y mucho texto: un párrafo enmarcado
+        if cubierto > area * tope:
             continue
 
         tipos = {tipo for _, tipo in dentro}
         tipo = "mixta" if len(tipos) > 1 else next(iter(tipos), "imagen")
+
+        # Las etiquetas de un esquema («Nivel de Usuario», «Llamadas del
+        # Sistema») son bloques de texto, no trazos, así que quedan fuera de la
+        # región y el recorte las parte por la mitad. Se absorben: las que toca
+        # la región y las que están pegadas a su lado, a la misma altura.
+        region = _con_sus_etiquetas(region, bloques, area)
 
         # El rótulo («Figura 3: …») se busca justo debajo, y si no, encima.
         rotulo = ""
@@ -1560,15 +1608,42 @@ def _parecidas(una: int, otra: int, tolerancia: int = 6) -> bool:
     return bool(una) and bool(otra) and bin(una ^ otra).count("1") <= tolerancia
 
 
-def _repetidas(ruta: Path, contrasena: str | None) -> list[int]:
+def _normalizar(caja: Caja, pagina: Caja) -> Caja:
+    """Caja en proporciones de la página, para comparar entre páginas distintas."""
+    ancho = (pagina[2] - pagina[0]) or 1.0
+    alto = (pagina[3] - pagina[1]) or 1.0
+    return (
+        (caja[0] - pagina[0]) / ancho,
+        (caja[1] - pagina[1]) / alto,
+        (caja[2] - pagina[0]) / ancho,
+        (caja[3] - pagina[1]) / alto,
+    )
+
+
+def _misma_posicion(una: Caja, otra: Caja, minimo: float = 0.75) -> bool:
+    """¿Son la misma caja, en el mismo sitio? (índice de Jaccard)"""
+    comun = _solapan(una, otra)
+    union = _area(una) + _area(otra) - comun
+    return union > 0 and comun / union >= minimo
+
+
+def _repetidas(ruta: Path, contrasena: str | None) -> tuple[list[int], list[Caja]]:
     """
-    Huellas del membrete: logotipos, cabeceras y marcas de agua de cada página.
+    El mobiliario de la página: logotipos, membretes, cabeceras decorativas.
 
     Se miran unas cuantas páginas repartidas por el documento, rasterizando a
-    baja resolución (para comparar sobra, y cuesta poco). Repetirse no basta
-    para ser membrete: un apunte puede llevar el mismo tipo de esquema en
-    todas las páginas. Solo cuenta lo que además es **pequeño** o vive en la
-    banda de cabecera o de pie.
+    baja resolución (para comparar sobra, y cuesta poco), y se buscan dos
+    clases de repetición:
+
+    - **Por aspecto** (huella visual): el mismo logotipo en todas las páginas.
+    - **Por posición** (caja en proporciones de página): el mismo rectángulo
+      en el mismo sitio, aunque lo de dentro cambie. Esto es lo que caza el
+      adorno de cabecera de una plantilla de transparencias, que lleva el
+      título de cada página dentro y por eso nunca es idéntico.
+
+    Repetirse no basta para ser mobiliario: un apunte puede llevar el mismo
+    tipo de esquema en todas las páginas. Solo cuenta lo que además es
+    **pequeño** o vive en la banda de cabecera o de pie.
     """
     clave = (str(ruta.resolve() if ruta.exists() else ruta), contrasena)
     if clave in _huellas_repetidas:
@@ -1576,9 +1651,10 @@ def _repetidas(ruta: Path, contrasena: str | None) -> list[int]:
 
     doc = _documento(ruta, contrasena)
     repetidas: list[int] = []
+    marcos: list[Caja] = []
     if doc is None:
-        _huellas_repetidas[clave] = repetidas
-        return repetidas
+        _huellas_repetidas[clave] = (repetidas, marcos)
+        return repetidas, marcos
 
     total = doc.page_count
     if total >= 3:
@@ -1604,12 +1680,16 @@ def _repetidas(ruta: Path, contrasena: str | None) -> list[int]:
                 area = _area(region)
                 rasgos = {
                     "huella": huella,
+                    "marco": _normalizar(region, caja_pagina),
                     "veces": 1,
                     "fraccion": area / area_pagina,
                     "en_banda": (_solapan(region, cabecera) + _solapan(region, pie)) > area * 0.5,
                 }
                 for conocida in vistas:
-                    if _parecidas(huella, conocida["huella"], tolerancia=4):
+                    # Vale con parecerse en el dibujo o en el sitio que ocupa.
+                    if _parecidas(huella, conocida["huella"], tolerancia=4) or _misma_posicion(
+                        rasgos["marco"], conocida["marco"]
+                    ):
                         conocida["veces"] += 1
                         conocida["fraccion"] = min(conocida["fraccion"], rasgos["fraccion"])
                         conocida["en_banda"] = conocida["en_banda"] or rasgos["en_banda"]
@@ -1617,16 +1697,21 @@ def _repetidas(ruta: Path, contrasena: str | None) -> list[int]:
                 else:
                     vistas.append(rasgos)
         minimo = min(FIGURA_REPETICIONES_LOGOTIPO, max(2, len(muestra) // 2))
-        repetidas = [
-            v["huella"]
-            for v in vistas
-            if v["veces"] >= minimo and (v["fraccion"] < 0.12 or v["en_banda"])
-        ]
-        if repetidas:
-            log.debug("%d elemento(s) de membrete en el documento: no los llevo a las diapositivas.", len(repetidas))
+        # Una cabecera decorativa es ancha y plana, aunque ocupe bastante área:
+        # también cuenta como mobiliario si es una franja a lo ancho de la página.
+        for v in vistas:
+            if v["veces"] < minimo:
+                continue
+            marco = v["marco"]
+            franja = (marco[2] - marco[0]) > 0.75 and (marco[3] - marco[1]) < 0.22
+            if v["fraccion"] < 0.12 or v["en_banda"] or franja:
+                repetidas.append(v["huella"])
+                marcos.append(marco)
+        if marcos:
+            log.debug("%d elemento(s) de mobiliario de página: no los llevo a las diapositivas.", len(marcos))
 
-    _huellas_repetidas[clave] = repetidas
-    return repetidas
+    _huellas_repetidas[clave] = (repetidas, marcos)
+    return repetidas, marcos
 
 
 # ── Punto de entrada ────────────────────────────────────────────────────────
@@ -1644,9 +1729,12 @@ def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Fi
         return []
 
     caja_pagina: Caja = tuple(float(v) for v in pagina.rect)  # type: ignore[assignment]
-    membretes = _repetidas(ruta, contrasena)
+    membretes, marcos = _repetidas(ruta, contrasena)
     figuras: list[Figura] = []
     for region, tipo, rotulo in _candidatas(pagina):
+        # El mobiliario se descarta por su sitio antes de molestarse en pintarlo.
+        if any(_misma_posicion(_normalizar(region, caja_pagina), marco) for marco in marcos):
+            continue
         datos = _rasterizar(pagina, region, dpi=FIGURA_DPI)
         limpia = _limpiar(datos) if datos else None
         if limpia is None:
@@ -1899,14 +1987,18 @@ REGLAS
 6. Conserva literales los datos que importan: fórmulas, unidades, valores
    numéricos, nombres propios y referencias normativas. No inventes cifras ni
    rellenes huecos: si el PDF no lo dice, no lo pongas.
-7. Varía el tipo de diapositiva cuando el contenido lo pida: «seccion» al empezar
-   un bloque temático, «dos_columnas» para comparaciones o antes/después, «cita»
-   para una definición o una idea que deba quedar grabada.
-8. {"Rellena «notas» con lo que el ponente debe contar y no está escrito en la diapositiva (2-4 frases)." if cfg.notas else "Deja «notas» como cadena vacía."}
+7. Varía el tipo de diapositiva cuando el contenido lo pida: «dos_columnas»
+   para comparaciones o antes/después, «cita» para una definición o una idea
+   que deba quedar grabada.
+7 bis. Abre con una diapositiva «seccion» cada bloque temático, no solo el
+   primero: como referencia, una cada cuatro o seis diapositivas, y siempre que
+   el tema cambie de verdad. Su título es el del bloque, y es el que aparecerá
+   como etiqueta sobre las diapositivas siguientes: si solo hay un bloque, esa
+   etiqueta se repite en todas y deja de informar. Si el documento trae su
+   propio índice o sumario, úsalo para decidir los bloques.
+8. {"Rellena SIEMPRE «notas» en las diapositivas de contenido, dos_columnas y cita: 2-4 frases con lo que el ponente dice en voz alta y no está escrito en la diapositiva (el porqué, un ejemplo, el error típico, con qué enlaza). No repitas los puntos. Déjalo vacío solo en las de tipo «seccion»." if cfg.notas else "Deja «notas» como cadena vacía."}
 9. Indica en «pagina» la página del PDF de la que procede cada diapositiva.
-10. Si el PDF incluye figuras, tablas o esquemas relevantes, explícalos en los
-    puntos (qué muestran y qué se concluye), porque la diapositiva puede no
-    llevar la imagen.
+10. {"Las figuras del PDF se recortarán y se pondrán en la diapositiva, así que NO las describas («el esquema muestra tres capas», «en la figura se ve…»): escribe directamente lo que enseñan, como afirmaciones que se sostengan solas." if cfg.figuras else "Si el PDF trae figuras, tablas o esquemas relevantes, cuenta lo que enseñan y lo que se concluye de ellos («el kernel es el único que accede al hardware»), no que existen («el esquema muestra tres capas»): quien lea la diapositiva no verá la imagen."}
 11. En «remate», una frase que cierre la diapositiva: la conclusión, el criterio
     o la advertencia que debe quedar. No repitas el título ni resumas los puntos;
     di lo que se sigue de ellos. Déjalo vacío en «seccion» y en «cita»."""
@@ -2217,6 +2309,65 @@ def dividir_largas(diapositivas: Iterable[Diapositiva], maximo: int) -> list[Dia
     return resultado
 
 
+def rangos(numeros: Iterable[int]) -> str:
+    """Lista de números como rangos legibles: [1,2,3,7] → «1-3, 7»."""
+    quedan = sorted(set(numeros))
+    if not quedan:
+        return ""
+    trozos, inicio, previo = [], quedan[0], quedan[0]
+    for numero in quedan[1:]:
+        if numero == previo + 1:
+            previo = numero
+            continue
+        trozos.append(f"{inicio}-{previo}" if previo > inicio else str(inicio))
+        inicio = previo = numero
+    trozos.append(f"{inicio}-{previo}" if previo > inicio else str(inicio))
+    return ", ".join(trozos)
+
+
+def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tuple[int, int]]) -> None:
+    """
+    Avisa de lo que el guion se ha dejado por el camino.
+
+    El peor fallo de una herramienta así es el silencioso: que se salte cuatro
+    páginas del tema y no lo diga. Estos avisos no arreglan nada por su cuenta,
+    pero convierten un problema invisible en una línea que se lee al terminar.
+    """
+    if not lotes:
+        return
+    pedidas = {p for desde, hasta in lotes for p in range(desde, hasta + 1)}
+    cubiertas = {d.pagina for d in guion.diapositivas if d.pagina}
+    sin_cubrir = sorted(pedidas - cubiertas)
+    # Las páginas sueltas suelen ser portadas o índices, y está bien saltárselas:
+    # se avisa cuando se queda fuera una parte apreciable del documento.
+    if sin_cubrir and len(sin_cubrir) >= max(2, round(len(pedidas) * 0.15)):
+        log.warning(
+            "⚠ %d de %d páginas no han dado ninguna diapositiva: %s\n"
+            "  Si llevan contenido, sube --max-diapositivas o baja --paginas-por-lote "
+            "para que el modelo las mire con más detalle.",
+            len(sin_cubrir),
+            len(pedidas),
+            rangos(sin_cubrir),
+        )
+
+    cuerpo = [d for d in guion.diapositivas if d.tipo != "seccion"]
+    secciones = {d.seccion for d in cuerpo if d.seccion}
+    if len(cuerpo) >= 8 and len(secciones) <= 1:
+        log.warning(
+            "⚠ Todas las diapositivas han quedado en un solo bloque temático: "
+            "la etiqueta de sección se repetirá en todas."
+        )
+
+    if cfg.notas:
+        sin_notas = sum(1 for d in cuerpo if not d.notas.strip())
+        if cuerpo and sin_notas > len(cuerpo) / 2:
+            log.warning(
+                "⚠ %d de %d diapositivas se han quedado sin notas del ponente.",
+                sin_notas,
+                len(cuerpo),
+            )
+
+
 def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo: str) -> Guion:
     """Recorre el PDF por lotes y devuelve el guion completo."""
     assert cfg.pdf is not None
@@ -2279,6 +2430,8 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     if len(guion.diapositivas) > cfg.max_diapositivas:
         log.info("Recorto de %d a %d diapositivas.", len(guion.diapositivas), cfg.max_diapositivas)
         guion.diapositivas = guion.diapositivas[: cfg.max_diapositivas]
+
+    revisar_guion(guion, cfg, info, lotes)
 
     # Marco (portada, índice, cierre) con todo el contenido ya a la vista.
     comprobar_cancelacion(cfg)

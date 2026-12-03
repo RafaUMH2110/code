@@ -602,6 +602,9 @@ script, la segunda la pones tú.
 | `La respuesta se corta` | Baja `--paginas-por-lote` o `--max-diapositivas` |
 | `No puedo escribir «x.pptx»` | Lo tienes abierto en PowerPoint; ciérralo |
 | Sale muy poca cosa del PDF | Puede ser escaneado: mira la primera línea del informe y prueba `--modo documento` con un modelo más capaz |
+| `⚠ N páginas no han dado ninguna diapositiva` | El modelo se ha saltado esa parte: sube `--max-diapositivas` o baja `--paginas-por-lote` y repite |
+| `⚠ Todas las diapositivas han quedado en un solo bloque` | La etiqueta de sección se repetirá; suele arreglarse bajando `--paginas-por-lote` |
+| `⚠ … se han quedado sin notas del ponente` | Repite la conversión; si insiste, prueba con un modelo más capaz o más esfuerzo |
 | Las figuras no aparecen con `--figuras` | Instala PyMuPDF (`pip install pymupdf`): sin él solo se extraen imágenes de mapa de bits, no los esquemas vectoriales |
 | Demasiado texto en una diapositiva | Baja `MAX_PUNTOS_POR_DIAPOSITIVA` en la configuración, o `tamanos.cuerpo` en la plantilla |
 | `No encuentro la plantilla «x»` | Mira `--listar-plantillas`; el nombre es el del fichero sin `.json` |
