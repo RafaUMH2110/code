@@ -20,7 +20,15 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QEvent, QThread, QUrl, Qt, Slot
-from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QKeySequence
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QColor,
+    QDesktopServices,
+    QFont,
+    QFontDatabase,
+    QKeySequence,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -59,6 +67,26 @@ MODOS = {
     "documento": "documento · el modelo ve las figuras",
     "texto": "texto · solo el texto, más barato",
 }
+
+
+def _fuente_monoespaciada(tamano: int) -> QFont:
+    """
+    La mejor fuente de ancho fijo que haya instalada.
+
+    No se puede pedir «SF Mono» a secas: macOS la instala dentro de Terminal.app
+    y no siempre está en el catálogo de fuentes, así que Qt avisa por consola de
+    que la familia no existe. Se parte de la monoespaciada que declare el propio
+    sistema (Menlo en macOS) y solo se cambia por otra si de verdad está.
+    """
+    fuente = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+    instaladas = set(QFontDatabase.families())
+    for preferida in ("SF Mono", "Menlo", "Monaco", "DejaVu Sans Mono"):
+        if preferida in instaladas:
+            fuente.setFamily(preferida)
+            break
+    fuente.setPointSize(tamano)
+    return fuente
+
 
 # Anchos mínimos de los campos, para que no se corte el texto que contienen.
 ANCHO_RUTA = 230
@@ -420,10 +448,7 @@ class Ventana(QMainWindow):
             "Aquí se ve lo que va haciendo la conversión.\n\n"
             "Arrastra un PDF a la ventana para empezar."
         )
-        fuente = self.registro.font()
-        fuente.setFamilies(["SF Mono", "Menlo", "Monaco", "Courier New"])
-        fuente.setPointSize(11)
-        self.registro.setFont(fuente)
+        self.registro.setFont(_fuente_monoespaciada(11))
         self.registro.setMinimumWidth(320)
         self.registro.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         caja.addWidget(self.registro, 1)
