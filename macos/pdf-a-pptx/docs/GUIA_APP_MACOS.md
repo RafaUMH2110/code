@@ -161,6 +161,41 @@ No hay que detectar nada desde la interfaz: el motor ya avisa por donde mira el 
 
 ---
 
+## 9 ter. El repaso del guion: una parada, no un flujo aparte
+
+`repaso.py` es un `QDialog` y nada más: no conoce la API, no escribe ficheros y no sabe
+montar un `.pptx`. La parada se decide en el motor y la organiza `trabajador.py`.
+
+Cómo encaja:
+
+1. La casilla «Repasar el guion antes de montar» viaja en `Peticion.parar_en_guion`.
+2. `Trabajador._convertir()` genera el guion, lo verifica contra el PDF y, si esa bandera
+   está puesta, **vuelve antes de montar** con `tarea="para_repasar"` y el `Guion` entero
+   en `guion_objeto` (el objeto, no el JSON: los avisos de la verificación no se guardan en
+   disco porque dependen del documento, no de la diapositiva).
+3. `Ventana._al_terminar` ve esa tarea y abre `DialogoRepaso` **desde un
+   `QTimer.singleShot(0, …)`**, no directamente: la señal `terminado` llega antes de que el
+   hilo acabe de recogerse, y un diálogo modal abierto en ese momento deja el siguiente
+   arranque encontrándose un hilo vivo.
+4. Al aceptar, la ventana lanza otra petición con `tarea="montar"` y el guion corregido.
+   `Trabajador._montar_repasado()` construye el `.pptx` sin tocar la API: coste cero.
+
+Dos decisiones que conviene no deshacer:
+
+- **El diálogo trabaja sobre una copia** (`copy.deepcopy`) del guion. Cancelar tiene que
+  dejar las cosas exactamente como estaban, y editar en vivo el objeto del resultado no lo
+  permitiría.
+- **Los puntos se editan como texto**, una línea por punto, con dos espacios de sangría por
+  nivel (`puntos_a_texto` / `texto_a_puntos`). Una rejilla de celdas con un desplegable de
+  nivel por fila es más «correcta» y mucho más lenta de usar para corregir cuatro palabras,
+  que es el caso real.
+
+La miniatura de la figura se pide a `figuras_de_pagina()` y se guarda en una caché por
+página: el mismo PDF se mira muchas veces al recorrer la lista. Si falla, se enseña un
+texto y ya está — una miniatura nunca debe impedir montar la presentación.
+
+---
+
 ## 10. Pruebas
 
 No hay pruebas con `pytest` dentro de esta carpeta: se reutiliza el cliente de API simulado de `pruebas/probar.py` (en la raíz del repositorio de pruebas, fuera de este repositorio de código), que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales. La tarea **«Ejecutar las pruebas (motor + app)»** lo lanza.

@@ -32,7 +32,9 @@ PATRON_PASO = re.compile(r"^→\s*(.+)$")
 class Peticion:
     """Todo lo que hace falta para una conversión. Lo rellena la ventana."""
 
-    tarea: str = "convertir"  # convertir | guion | desde_guion | crear_plantilla
+    tarea: str = "convertir"  # convertir | guion | desde_guion | crear_plantilla | montar
+    guion_objeto: Any = None  # guion ya en memoria, para «montar» tras repasarlo
+    parar_en_guion: bool = False  # devolver el guion para repasarlo antes de montar
     pdf: Path | None = None
     guion: Path | None = None  # para desde_guion
     origen_plantilla: Path | None = None  # para crear_plantilla
@@ -153,6 +155,8 @@ class Trabajador(QObject):
                 resultado = self._crear_plantilla()
             elif self.peticion.tarea == "desde_guion":
                 resultado = self._desde_guion()
+            elif self.peticion.tarea == "montar":
+                resultado = self._montar_repasado()
             else:
                 resultado = self._convertir()
             resultado["segundos"] = round(time.monotonic() - comienzo)
@@ -243,6 +247,19 @@ class Trabajador(QObject):
             ruta_guion = nucleo.guardar_guion(guion, nucleo.resolver_salida(destino, cfg.pdf.with_suffix(".json")))
             self.registro.emit(f"Guion guardado en {ruta_guion}")
 
+        if p.parar_en_guion and p.tarea != "guion":
+            # El guion se devuelve tal cual, con sus avisos de verificación:
+            # lo monta después la ventana, cuando quien revisa dé el visto bueno.
+            return {
+                "tarea": "para_repasar",
+                "guion_objeto": guion,
+                "diapositivas": len(guion.diapositivas),
+                "senaladas": sum(1 for d in guion.diapositivas if d.avisos),
+                "guion": ruta_guion,
+                "uso": cfg.contador.resumen(),
+                "coste": cfg.contador.coste_escrito(cfg.modelo),
+            }
+
         if p.tarea == "guion":
             return {
                 "tarea": "guion",
@@ -262,6 +279,31 @@ class Trabajador(QObject):
             "plantilla": cfg.plantilla.nombre,
             "uso": cfg.contador.resumen(),
             "coste": cfg.contador.coste_escrito(cfg.modelo),
+        }
+
+    def _montar_repasado(self) -> dict[str, Any]:
+        """
+        Monta el .pptx de un guion que ya se ha repasado en la ventana.
+
+        No vuelve a llamar a la API: el guion viene entero en memoria, con las
+        correcciones hechas a mano, así que esto no cuesta nada.
+        """
+        p = self.peticion
+        if p.guion_objeto is None:
+            raise nucleo.ErrorDeUso("No hay ningún guion que montar.")
+        self.total = 1
+        cfg = self._configuracion()
+        guion = p.guion_objeto
+        self.registro.emit(f"Montando el guion repasado: {len(guion.diapositivas)} diapositivas")
+        por_defecto = (cfg.pdf or Path("presentacion.pdf")).with_suffix(".pptx")
+        salida = self._montar(cfg, guion, por_defecto)
+        return {
+            "tarea": "convertir",
+            "salida": salida,
+            "diapositivas": self._cuenta,
+            "plantilla": cfg.plantilla.nombre,
+            "uso": "sin llamadas a la API (guion ya generado)",
+            "coste": "",
         }
 
     def _desde_guion(self) -> dict[str, Any]:

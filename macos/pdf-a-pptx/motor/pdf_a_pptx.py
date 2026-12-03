@@ -177,6 +177,10 @@ INCLUIR_NOTAS: bool = True  # notas del ponente en cada diapositiva
 INCLUIR_INDICE: bool = True
 INCLUIR_CIERRE: bool = True
 INCLUIR_FIGURAS: bool = False  # intentar llevar imágenes del PDF a las diapositivas
+REPESCAR_PAGINAS: bool = True  # reintentar las páginas que no dieron ninguna diapositiva
+MAX_TRAMOS_REPESCA: int = 3  # tope de llamadas extra, para que la repesca no dispare el gasto
+MAX_AVISOS_MOSTRADOS: int = 8  # diapositivas señaladas que se detallan en el informe
+MAX_PAGINAS_VERIFICADAS: int = 400  # tope de páginas que se leen para contrastar
 
 # ── 1.4 bis Cómo se buscan las figuras ───────────────────────────────────────
 # Con PyMuPDF instalado se localizan las *regiones* con contenido gráfico de
@@ -385,6 +389,15 @@ class Diapositiva:
     notas: str = ""
     pagina: int = 0  # página del PDF de la que proviene (0 = sin determinar)
     seccion: str = ""  # bloque al que pertenece; se usa como etiqueta (kicker)
+    sin_figura: bool = False  # quien repasa el guion ha dicho que aquí no va figura
+    # Resultado de la verificación contra el PDF. No se guarda en el JSON del
+    # guion: se recalcula, porque depende del documento y no de la diapositiva.
+    avisos: list[str] = field(default_factory=list)
+
+    def texto_completo(self) -> str:
+        """Todo lo que se va a leer en la diapositiva, para revisarlo de una vez."""
+        partes = [self.titulo, self.subtitulo, *(p.texto for p in self.puntos), self.remate]
+        return "\n".join(p for p in partes if p)
 
 
 @dataclass(slots=True)
@@ -477,6 +490,8 @@ class Config:
     cierre: bool = INCLUIR_CIERRE
     figuras: bool = INCLUIR_FIGURAS
     figuras_hueco: bool = False  # dejar un marco vacío en vez de la imagen
+    repesca: bool = REPESCAR_PAGINAS  # reintentar las páginas sin diapositiva
+    verificar: bool = True  # contrastar cifras y siglas con el PDF de origen
     instrucciones: str = ""  # encargo libre que se añade al prompt
     plantilla: Plantilla = field(default_factory=Plantilla)
     color: str = ""  # si se indica, sustituye al color principal de la plantilla
@@ -2276,6 +2291,119 @@ Genera como máximo {cupo} diapositivas para esta parte. Si estas páginas no
 contienen materia aprovechable, devuelve una lista vacía."""
 
 
+def prompt_repesca(
+    cfg: Config, desde: int, hasta: int, total_paginas: int, cupo: int, titulos_previos: Sequence[str]
+) -> str:
+    """
+    Segunda pasada sobre páginas que no dieron ninguna diapositiva.
+
+    Se le dice al modelo explícitamente que ya las vio y que no sacó nada, que
+    es la información que le falta para no repetir la misma decisión.
+    """
+    contexto = ""
+    if titulos_previos:
+        ultimos = "\n".join(f"  · {t}" for t in titulos_previos[-10:])
+        contexto = f"\nDiapositivas ya generadas (no repitas ninguna):\n{ultimos}\n"
+    return f"""Páginas {desde}-{hasta} de {total_paginas} del documento.{contexto}
+Estas páginas no produjeron ninguna diapositiva en la primera pasada y han
+quedado fuera de la presentación. Míralas otra vez: si llevan materia docente
+—explicaciones, procedimientos, esquemas, ejemplos, conclusiones—, genera hasta
+{cupo} diapositivas que la recojan, continuando el hilo de las anteriores.
+
+Si de verdad no hay nada aprovechable (portada, índice, página en blanco, solo
+bibliografía o créditos), devuelve una lista vacía: no inventes contenido ni
+rellenes con generalidades."""
+
+
+def paginas_sin_cubrir(guion: Guion, lotes: Sequence[tuple[int, int]]) -> list[int]:
+    """Páginas que se pidieron convertir y no han dado ninguna diapositiva."""
+    pedidas = {p for desde, hasta in lotes for p in range(desde, hasta + 1)}
+    cubiertas = {d.pagina for d in guion.diapositivas if d.pagina}
+    return sorted(pedidas - cubiertas)
+
+
+def agrupar_en_tramos(paginas: Sequence[int]) -> list[tuple[int, int]]:
+    """Números consecutivos como tramos: [11,12,13,17] → [(11,13), (17,17)]."""
+    tramos: list[tuple[int, int]] = []
+    for pagina in sorted(set(paginas)):
+        if tramos and pagina == tramos[-1][1] + 1:
+            tramos[-1] = (tramos[-1][0], pagina)
+        else:
+            tramos.append((pagina, pagina))
+    return tramos
+
+
+def insertar_en_orden(diapositivas: list[Diapositiva], nuevas: Sequence[Diapositiva]) -> None:
+    """
+    Coloca cada diapositiva nueva junto a las de su página, no al final.
+
+    Las de la primera pasada ya vienen en orden de página, así que basta con
+    buscar la primera que venga de una página posterior.
+    """
+    for nueva in nuevas:
+        destino = len(diapositivas)
+        for posicion, existente in enumerate(diapositivas):
+            if existente.pagina and nueva.pagina and existente.pagina > nueva.pagina:
+                destino = posicion
+                break
+        diapositivas.insert(destino, nueva)
+
+
+def repescar_paginas(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    info: InfoPdf,
+    modo: str,
+    guion: Guion,
+    sueltas: Sequence[int],
+) -> int:
+    """
+    Vuelve a pedir las páginas que se quedaron sin diapositiva.
+
+    El fallo más caro de esta herramienta es el silencioso: que se salte cuatro
+    páginas del tema y no lo diga. Avisar ya se avisa; esto lo intenta arreglar,
+    con una llamada por tramo de páginas seguidas y un tope para que un PDF con
+    muchas páginas sueltas (una bibliografía larga, por ejemplo) no dispare el
+    gasto. Devuelve cuántas diapositivas se han recuperado.
+    """
+    tramos = agrupar_en_tramos(sueltas)[:MAX_TRAMOS_REPESCA]
+    recuperadas = 0
+    for desde, hasta in tramos:
+        comprobar_cancelacion(cfg)
+        if len(guion.diapositivas) >= cfg.max_diapositivas:
+            break
+        etiqueta = f"repesca (págs. {desde}-{hasta})"
+        cupo = max(1, min(4, hasta - desde + 1))
+        instrucciones = prompt_repesca(
+            cfg, desde, hasta, info.paginas, cupo, [d.titulo for d in guion.diapositivas]
+        )
+        contenido = construir_contenido(cfg, modo, desde, hasta, instrucciones)
+        log.info("→ %s", etiqueta)
+        try:
+            datos = llamar_modelo(
+                cliente,
+                cfg,
+                sistema=prompt_sistema(cfg),
+                contenido=contenido,
+                esquema=ESQUEMA_LOTE,
+                etiqueta=etiqueta,
+            )
+        except Cancelado:
+            raise
+        except ErrorDeUso as exc:
+            # La repesca es un extra: si falla, el guion que ya hay sigue valiendo.
+            log.warning("   No he podido repescar esas páginas: %s", exc)
+            continue
+        nuevas = convertir_diapositivas(datos.get("diapositivas"))
+        if not nuevas:
+            log.info("   (confirmado: no hay materia aprovechable)")
+            continue
+        insertar_en_orden(guion.diapositivas, nuevas)
+        recuperadas += len(nuevas)
+        log.info("   %d diapositiva(s) recuperada(s)", len(nuevas))
+    return recuperadas
+
+
 def prompt_marco(cfg: Config, guion: Guion, info: InfoPdf) -> str:
     """Pide portada, índice y cierre a partir de los títulos ya generados."""
     titulos = "\n".join(f"  {i}. {d.titulo}" for i, d in enumerate(guion.diapositivas, 1) if d.titulo)
@@ -2510,6 +2638,7 @@ def convertir_diapositivas(bruto: Any) -> list[Diapositiva]:
                 notas=str(item.get("notas") or "").strip(),
                 pagina=max(0, int(item.get("pagina") or 0)),
                 seccion=normalizar_texto(item.get("seccion")),
+                sin_figura=bool(item.get("sin_figura")),
             )
         )
     return diapositivas
@@ -2576,6 +2705,142 @@ def rangos(numeros: Iterable[int]) -> str:
     return ", ".join(trozos)
 
 
+# ── Verificación contra el documento de origen ──────────────────────────────
+#
+# Un modelo de lenguaje redacta bien y se equivoca con los datos: cambia un 19
+# por un 20, convierte la norma IEC 60848 en la 60849, atribuye una cifra a
+# otra magnitud. En material docente eso es lo caro, porque se propaga al
+# alumnado con el prestigio de unos apuntes.
+#
+# Esto no comprueba el sentido —para eso hay que leerlo—, sino lo que sí se
+# puede comprobar sin juicio: que cada cifra y cada sigla de la diapositiva
+# aparezcan en la página de la que dice venir. No sustituye a repasarlo; dice
+# por dónde empezar a repasar.
+
+# Números con decimales y separadores de millar a la española o a la inglesa,
+# incluidos los que van pegados a un signo (-3, 5%).
+PATRON_NUMERO: Final[re.Pattern[str]] = re.compile(r"\d[\d.,]*")
+# Siglas y referencias de norma: GRAFCET, PID, PCB, IEC, UNE-EN, ISO.
+PATRON_SIGLA: Final[re.Pattern[str]] = re.compile(r"\b[A-ZÁÉÍÓÚÑ]{2,}(?:-[A-ZÁÉÍÓÚÑ]{2,})*\b")
+# Palabras que son siglas pero no dicen nada si no cuadran: se dejan pasar.
+SIGLAS_CORRIENTES: Final[frozenset[str]] = frozenset(
+    {"PDF", "PPTX", "UMH", "ISA", "OK", "TIC", "IA", "EE", "UU", "CC"}
+)
+# Cifras que no merece la pena perseguir: numeración de apartados, años sueltos
+# y números de una cifra, que aparecen en cualquier parte por casualidad.
+def _numeros_comprobables(texto: str) -> set[str]:
+    encontrados = set()
+    for bruto in PATRON_NUMERO.findall(texto):
+        limpio = bruto.strip(".,")
+        if len(limpio.replace(".", "").replace(",", "")) < 2:
+            continue  # un solo dígito: demasiado común para decir nada
+        encontrados.add(limpio)
+    return encontrados
+
+
+def _normalizar_numero(numero: str) -> str:
+    """Deja el número comparable: sin separadores de millar ni coma decimal."""
+    return numero.replace(".", "").replace(",", "").lstrip("0") or "0"
+
+
+def _siglas_comprobables(texto: str) -> set[str]:
+    return {
+        sigla
+        for sigla in PATRON_SIGLA.findall(texto)
+        if sigla not in SIGLAS_CORRIENTES and len(sigla) >= 2
+    }
+
+
+def verificar_contra_origen(guion: Guion, cfg: Config) -> int:
+    """
+    Marca las cifras y siglas de cada diapositiva que no están en su página.
+
+    Devuelve cuántas diapositivas han quedado señaladas. Si el PDF no tiene
+    texto extraíble (un escaneo), no hay nada contra lo que comparar y se dice.
+    """
+    if cfg.pdf is None:
+        return 0
+
+    # Con PyMuPDF se lee también el texto de dentro de las figuras (los rótulos
+    # de un esquema son texto, aunque pypdf no los saque): si no, un «ACTIVO»
+    # que está escrito en el diagrama se señalaría como inventado.
+    doc = _documento(cfg.pdf, cfg.contrasena)
+    lector = None
+    if doc is None:
+        try:
+            lector = abrir_pdf(cfg.pdf, cfg.contrasena)
+        except ErrorDeUso:
+            return 0
+
+    total = doc.page_count if doc is not None else len(lector.pages)  # type: ignore[union-attr]
+
+    def texto(numero: int) -> str:
+        if doc is not None:
+            try:
+                return str(doc.load_page(numero - 1).get_text()).strip()
+            except Exception:  # noqa: BLE001 - página ilegible: se da por vacía
+                return ""
+        return texto_de_pagina(lector, numero - 1)  # type: ignore[arg-type]
+
+    # Se lee el documento entero, no solo las páginas citadas: hace falta para
+    # distinguir «esto no está en el PDF» de «está, pero en otra página», que
+    # es un desliz mucho menor y merece otro aviso.
+    paginas: dict[int, str] = {
+        numero: texto(numero) for numero in range(1, min(total, MAX_PAGINAS_VERIFICADAS) + 1)
+    }
+    if not any(paginas.values()):
+        log.info(
+            "   Sin texto en el PDF (¿escaneado?): no puedo contrastar las cifras con el original."
+        )
+        return 0
+
+    # Para distinguir «esto no está en el documento» de «está, pero en otra
+    # página», que es un desliz mucho menor.
+    todo = "\n".join(paginas.values())
+    numeros_documento = {_normalizar_numero(n) for n in _numeros_comprobables(todo)}
+    siglas_documento = {s.lower() for s in _siglas_comprobables(todo)} | {
+        palabra.lower() for palabra in re.findall(r"[^\W\d_]{2,}", todo)
+    }
+
+    señaladas = 0
+    for diapositiva in guion.diapositivas:
+        diapositiva.avisos = []
+        origen = paginas.get(diapositiva.pagina, "")
+        if not origen:
+            continue
+        texto = diapositiva.texto_completo()
+        numeros_origen = {_normalizar_numero(n) for n in _numeros_comprobables(origen)}
+
+        for numero in sorted(_numeros_comprobables(texto)):
+            normalizado = _normalizar_numero(numero)
+            if normalizado in numeros_origen:
+                continue
+            if normalizado in numeros_documento:
+                diapositiva.avisos.append(f"«{numero}» no está en la página {diapositiva.pagina}, sí en otra")
+            else:
+                diapositiva.avisos.append(f"«{numero}» no aparece en el PDF")
+        # Con las siglas solo se mira si están en el documento, no en qué
+        # página: el modelo arrastra «CPU» o «SO» del contexto con toda la
+        # razón, y perseguir eso es ruido. Y se compara sin distinguir
+        # mayúsculas, porque el modelo escribe en versales lo que quiere
+        # recalcar («entidad PASIVA») y eso no es una sigla inventada.
+        for sigla in sorted(_siglas_comprobables(texto)):
+            if sigla.lower() not in siglas_documento:
+                diapositiva.avisos.append(f"«{sigla}» no aparece en el PDF")
+        if diapositiva.avisos:
+            señaladas += 1
+    return señaladas
+
+
+def avisos_del_guion(guion: Guion) -> list[tuple[int, str, list[str]]]:
+    """Las diapositivas señaladas: (número, título, avisos)."""
+    return [
+        (posicion, d.titulo, list(d.avisos))
+        for posicion, d in enumerate(guion.diapositivas, 1)
+        if d.avisos
+    ]
+
+
 def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tuple[int, int]]) -> None:
     """
     Avisa de lo que el guion se ha dejado por el camino.
@@ -2617,6 +2882,22 @@ def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tupl
                 sin_notas,
                 len(cuerpo),
             )
+
+    if cfg.verificar:
+        señaladas = verificar_contra_origen(guion, cfg)
+        if señaladas:
+            log.warning(
+                "⚠ %d diapositiva(s) con cifras o siglas que no están en su página de origen:",
+                señaladas,
+            )
+            for numero, titulo, avisos in avisos_del_guion(guion)[:MAX_AVISOS_MOSTRADOS]:
+                log.warning("   %d. %s", numero, titulo or "(sin título)")
+                for aviso in avisos[:4]:
+                    log.warning("      %s", aviso)
+            restantes = len(avisos_del_guion(guion)) - MAX_AVISOS_MOSTRADOS
+            if restantes > 0:
+                log.warning("   … y %d más.", restantes)
+            log.warning("   Puede ser un error del modelo o una cita de otra parte: compruébalo.")
 
 
 def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo: str) -> Guion:
@@ -2675,6 +2956,14 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
             "No se ha podido extraer contenido del PDF. Si es un PDF escaneado, "
             "prueba --modo documento con un modelo más capaz."
         )
+
+    # Antes de dar el guion por bueno: ¿se ha quedado alguna página fuera? Se
+    # avisa igual más abajo, pero avisar no es arreglar.
+    sueltas = paginas_sin_cubrir(guion, lotes)
+    pedidas = sum(hasta - desde + 1 for desde, hasta in lotes)
+    if cfg.repesca and len(sueltas) >= max(2, round(pedidas * 0.15)):
+        log.info("%d página(s) sin diapositiva (%s): las miro otra vez.", len(sueltas), rangos(sueltas))
+        repescar_paginas(cliente, cfg, info, modo, guion, sueltas)
 
     guion.diapositivas = dividir_largas(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA)
     marcar_secciones(guion.diapositivas)
@@ -3422,7 +3711,7 @@ class ConstructorPptx:
         usadas: set[int] = set()
         for diapositiva in guion.diapositivas:
             figura = None
-            if self.cfg.figuras and self.cfg.pdf and diapositiva.pagina:
+            if self.cfg.figuras and self.cfg.pdf and diapositiva.pagina and not diapositiva.sin_figura:
                 figura = imagen_de_pagina(
                     self.cfg.pdf, diapositiva.pagina, self.cfg.contrasena, usadas
                 )
@@ -3491,6 +3780,7 @@ def guion_a_json(guion: Guion) -> dict[str, Any]:
                 "notas": d.notas,
                 "pagina": d.pagina,
                 "seccion": d.seccion,
+                **({"sin_figura": True} if d.sin_figura else {}),
             }
             for d in guion.diapositivas
         ],
@@ -3812,6 +4102,16 @@ def construir_parser() -> argparse.ArgumentParser:
     g.add_argument("--sin-cierre", action="store_true", help="no incluir diapositiva final")
     g.add_argument("--figuras", action="store_true", help="llevar imágenes del PDF a las diapositivas")
     g.add_argument(
+        "--sin-verificar",
+        action="store_true",
+        help="no contrastar las cifras y siglas de las diapositivas con el PDF",
+    )
+    g.add_argument(
+        "--sin-repesca",
+        action="store_true",
+        help="no reintentar las páginas que no hayan dado ninguna diapositiva",
+    )
+    g.add_argument(
         "--figuras-hueco",
         action="store_true",
         help="en vez de la imagen, deja un marco vacío con su forma para pegarla a mano",
@@ -3866,6 +4166,8 @@ def configurar(args: argparse.Namespace) -> Config:
         cierre=not args.sin_cierre,
         figuras=args.figuras or args.figuras_hueco,
         figuras_hueco=args.figuras_hueco,
+        repesca=not args.sin_repesca,
+        verificar=not args.sin_verificar,
         instrucciones=args.instrucciones,
         plantilla=cargar_plantilla(args.plantilla),
         color=args.color,
