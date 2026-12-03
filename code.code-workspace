@@ -25,9 +25,11 @@
     "[python]": {
       "editor.defaultFormatter": "ms-python.black-formatter"
     },
-    "python.defaultInterpreterPath": "/opt/homebrew/bin/python3.14"
+    "python.defaultInterpreterPath": "/opt/homebrew/bin/python3.14",
+    // Descarga periódicamente las novedades de GitHub sin modificar los ficheros locales.
+    "git.autofetch": true
   },
   "extensions": {
-    "recommendations": ["ms-python.python", "ms-python.debugpy", "ms-python.vscode-pylance", "charliermarsh.ruff"]
+    "recommendations": ["ms-python.python", "ms-python.debugpy", "ms-python.vscode-pylance", "charliermarsh.ruff", "GitHub.vscode-pull-request-github"]
   }
 }
