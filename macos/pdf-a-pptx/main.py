@@ -32,6 +32,10 @@ def _traducir_qt(aplicacion) -> None:
     """
     from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
 
+    # También el formato de números: así los contadores salen «16.000» y no
+    # «16,000», que es lo que pondría el inglés.
+    QLocale.setDefault(QLocale(QLocale.Language.Spanish, QLocale.Country.Spain))
+
     carpeta = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
     aplicacion.traductores = []  # hay que guardarlos: Qt no se queda con ellos
     for familia in ("qtbase", "qt"):

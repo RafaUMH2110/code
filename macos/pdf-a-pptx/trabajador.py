@@ -12,7 +12,6 @@ from __future__ import annotations
 import contextlib
 import io
 import logging
-import os
 import re
 import threading
 import time
@@ -86,6 +85,28 @@ class PuenteRegistro(logging.Handler):
                 )
 
 
+class ComprobadorClave(QObject):
+    """
+    Pregunta a la API si una clave sirve, sin bloquear la ventana.
+
+    Es una llamada corta, pero con la red de por medio puede tardar lo suyo,
+    y una ventana congelada parece una ventana rota.
+    """
+
+    terminado = Signal(bool, str)  # (sirve, mensaje)
+
+    def __init__(self, clave: str) -> None:
+        super().__init__()
+        self.clave = clave
+
+    def ejecutar(self) -> None:
+        try:
+            sirve, mensaje = nucleo.comprobar_clave(self.clave)
+        except Exception as exc:  # noqa: BLE001 - comprobar nunca debe tumbar la app
+            sirve, mensaje = False, f"No he podido comprobarla: {exc}"
+        self.terminado.emit(sirve, mensaje)
+
+
 class Trabajador(QObject):
     """Ejecuta una petición y va contando lo que pasa."""
 
@@ -150,8 +171,9 @@ class Trabajador(QObject):
     def _preparar_entorno(self) -> None:
         """Aplica a los ajustes globales del motor lo que diga la petición."""
         p = self.peticion
-        if p.clave_api:
-            os.environ[nucleo.VARIABLE_CLAVE] = p.clave_api
+        # La clave NO se escribe en el entorno: pisar ANTHROPIC_API_KEY haría
+        # que la lista de claves disponibles mostrara dos nombres con el mismo
+        # valor. Va en Config.clave, que el motor acepta tal cual.
         if p.autoria:
             nucleo.AUTORIA.update(p.autoria)
         if p.carpeta_plantillas:
@@ -182,6 +204,7 @@ class Trabajador(QObject):
             plantilla=nucleo.cargar_plantilla(p.plantilla),
             color=p.color,
             contrasena=p.contrasena or None,
+            clave=p.clave_api,
         )
         cfg.cancelado = self._parar.is_set
         return cfg

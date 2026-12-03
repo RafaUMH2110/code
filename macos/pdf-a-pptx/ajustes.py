@@ -16,6 +16,7 @@ from typing import Any
 
 from PySide6.QtCore import QSettings
 
+import motor
 from motor import AUTORIA, DIR_PLANTILLAS, DIR_SALIDAS, EFFORT, MAX_TOKENS, MODELO
 
 ORGANIZACION: str = "UMH · Ingeniería de Sistemas y Automática"
@@ -55,6 +56,8 @@ POR_DEFECTO: dict[str, Any] = {
     "autor_departamento": AUTORIA["departamento"],
     "autor_email": AUTORIA["email"],
     "autor_leyenda": AUTORIA["leyenda"],
+    "clave": "",  # nombre de la clave de API elegida; "" = la preferida
+    "claves_llavero": [],  # nombres de las claves guardadas en el llavero
     "recientes": [],
     "abrir_al_terminar": True,
 }
@@ -158,14 +161,14 @@ def hay_llavero() -> bool:
     return Path("/usr/bin/security").is_file()
 
 
-def leer_clave_llavero() -> str:
-    """Clave de API guardada en el llavero, o cadena vacía."""
+def leer_clave_llavero(cuenta: str = "") -> str:
+    """Clave de API guardada en el llavero con ese nombre, o cadena vacía."""
     if not hay_llavero():
         return ""
     try:
         resultado = subprocess.run(
             ["/usr/bin/security", "find-generic-password", "-s", SERVICIO_LLAVERO,
-             "-a", CUENTA_LLAVERO, "-w"],
+             "-a", cuenta or CUENTA_LLAVERO, "-w"],
             capture_output=True,
             text=True,
             timeout=15,
@@ -175,8 +178,8 @@ def leer_clave_llavero() -> str:
     return resultado.stdout.strip() if resultado.returncode == 0 else ""
 
 
-def guardar_clave_llavero(clave: str) -> tuple[bool, str]:
-    """Guarda (o sustituye) la clave en el llavero. Devuelve (bien, mensaje)."""
+def guardar_clave_llavero(clave: str, cuenta: str = "") -> tuple[bool, str]:
+    """Guarda (o sustituye) una clave en el llavero. Devuelve (bien, mensaje)."""
     if not hay_llavero():
         return False, "El llavero solo está disponible en macOS."
     if not clave.strip():
@@ -184,8 +187,9 @@ def guardar_clave_llavero(clave: str) -> tuple[bool, str]:
     try:
         resultado = subprocess.run(
             ["/usr/bin/security", "add-generic-password", "-s", SERVICIO_LLAVERO,
-             "-a", CUENTA_LLAVERO, "-w", clave.strip(), "-U",
-             "-l", SERVICIO_LLAVERO, "-D", "clave de API",
+             "-a", cuenta or CUENTA_LLAVERO, "-w", clave.strip(), "-U",
+             "-l", f"{SERVICIO_LLAVERO} · {cuenta}" if cuenta else SERVICIO_LLAVERO,
+             "-D", "clave de API",
              "-j", "Clave de la API de Anthropic que usa la app pdf-a-pptx"],
             capture_output=True,
             text=True,
@@ -198,14 +202,14 @@ def guardar_clave_llavero(clave: str) -> tuple[bool, str]:
     return True, "Clave guardada en el llavero."
 
 
-def borrar_clave_llavero() -> tuple[bool, str]:
-    """Quita la clave del llavero."""
+def borrar_clave_llavero(cuenta: str = "") -> tuple[bool, str]:
+    """Quita una clave del llavero."""
     if not hay_llavero():
         return False, "El llavero solo está disponible en macOS."
     try:
         resultado = subprocess.run(
             ["/usr/bin/security", "delete-generic-password", "-s", SERVICIO_LLAVERO,
-             "-a", CUENTA_LLAVERO],
+             "-a", cuenta or CUENTA_LLAVERO],
             capture_output=True,
             text=True,
             timeout=15,
@@ -249,3 +253,79 @@ def origen_de_la_clave(carpeta_app: Path) -> tuple[str, str]:
     if os.environ.get(VARIABLE_CLAVE, "").strip():
         return os.environ[VARIABLE_CLAVE].strip(), "el fichero .env"
     return "", ""
+
+
+# ╔═══════════════════════════════════════════════════════════════════════════╗
+# ║ Varias claves a la vez                                                   ║
+# ╚═══════════════════════════════════════════════════════════════════════════╝
+#
+# Se puede tener más de una cuenta (la del departamento, la personal, una de
+# pruebas) y elegir cuál paga cada conversión. El motor ya sabe encontrar las
+# del entorno y las del `.env`; aquí se le añaden las del llavero.
+#
+# El llavero no se puede listar sin pedirle permiso al usuario por cada
+# consulta, así que los nombres de las claves guardadas se apuntan en las
+# preferencias y el valor se pide por nombre, uno a uno.
+
+
+def nombres_en_llavero() -> list[str]:
+    """Nombres de las claves que la app ha guardado en el llavero."""
+    ajustes = Ajustes()
+    return [str(n) for n in ajustes.obtener("claves_llavero") if str(n).strip()]
+
+
+def anotar_nombre_llavero(nombre: str, quitar: bool = False) -> None:
+    """Apunta (o borra) un nombre en la lista de claves guardadas en el llavero."""
+    ajustes = Ajustes()
+    nombres = [n for n in nombres_en_llavero() if n != nombre]
+    if not quitar:
+        nombres.append(nombre)
+    ajustes.fijar("claves_llavero", sorted(nombres))
+
+
+def claves_disponibles(carpeta_app: Path) -> list[Any]:
+    """
+    Todas las claves entre las que se puede elegir, la preferida primero.
+
+    Junta las que encuentra el motor (entorno y `.env`) con las del llavero,
+    que se le registran antes de preguntar. Devuelve objetos `ClaveApi` del
+    motor: tienen `nombre`, `origen`, `pista` y `descripcion`, y el valor
+    nunca se enseña entero.
+    """
+    cargar_env(carpeta_app)
+    motor.olvidar_claves_externas()
+
+    # La clave «de toda la vida» del llavero, la que guardaba la app antes de
+    # que se pudieran tener varias.
+    principal = leer_clave_llavero()
+    if principal:
+        motor.registrar_clave("llavero", principal, "el llavero de macOS")
+    for nombre in nombres_en_llavero():
+        valor = leer_clave_llavero(nombre)
+        if valor:
+            motor.registrar_clave(f"llavero: {nombre}", valor, "el llavero de macOS")
+
+    return list(motor.claves_disponibles())
+
+
+def clave_elegida(carpeta_app: Path, nombre: str) -> tuple[str, str]:
+    """
+    Valor y descripción de la clave que toca usar.
+
+    Si el nombre guardado ya no existe (se ha borrado la variable, o se ha
+    cambiado de equipo), se cae a la preferida sin dar la lata. Devuelve
+    ("", "") si no hay ninguna clave en ninguna parte.
+    """
+    disponibles = claves_disponibles(carpeta_app)
+    if not disponibles:
+        return "", ""
+    elegida = next((c for c in disponibles if c.nombre == nombre), disponibles[0])
+    return elegida.valor, elegida.descripcion
+
+
+def comprobar_clave(carpeta_app: Path, nombre: str) -> tuple[bool, str]:
+    """Pregunta a la API si esa clave sirve. No gasta tokens."""
+    valor, _ = clave_elegida(carpeta_app, nombre)
+    if not valor:
+        return False, "No hay ninguna clave configurada."
+    return motor.comprobar_clave(valor)

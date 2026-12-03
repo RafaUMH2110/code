@@ -106,11 +106,26 @@ class DialogoPreferencias(QDialog):
         pagina = QWidget()
         caja = QVBoxLayout(pagina)
 
-        clave, origen = aj.origen_de_la_clave(self.carpeta_app)
+        # ── Lo que hay ahora mismo ──────────────────────────────────────────
         self.estado_clave = QLabel()
-        self._refrescar_estado(clave, origen)
         self.estado_clave.setWordWrap(True)
+        self.lista_claves = QLabel()
+        self.lista_claves.setWordWrap(True)
+        self.lista_claves.setTextFormat(Qt.TextFormat.RichText)
 
+        disponibles = QGroupBox("Claves disponibles")
+        caja_disponibles = QVBoxLayout(disponibles)
+        caja_disponibles.addWidget(self.estado_clave)
+        caja_disponibles.addWidget(self.lista_claves)
+
+        # ── Añadir una al llavero, con nombre ───────────────────────────────
+        self.campo_nombre_clave = QLineEdit()
+        self.campo_nombre_clave.setPlaceholderText("UMH, personal, pruebas…")
+        self.campo_nombre_clave.setMinimumWidth(240)
+        self.campo_nombre_clave.setToolTip(
+            "Con qué nombre quieres verla en el desplegable.\n"
+            "Déjalo vacío para guardarla como la clave principal."
+        )
         self.campo_clave = QLineEdit()
         self.campo_clave.setEchoMode(QLineEdit.EchoMode.Password)
         self.campo_clave.setPlaceholderText("sk-ant-…")
@@ -120,33 +135,45 @@ class DialogoPreferencias(QDialog):
         guardar.setDefault(False)
         guardar.setAutoDefault(False)
         guardar.clicked.connect(self._guardar_clave)
+
+        self.combo_borrar = QComboBox()
+        self.combo_borrar.setMinimumWidth(200)
         borrar = QPushButton("Borrar del llavero")
         borrar.setAutoDefault(False)
         borrar.clicked.connect(self._borrar_clave)
 
-        fila = QHBoxLayout()
-        fila.addWidget(guardar)
-        fila.addWidget(borrar)
-        fila.addStretch(1)
-
-        grupo = QGroupBox("Clave de la API de Anthropic")
+        grupo = QGroupBox("Añadir o quitar claves del llavero")
         formulario = QFormLayout(grupo)
-        formulario.addRow(self.estado_clave)
+        formulario.addRow("Nombre:", self.campo_nombre_clave)
         formulario.addRow("Clave:", self.campo_clave)
-        formulario.addRow(fila)
+        fila_guardar = QHBoxLayout()
+        fila_guardar.addWidget(guardar)
+        fila_guardar.addStretch(1)
+        formulario.addRow(fila_guardar)
+        fila_borrar = QHBoxLayout()
+        fila_borrar.addWidget(self.combo_borrar)
+        fila_borrar.addWidget(borrar)
+        fila_borrar.addStretch(1)
+        formulario.addRow("Guardadas:", fila_borrar)
 
         aviso = QLabel(
-            "La clave se guarda en el llavero de macOS, no en las preferencias de la app. "
-            "Si no hay ninguna en el llavero, se usa la variable de entorno "
-            "ANTHROPIC_API_KEY o un fichero .env junto a la app.\n\n"
-            "Se obtiene en console.anthropic.com → API Keys. Es de pago por uso."
+            "Las claves del llavero se guardan en el llavero de macOS, nunca en las "
+            "preferencias de la app. A la lista se suman solas las variables de entorno "
+            "que se llamen ANTHROPIC_API_KEY o parecido (ANTHROPIC_API_KEY_UMH, "
+            "ANTHROPIC_PERSONAL_API_KEY…) y las de un fichero .env junto a la app.\n\n"
+            "Si hay más de una, el desplegable «Clave» de la ventana principal decide "
+            "cuál paga cada conversión, y el botón «Probar» comprueba que sirve sin "
+            "gastar tokens.\n\n"
+            "Se obtienen en console.anthropic.com → API Keys. Son de pago por uso."
         )
         aviso.setWordWrap(True)
         estilo.atenuar(aviso)
 
+        caja.addWidget(disponibles)
         caja.addWidget(grupo)
         caja.addWidget(aviso)
         caja.addStretch(1)
+        self._refrescar_claves()
         return pagina
 
     def _pestana_carpetas(self) -> QWidget:
@@ -218,39 +245,63 @@ class DialogoPreferencias(QDialog):
 
     # ── Acciones ────────────────────────────────────────────────────────────
 
-    def _refrescar_estado(self, clave: str, origen: str) -> None:
-        if clave:
+    def _refrescar_claves(self) -> None:
+        """Vuelve a mirar entorno, .env y llavero, y repinta la pestaña."""
+        disponibles = aj.claves_disponibles(self.carpeta_app)
+        if disponibles:
             self.estado_clave.setText(
-                f"Hay una clave disponible: sale de {origen} (…{clave[-4:]})."
+                f"{len(disponibles)} clave(s) disponible(s). "
+                "La primera es la que se usa si no eliges otra."
             )
+            filas = "<br>".join(
+                f"&nbsp;&nbsp;<b>{c.nombre}</b> — {c.origen} · {c.pista}" for c in disponibles
+            )
+            self.lista_claves.setText(filas)
         else:
             self.estado_clave.setText(
                 "No hay ninguna clave configurada. Sin ella no se puede convertir."
             )
+            self.lista_claves.setText("")
+
+        guardadas = aj.nombres_en_llavero()
+        if aj.leer_clave_llavero():
+            guardadas = ["(principal)", *guardadas]
+        self.combo_borrar.clear()
+        self.combo_borrar.addItems(guardadas or ["(ninguna en el llavero)"])
+        self.combo_borrar.setEnabled(bool(guardadas))
 
     def _guardar_clave(self) -> None:
-        bien, mensaje = aj.guardar_clave_llavero(self.campo_clave.text())
+        nombre = self.campo_nombre_clave.text().strip()
+        bien, mensaje = aj.guardar_clave_llavero(self.campo_clave.text(), nombre)
         if bien:
+            if nombre:
+                aj.anotar_nombre_llavero(nombre)
             self.campo_clave.clear()
-            clave, origen = aj.origen_de_la_clave(self.carpeta_app)
-            self._refrescar_estado(clave, origen)
+            self.campo_nombre_clave.clear()
+            self._refrescar_claves()
             QMessageBox.information(self, "Llavero", mensaje)
         else:
             QMessageBox.warning(self, "Llavero", mensaje)
 
     def _borrar_clave(self) -> None:
+        elegida = self.combo_borrar.currentText()
+        if not self.combo_borrar.isEnabled():
+            return
+        nombre = "" if elegida == "(principal)" else elegida
         if (
             QMessageBox.question(
                 self,
                 "Borrar la clave",
-                "¿Quito la clave del llavero? La app dejará de convertir hasta que pongas otra.",
+                f"¿Quito «{elegida}» del llavero?\n\n"
+                "Si era la única, la app dejará de convertir hasta que pongas otra.",
             )
             != QMessageBox.StandardButton.Yes
         ):
             return
-        bien, mensaje = aj.borrar_clave_llavero()
-        clave, origen = aj.origen_de_la_clave(self.carpeta_app)
-        self._refrescar_estado(clave, origen)
+        _bien, mensaje = aj.borrar_clave_llavero(nombre)
+        if nombre:
+            aj.anotar_nombre_llavero(nombre, quitar=True)
+        self._refrescar_claves()
         QMessageBox.information(self, "Llavero", mensaje)
 
     def _restablecer(self) -> None:
