@@ -19,7 +19,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QEvent, QThread, QUrl, Qt, Slot
+from PySide6.QtCore import QEvent, QThread, QTimer, QUrl, Qt, Slot
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -56,9 +56,10 @@ from PySide6.QtWidgets import (
 import ajustes as aj
 import estilo
 from dialogos import DialogoNuevaPlantilla, DialogoPreferencias, mostrar_acerca_de
-from motor import MODELOS, ErrorDeUso, analizar_pdf, plantillas_disponibles
+from motor import MODELOS, ErrorDeUso, analizar_pdf, cargar_plantilla, plantillas_disponibles
 from motor import pdf_a_pptx as nucleo
 from trabajador import Peticion, Trabajador
+from vista_plantilla import VistaPlantilla
 
 VERSION = "1.0.0"
 SIN_PLANTILLA = "(la incorporada)"
@@ -106,6 +107,14 @@ class Ventana(QMainWindow):
         self.ultima_salida: Path | None = None
         self.color_elegido = ""
 
+        # Mientras se rellena el formulario desde las preferencias, los cambios
+        # no deben volver a guardarse (y «plantilla» se vaciaría al recargar).
+        self._cargando = True
+        self._guardado = QTimer(self)
+        self._guardado.setSingleShot(True)
+        self._guardado.setInterval(600)
+        self._guardado.timeout.connect(self._guardar_valores)
+
         self.setWindowTitle("PDF a PPTX")
         self.setAcceptDrops(True)
 
@@ -117,6 +126,8 @@ class Ventana(QMainWindow):
         self._restaurar_geometria()
         self._actualizar_estado_clave()
         self._poner_estado("Listo", "atenuado")
+        self._cargando = False
+        self._conectar_autoguardado()
 
     # ╔═══════════════════════════════════════════════════════════════════════╗
     # ║ Construcción de la interfaz                                          ║
@@ -129,7 +140,7 @@ class Ventana(QMainWindow):
         division.setStretchFactor(0, 5)
         division.setStretchFactor(1, 3)
         division.setChildrenCollapsible(False)
-        division.setSizes([900, 440])
+        division.setSizes([975, 405])
         self.division = division
         self.setCentralWidget(division)
 
@@ -202,8 +213,8 @@ class Ventana(QMainWindow):
         # Dos columnas independientes: así cada grupo conserva su altura natural
         # y se apilan desde arriba, en vez de estirarse para igualar filas.
         for grupos in (
-            (self._grupo_entrada(), self._grupo_salida(), self._grupo_diseno()),
-            (self._grupo_modelo(), self._grupo_contenido()),
+            (self._grupo_entrada(), self._grupo_salida(), self._grupo_modelo()),
+            (self._grupo_diseno(), self._grupo_contenido()),
         ):
             columna = QVBoxLayout()
             columna.setSpacing(14)
@@ -293,7 +304,7 @@ class Ventana(QMainWindow):
 
         self.combo_plantilla = QComboBox()
         self.combo_plantilla.setMinimumWidth(ANCHO_TEXTO)
-        boton = QPushButton("Crear desde .pptx…")
+        boton = QPushButton("Desde .pptx…")
         boton.clicked.connect(self.crear_plantilla)
         formulario.addRow("Plantilla:", self._con_boton(self.combo_plantilla, boton))
 
@@ -315,6 +326,12 @@ class Ventana(QMainWindow):
         caja.addStretch(1)
         formulario.addRow("Color:", fila)
         formulario.addRow(self._ayuda("Sin marcar, manda el color de la plantilla."))
+
+        self.vista_plantilla = VistaPlantilla()
+        formulario.addRow(self.vista_plantilla)
+        self.descripcion_plantilla = self._ayuda("")
+        formulario.addRow(self.descripcion_plantilla)
+        self.combo_plantilla.currentTextChanged.connect(self._refrescar_vista_plantilla)
 
         grupo.setLayout(formulario)
         return grupo
@@ -599,10 +616,49 @@ class Ventana(QMainWindow):
     # ║ Valores del formulario                                               ║
     # ╚═══════════════════════════════════════════════════════════════════════╝
 
+    def _conectar_autoguardado(self) -> None:
+        """
+        Guarda los parámetros en cuanto cambian, no solo al cerrar.
+
+        Si la app se cierra de malas maneras (o se fuerza la salida), lo último
+        que se tocó ya está guardado. El temporizador agrupa los cambios para
+        no escribir en disco con cada tecla.
+        """
+        for campo in (
+            self.campo_carpeta, self.campo_nombre, self.campo_paginas,
+            self.campo_idioma, self.campo_publico, self.campo_tono,
+        ):
+            campo.textChanged.connect(self._programar_guardado)
+        for combo in (self.combo_modelo, self.combo_effort, self.combo_plantilla):
+            combo.currentTextChanged.connect(self._programar_guardado)
+        self.combo_modo.currentIndexChanged.connect(self._programar_guardado)
+        for spin in (self.spin_tokens, self.spin_lote, self.spin_diapositivas):
+            spin.valueChanged.connect(self._programar_guardado)
+        for casilla in (
+            self.casilla_notas, self.casilla_indice, self.casilla_cierre,
+            self.casilla_figuras, self.casilla_guion, self.casilla_color,
+        ):
+            casilla.toggled.connect(self._programar_guardado)
+
+    def _programar_guardado(self, *_) -> None:
+        if not self._cargando:
+            self._guardado.start()
+
+    def _refrescar_vista_plantilla(self, *_) -> None:
+        """Dibuja la miniatura de la plantilla elegida."""
+        try:
+            plantilla = cargar_plantilla(self._plantilla_elegida())
+        except ErrorDeUso:
+            plantilla = None
+        self.vista_plantilla.mostrar(plantilla)
+        self.descripcion_plantilla.setText(plantilla.descripcion if plantilla else "")
+
     def _cargar_valores(self) -> None:
         """Rellena el formulario con lo guardado en las preferencias."""
+        self._cargando = True
         a = self.ajustes
         self.campo_carpeta.setText(str(a.carpeta("carpeta_salidas")))
+        self.campo_paginas.setText(str(a.obtener("paginas")))
         self.combo_modelo.setCurrentText(str(a.obtener("modelo")))
         self.combo_effort.setCurrentText(str(a.obtener("effort")))
         self.spin_tokens.setValue(int(a.obtener("max_tokens")))
@@ -618,6 +674,8 @@ class Ventana(QMainWindow):
         self.casilla_cierre.setChecked(bool(a.obtener("cierre")))
         self.casilla_figuras.setChecked(bool(a.obtener("figuras")))
         self.casilla_guion.setChecked(bool(a.obtener("guardar_guion")))
+        self._cargar_color(str(a.obtener("color")), bool(a.obtener("usar_color")))
+        self._cargando = False
 
     def _guardar_valores(self) -> None:
         """Recuerda los parámetros para la próxima vez."""
@@ -639,6 +697,9 @@ class Ventana(QMainWindow):
                 "figuras": self.casilla_figuras.isChecked(),
                 "guardar_guion": self.casilla_guion.isChecked(),
                 "plantilla": self._plantilla_elegida(),
+                "paginas": self.campo_paginas.text().strip(),
+                "usar_color": self.casilla_color.isChecked(),
+                "color": self.color_elegido,
             }
         )
 
@@ -649,7 +710,6 @@ class Ventana(QMainWindow):
                 self.ajustes.fijar(clave, valor)
         self._cargar_valores()
         self.recargar_plantillas()
-        self.casilla_color.setChecked(False)
         self.statusBar().showMessage("Parámetros restablecidos", 4000)
 
     def _plantilla_elegida(self) -> str:
@@ -661,7 +721,9 @@ class Ventana(QMainWindow):
     # ╚═══════════════════════════════════════════════════════════════════════╝
 
     def abrir_pdf(self) -> None:
-        ruta, _ = QFileDialog.getOpenFileName(self, "Elige un PDF", "", "Documentos PDF (*.pdf)")
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Elige un PDF", str(self.ajustes.obtener("ultima_carpeta_pdf")), "Documentos PDF (*.pdf)"
+        )
         if ruta:
             self.cargar_pdf(Path(ruta))
 
@@ -676,6 +738,11 @@ class Ventana(QMainWindow):
             self._pintar_info_pdf("Ningún PDF elegido todavía.", "atenuado")
             return
         ruta = Path(texto).expanduser()
+        if ruta.is_file():
+            # En macOS esto pone el icono del documento en la barra de título.
+            self.setWindowFilePath(str(ruta))
+            self.setWindowTitle(f"PDF a PPTX — {ruta.name}")
+            self.ajustes.fijar("ultima_carpeta_pdf", str(ruta.parent))
         if not self.campo_nombre.text().strip():
             self.campo_nombre.setText(ruta.with_suffix(".pptx").name)
         try:
@@ -700,34 +767,49 @@ class Ventana(QMainWindow):
         if carpeta:
             self.campo_carpeta.setText(carpeta)
 
+    def _cargar_color(self, hexadecimal: str, activo: bool) -> None:
+        """Deja el selector de color en un estado coherente (y lo recuerda)."""
+        self.color_elegido = hexadecimal.lstrip("#").upper() if activo else ""
+        self.casilla_color.setChecked(activo)
+        self.boton_color.setEnabled(activo)
+        if self.color_elegido:
+            self.boton_color.setText(f"#{self.color_elegido}")
+            self.muestra_color.setStyleSheet(
+                f"background:#{self.color_elegido};"
+                f"border:1px solid {estilo.borde(self).name()}; border-radius:4px;"
+            )
+        else:
+            self.boton_color.setText("Elegir…")
+        self.muestra_color.setVisible(activo and bool(self.color_elegido))
+
     def _al_cambiar_casilla_color(self, activa: bool) -> None:
-        self.boton_color.setEnabled(activa)
-        self.muestra_color.setVisible(activa and bool(self.color_elegido))
-        if not activa:
-            self.color_elegido = ""
+        # Al desmarcar se olvida el color, y el botón vuelve a decir «Elegir…»
+        # en vez de quedarse con un hexadecimal que ya no se usa.
+        self._cargar_color(self.color_elegido, activa)
 
     def _elegir_color(self) -> None:
         inicial = QColor(f"#{self.color_elegido}") if self.color_elegido else estilo.color("acento", self)
         color = QColorDialog.getColor(inicial, self, "Color principal")
         if color.isValid():
-            self.color_elegido = color.name().lstrip("#").upper()
-            self.boton_color.setText(f"#{self.color_elegido}")
-            self.muestra_color.setStyleSheet(
-                f"background:{color.name()}; border:1px solid {estilo.borde(self).name()}; border-radius:4px;"
-            )
-            self.muestra_color.setVisible(True)
+            self._cargar_color(color.name(), True)
+            self._programar_guardado()
 
     def recargar_plantillas(self) -> None:
         """Vuelve a mirar la carpeta de plantillas y rehace el desplegable."""
         nucleo.DIR_PLANTILLAS = self.ajustes.carpeta("carpeta_plantillas")
         elegida = self._plantilla_elegida() or str(self.ajustes.obtener("plantilla"))
-        self.combo_plantilla.clear()
-        self.combo_plantilla.addItem(SIN_PLANTILLA)
-        for nombre in plantillas_disponibles():
-            self.combo_plantilla.addItem(nombre)
-        if elegida:
-            indice = self.combo_plantilla.findText(elegida)
-            self.combo_plantilla.setCurrentIndex(max(0, indice))
+        estaba_cargando, self._cargando = self._cargando, True
+        try:
+            self.combo_plantilla.clear()
+            self.combo_plantilla.addItem(SIN_PLANTILLA)
+            for nombre in plantillas_disponibles():
+                self.combo_plantilla.addItem(nombre)
+            if elegida:
+                indice = self.combo_plantilla.findText(elegida)
+                self.combo_plantilla.setCurrentIndex(max(0, indice))
+        finally:
+            self._cargando = estaba_cargando
+        self._refrescar_vista_plantilla()
 
     def abrir_carpeta_plantillas(self) -> None:
         carpeta = self.ajustes.carpeta("carpeta_plantillas")
@@ -1135,7 +1217,7 @@ class Ventana(QMainWindow):
                 return  # cabe en la pantalla actual: se respeta
         pantalla = QApplication.primaryScreen()
         disponible = pantalla.availableGeometry() if pantalla is not None else None
-        ancho, alto = 1340, 790
+        ancho, alto = 1390, 820
         if disponible is not None:
             ancho = min(ancho, disponible.width() - 60)
             alto = min(alto, disponible.height() - 60)
