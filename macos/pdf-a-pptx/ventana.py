@@ -651,7 +651,10 @@ class Ventana(QMainWindow):
         except ErrorDeUso:
             plantilla = None
         self.vista_plantilla.mostrar(plantilla)
-        self.descripcion_plantilla.setText(plantilla.descripcion if plantilla else "")
+        texto = plantilla.descripcion if plantilla else ""
+        if self.vista_plantilla.aviso_fuente:
+            texto = f"{texto}\n{self.vista_plantilla.aviso_fuente}".strip()
+        self.descripcion_plantilla.setText(texto)
 
     def _cargar_valores(self) -> None:
         """Rellena el formulario con lo guardado en las preferencias."""

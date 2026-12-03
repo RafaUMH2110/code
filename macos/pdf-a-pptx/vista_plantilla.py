@@ -13,13 +13,46 @@ parecerse un poco; nunca rompe una conversión.
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 import estilo
 from motor import Plantilla
 
 PROPORCION = 9 / 16  # las diapositivas que genera el motor son 16:9
+
+# Las plantillas declaran la tipografía que debe llevar el .pptx, no la que
+# haya en este Mac: «Calibri» es lo correcto para PowerPoint aunque macOS no la
+# traiga (viene con Office). Para *dibujar la miniatura* hay que usar algo que
+# exista, o Qt avisa por consola y recorre todos los alias en cada arranque.
+EQUIVALENTES: dict[str, tuple[str, ...]] = {
+    "Calibri": ("Carlito", "Lato", "Helvetica Neue", "Helvetica"),
+    "Cambria": ("Caladea", "Georgia", "Times New Roman", "Times"),
+    "Arial": ("Helvetica Neue", "Helvetica", "Liberation Sans"),
+    "Times New Roman": ("Times", "Liberation Serif"),
+    "Segoe UI": ("Helvetica Neue", "Helvetica"),
+}
+
+_resueltas: dict[str, str] = {}
+
+
+def familia_para_dibujar(pedida: str) -> str:
+    """
+    Familia instalada con la que dibujar, equivalente a la que pide la plantilla.
+
+    El resultado se guarda en caché: consultar el catálogo de fuentes en cada
+    repintado sería caro.
+    """
+    if pedida not in _resueltas:
+        instaladas = set(QFontDatabase.families())
+        elegida = pedida
+        if pedida not in instaladas:
+            elegida = next(
+                (alt for alt in EQUIVALENTES.get(pedida, ()) if alt in instaladas),
+                QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family(),
+            )
+        _resueltas[pedida] = elegida
+    return _resueltas[pedida]
 
 
 class VistaPlantilla(QWidget):
@@ -28,14 +61,28 @@ class VistaPlantilla(QWidget):
     def __init__(self, alto: int = 168) -> None:
         super().__init__()
         self.plantilla: Plantilla | None = None
+        self.aviso_fuente = ""  # qué sustitución se ha hecho, si alguna
         self.setFixedHeight(alto)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setToolTip("Así queda una diapositiva de contenido con esta plantilla")
 
     def mostrar(self, plantilla: Plantilla | None) -> None:
         self.plantilla = plantilla
-        if plantilla is not None and plantilla.descripcion:
-            self.setToolTip(plantilla.descripcion)
+        self.aviso_fuente = ""
+        if plantilla is not None:
+            pedidas = {plantilla.fuente("titulos"), plantilla.fuente("cuerpo")}
+            faltan = {f: familia_para_dibujar(f) for f in pedidas if familia_para_dibujar(f) != f}
+            if faltan:
+                nombres = ", ".join(sorted(faltan))
+                self.aviso_fuente = (
+                    f"{nombres} no está instalada en este Mac: la miniatura usa "
+                    f"{', '.join(sorted(set(faltan.values())))}. La presentación sí la pedirá."
+                )
+            self.setToolTip(
+                (plantilla.descripcion + "\n\n" + self.aviso_fuente).strip()
+                if self.aviso_fuente
+                else plantilla.descripcion
+            )
         self.update()
 
     # ── Dibujo ──────────────────────────────────────────────────────────────
@@ -77,7 +124,7 @@ class VistaPlantilla(QWidget):
         margen = p.medida("margen") * 72 * escala
 
         def letra(familia: str, puntos: float, negrita: bool = False) -> QFont:
-            fuente = QFont(familia)
+            fuente = QFont(familia_para_dibujar(familia))
             fuente.setPointSizeF(max(4.0, puntos * escala))
             fuente.setBold(negrita)
             return fuente
