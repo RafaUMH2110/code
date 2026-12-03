@@ -24,6 +24,7 @@ El [README](README.md) es la referencia breve; este manual explica el día a dí
 13. Crear una plantilla a partir de una presentación tuya
 14. Personalizar lo que no está en la plantilla
 15. Coste y consumo de tokens
+15 bis. Lo que el script repasa solo: páginas perdidas y cifras
 16. Qué revisar siempre antes de usar la presentación
 17. Problemas frecuentes
 18. Limitaciones conocidas
@@ -569,13 +570,54 @@ informe: haz una primera prueba con `--paginas 1-10` antes de lanzar un document
 
 ---
 
+## 15 bis. Lo que el script repasa solo: páginas perdidas y cifras
+
+Dos de los fallos silenciosos los busca ya el propio script, antes de montar nada.
+
+### Páginas que se han quedado sin diapositiva
+
+El modelo decide qué merece una diapositiva y qué no, y a veces se salta un tramo entero
+—las últimas páginas de un lote largo, sobre todo—. Si lo que se ha quedado fuera pasa del
+15 % de lo que pediste, y son al menos dos páginas, esas páginas **se vuelven a pedir**, solo
+ellas, y lo que salga se coloca en su sitio por número de página:
+
+```
+6 página(s) sin diapositiva (11-14, 19-20): las miro otra vez.
+Repesca 1/2 · páginas 11-14 · 3 diapositivas
+```
+
+Cuesta una llamada más por tramo (como mucho tres tramos). Si prefieres que no lo haga,
+`--sin-repesca`.
+
+### Cifras y siglas que no están en el PDF
+
+Después, cada número y cada sigla del guion se busca en el texto de **su** página de origen.
+Lo que no aparezca sale como aviso, diciendo si está en otra página o en ninguna:
+
+```
+⚠ Diapositiva 7 «Tiempos de transporte»: «42 %» no aparece en la página 12
+  (sí en otra página del PDF)
+⚠ Diapositiva 9 «Trazabilidad»: la sigla «SGA» no está en el documento
+```
+
+Un aviso no significa que esté mal: un porcentaje bien calculado a partir de dos cifras del
+PDF se avisa igual, porque el número como tal no está escrito. Lo que significa es *mira
+aquí*. Se desactiva con `--sin-verificar`.
+
+Las siglas corrientes (PDF, IA, UE…) no se comprueban, y las demás se buscan en todo el
+documento sin distinguir mayúsculas: el objetivo es que cuando salga un aviso, merezca la
+pena leerlo.
+
+---
+
 ## 16. Qué revisar siempre antes de usar la presentación
 
 Las diapositivas las ha redactado un modelo de lenguaje. Acierta mucho, pero los fallos que
-más molestan son los silenciosos. Antes de proyectar:
+más molestan son los silenciosos. Lo de §15 bis lo hace el script; lo que queda, antes de
+proyectar:
 
-1. **Las cifras, fórmulas y unidades**, contrastadas con el PDF original. Es lo único que no
-   se puede corregir «a ojo» después.
+1. **Las cifras, fórmulas y unidades**, contrastadas con el PDF original. Empieza por las que
+   el script haya marcado con ⚠. Es lo único que no se puede corregir «a ojo» después.
 2. **Los titulares**: que afirmen lo que de verdad dice el documento y no una versión
    simplificada que cambie el sentido.
 3. **Lo que falta.** El modelo descarta por su cuenta; comprueba que no ha dejado fuera algo

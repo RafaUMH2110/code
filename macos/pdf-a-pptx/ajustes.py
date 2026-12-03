@@ -48,6 +48,7 @@ POR_DEFECTO: dict[str, Any] = {
     "cierre": True,
     "figuras": False,
     "guardar_guion": False,
+    "repasar_guion": False,  # abrir el guion para corregirlo antes de montar
     "paginas": "",
     "usar_color": False,
     "color": "",

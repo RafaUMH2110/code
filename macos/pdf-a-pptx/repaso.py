@@ -1,0 +1,436 @@
+"""
+Repasar el guion antes de montar la presentación.
+
+El modelo redacta bien y se equivoca con los datos; quien sabe de la asignatura
+es quien está delante. Hasta ahora el guion se montaba a ciegas y las
+correcciones había que hacerlas en PowerPoint —o editando el JSON a mano—,
+cuando el sitio natural para hacerlas es antes de montar nada.
+
+Esta ventana enseña el guion diapositiva a diapositiva: a la izquierda la lista
+con su tipo, su página de origen y una marca si la verificación encontró algo
+raro; a la derecha, todo lo que se puede cambiar. Se puede reordenar, borrar,
+cambiar de tipo y decir que una diapositiva no lleve figura. Al aceptar, el
+guion corregido se monta sin volver a llamar a la API: no cuesta nada.
+
+Los puntos se editan como texto corriente, una línea por punto, porque es más
+rápido que una rejilla de celdas. La sangría marca el nivel: dos espacios por
+nivel. En las diapositivas a dos columnas hay un cuadro por columna.
+"""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QFont, QImage, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPlainTextEdit,
+    QPushButton,
+    QSpinBox,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
+
+import estilo
+from motor import pdf_a_pptx as nucleo
+
+# Lo que se puede elegir en «tipo», con el nombre que entiende el motor.
+TIPOS: list[tuple[str, str]] = [
+    ("contenido", "Contenido"),
+    ("dos_columnas", "Dos columnas"),
+    ("seccion", "Separador de sección"),
+    ("cita", "Cita o definición"),
+]
+SANGRIA = "  "  # dos espacios por nivel
+
+
+def puntos_a_texto(puntos: list[Any], columna: int) -> str:
+    """Los puntos de una columna, como texto editable (sangría = nivel)."""
+    return "\n".join(
+        SANGRIA * p.nivel + p.texto for p in puntos if (p.columna or 0) == columna
+    )
+
+
+def texto_a_puntos(texto: str, columna: int = 0) -> list[Any]:
+    """Lo contrario: cada línea un punto, contando la sangría como nivel."""
+    puntos = []
+    for linea in texto.splitlines():
+        if not linea.strip():
+            continue
+        sin_sangria = linea.lstrip(" \t")
+        espacios = len(linea) - len(sin_sangria)
+        nivel = min(2, espacios // len(SANGRIA))
+        puntos.append(nucleo.Punto(texto=sin_sangria.strip(), nivel=nivel, columna=columna))
+    return puntos
+
+
+class DialogoRepaso(QDialog):
+    """Repasa y corrige el guion antes de montarlo."""
+
+    def __init__(
+        self,
+        padre: QWidget | None,
+        guion: Any,
+        pdf: Path | None,
+        con_figuras: bool,
+        contrasena: str | None = None,
+    ) -> None:
+        super().__init__(padre)
+        self.setWindowTitle("Repasar el guion")
+        self.guion = copy.deepcopy(guion)  # se trabaja sobre una copia: Cancelar no toca nada
+        self.pdf = pdf
+        self.con_figuras = con_figuras
+        self.contrasena = contrasena
+        self._cargando = False
+        self._indice = -1
+        self._miniaturas: dict[int, QPixmap | None] = {}
+
+        self._construir()
+        self._poblar_lista()
+        if self.lista.count():
+            self.lista.setCurrentRow(0)
+        self.resize(1180, 720)
+
+    # ── Interfaz ────────────────────────────────────────────────────────────
+
+    def _construir(self) -> None:
+        caja = QVBoxLayout(self)
+
+        self.resumen = QLabel()
+        self.resumen.setWordWrap(True)
+        caja.addWidget(self.resumen)
+
+        division = QSplitter(Qt.Orientation.Horizontal)
+        division.addWidget(self._panel_lista())
+        division.addWidget(self._panel_edicion())
+        division.setStretchFactor(0, 2)
+        division.setStretchFactor(1, 3)
+        division.setChildrenCollapsible(False)
+        division.setSizes([380, 780])
+        caja.addWidget(division, 1)
+
+        botones = QDialogButtonBox()
+        self.boton_montar = botones.addButton(
+            "Montar la presentación", QDialogButtonBox.ButtonRole.AcceptRole
+        )
+        self.boton_montar.setToolTip("Monta el .pptx con el guion tal como está (no gasta tokens)")
+        botones.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
+        botones.accepted.connect(self._aceptar)
+        botones.rejected.connect(self.reject)
+        caja.addWidget(botones)
+
+        # Guardar los cambios de la diapositiva actual antes de cerrar con teclado.
+        QShortcut(QKeySequence("Ctrl+Return"), self, activated=self._aceptar)
+
+    def _panel_lista(self) -> QWidget:
+        panel = QWidget()
+        caja = QVBoxLayout(panel)
+        caja.setContentsMargins(0, 0, 0, 0)
+
+        self.lista = QListWidget()
+        self.lista.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.lista.setAlternatingRowColors(True)
+        self.lista.currentRowChanged.connect(self._al_cambiar_de_diapositiva)
+        caja.addWidget(self.lista, 1)
+
+        fila = QHBoxLayout()
+        for texto, ayuda, accion in (
+            ("↑", "Subir", lambda: self._mover(-1)),
+            ("↓", "Bajar", lambda: self._mover(1)),
+            ("Duplicar", "Duplicar la diapositiva", self._duplicar),
+            ("Borrar", "Quitar la diapositiva del guion", self._borrar),
+        ):
+            boton = QPushButton(texto)
+            boton.setToolTip(ayuda)
+            boton.setAutoDefault(False)
+            boton.clicked.connect(accion)
+            fila.addWidget(boton)
+        fila.addStretch(1)
+        caja.addLayout(fila)
+        return panel
+
+    def _panel_edicion(self) -> QWidget:
+        panel = QWidget()
+        caja = QVBoxLayout(panel)
+        caja.setContentsMargins(0, 0, 0, 0)
+
+        grupo = QGroupBox("Diapositiva")
+        formulario = QFormLayout(grupo)
+        formulario.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        formulario.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+
+        self.combo_tipo = QComboBox()
+        for valor, nombre in TIPOS:
+            self.combo_tipo.addItem(nombre, valor)
+        self.combo_tipo.currentIndexChanged.connect(self._al_cambiar_tipo)
+        self.spin_pagina = QSpinBox()
+        self.spin_pagina.setRange(0, 9999)
+        self.spin_pagina.setSpecialValueText("sin determinar")
+        self.spin_pagina.setToolTip("Página del PDF de la que sale: de ahí se toma su figura")
+        fila_cabecera = QHBoxLayout()
+        fila_cabecera.addWidget(self.combo_tipo, 1)
+        fila_cabecera.addWidget(QLabel("Página:"))
+        fila_cabecera.addWidget(self.spin_pagina)
+        contenedor = QWidget()
+        contenedor.setLayout(fila_cabecera)
+        fila_cabecera.setContentsMargins(0, 0, 0, 0)
+        formulario.addRow("Tipo:", contenedor)
+
+        self.campo_titulo = QLineEdit()
+        formulario.addRow("Título:", self.campo_titulo)
+        self.campo_subtitulo = QLineEdit()
+        formulario.addRow("Subtítulo:", self.campo_subtitulo)
+        self.campo_seccion = QLineEdit()
+        self.campo_seccion.setToolTip("Bloque al que pertenece; sale como etiqueta sobre el título")
+        formulario.addRow("Sección:", self.campo_seccion)
+
+        self.etiqueta_puntos = QLabel("Puntos:")
+        self.campo_puntos = QPlainTextEdit()
+        self.campo_puntos.setToolTip("Una línea por punto. Dos espacios al principio = un nivel más")
+        formulario.addRow(self.etiqueta_puntos, self.campo_puntos)
+
+        self.etiqueta_puntos2 = QLabel("Columna 2:")
+        self.campo_puntos2 = QPlainTextEdit()
+        formulario.addRow(self.etiqueta_puntos2, self.campo_puntos2)
+
+        self.campo_remate = QLineEdit()
+        self.campo_remate.setToolTip("Frase de cierre; algunas plantillas la ponen en una banda")
+        formulario.addRow("Remate:", self.campo_remate)
+
+        self.campo_notas = QPlainTextEdit()
+        self.campo_notas.setFixedHeight(70)
+        self.campo_notas.setToolTip("Lo que dice el ponente y no está escrito en la diapositiva")
+        formulario.addRow("Notas:", self.campo_notas)
+
+        self.casilla_sin_figura = QCheckBox("En esta diapositiva no pongas figura")
+        formulario.addRow(self.casilla_sin_figura)
+
+        caja.addWidget(grupo)
+
+        self.avisos = QLabel()
+        self.avisos.setWordWrap(True)
+        self.avisos.setTextFormat(Qt.TextFormat.RichText)
+        caja.addWidget(self.avisos)
+
+        self.figura = QLabel()
+        self.figura.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.figura.setMinimumHeight(150)
+        caja.addWidget(self.figura)
+        caja.addStretch(1)
+        return panel
+
+    # ── Lista ───────────────────────────────────────────────────────────────
+
+    def _poblar_lista(self) -> None:
+        anterior = self.lista.currentRow()
+        self._cargando = True
+        self.lista.clear()
+        for numero, diapositiva in enumerate(self.guion.diapositivas, 1):
+            nombre = dict(TIPOS).get(diapositiva.tipo, diapositiva.tipo)
+            pagina = f" · pág. {diapositiva.pagina}" if diapositiva.pagina else ""
+            marca = "  ⚠" if diapositiva.avisos else ""
+            item = QListWidgetItem(
+                f"{numero:>2}. {diapositiva.titulo or '(sin título)'}\n      {nombre}{pagina}{marca}"
+            )
+            item.setSizeHint(QSize(0, 48))
+            if diapositiva.avisos:
+                item.setToolTip("\n".join(diapositiva.avisos))
+            self.lista.addItem(item)
+        self._cargando = False
+        if 0 <= anterior < self.lista.count():
+            self.lista.setCurrentRow(anterior)
+        self._actualizar_resumen()
+
+    def _actualizar_resumen(self) -> None:
+        total = len(self.guion.diapositivas)
+        señaladas = sum(1 for d in self.guion.diapositivas if d.avisos)
+        if señaladas:
+            color = estilo.color("aviso", self).name()
+            self.resumen.setText(
+                f"<b>{total} diapositivas.</b> "
+                f"<span style='color:{color}'>{señaladas} con cifras o siglas que no están "
+                "en su página de origen (marcadas con ⚠).</span> "
+                "Corrige lo que haga falta y monta cuando lo veas bien."
+            )
+        else:
+            self.resumen.setText(
+                f"<b>{total} diapositivas.</b> Las cifras y siglas cuadran con el PDF. "
+                "Repasa lo que quieras y monta cuando lo veas bien."
+            )
+
+    # ── Edición ─────────────────────────────────────────────────────────────
+
+    def _al_cambiar_de_diapositiva(self, indice: int) -> None:
+        if self._cargando:
+            return
+        self._guardar_actual()
+        self._indice = indice
+        self._mostrar(indice)
+
+    def _mostrar(self, indice: int) -> None:
+        if not 0 <= indice < len(self.guion.diapositivas):
+            return
+        d = self.guion.diapositivas[indice]
+        self._cargando = True
+        try:
+            posicion = self.combo_tipo.findData(d.tipo)
+            self.combo_tipo.setCurrentIndex(max(0, posicion))
+            self.spin_pagina.setValue(d.pagina)
+            self.campo_titulo.setText(d.titulo)
+            self.campo_subtitulo.setText(d.subtitulo)
+            self.campo_seccion.setText(d.seccion)
+            self.campo_puntos.setPlainText(puntos_a_texto(d.puntos, 0))
+            self.campo_puntos2.setPlainText(puntos_a_texto(d.puntos, 1))
+            self.campo_remate.setText(d.remate)
+            self.campo_notas.setPlainText(d.notas)
+            self.casilla_sin_figura.setChecked(d.sin_figura)
+            self.casilla_sin_figura.setVisible(self.con_figuras)
+        finally:
+            self._cargando = False
+        self._ajustar_a_tipo(d.tipo)
+        self._mostrar_avisos(d)
+        self._mostrar_figura(d)
+
+    def _guardar_actual(self) -> None:
+        """Vuelca lo editado en la diapositiva que se estaba viendo."""
+        if not 0 <= self._indice < len(self.guion.diapositivas):
+            return
+        d = self.guion.diapositivas[self._indice]
+        d.tipo = str(self.combo_tipo.currentData() or "contenido")
+        d.pagina = self.spin_pagina.value()
+        d.titulo = self.campo_titulo.text().strip()
+        d.subtitulo = self.campo_subtitulo.text().strip()
+        d.seccion = self.campo_seccion.text().strip()
+        puntos = texto_a_puntos(self.campo_puntos.toPlainText(), 0)
+        if d.tipo == "dos_columnas":
+            puntos += texto_a_puntos(self.campo_puntos2.toPlainText(), 1)
+        d.puntos = puntos
+        d.remate = self.campo_remate.text().strip()
+        d.notas = self.campo_notas.toPlainText().strip()
+        d.sin_figura = self.casilla_sin_figura.isChecked()
+
+    def _al_cambiar_tipo(self) -> None:
+        if self._cargando:
+            return
+        self._ajustar_a_tipo(str(self.combo_tipo.currentData() or "contenido"))
+
+    def _ajustar_a_tipo(self, tipo: str) -> None:
+        """Enseña solo lo que ese tipo de diapositiva usa."""
+        dos_columnas = tipo == "dos_columnas"
+        self.etiqueta_puntos.setText("Columna 1:" if dos_columnas else "Puntos:")
+        self.etiqueta_puntos2.setVisible(dos_columnas)
+        self.campo_puntos2.setVisible(dos_columnas)
+        hay_puntos = tipo != "seccion"
+        self.etiqueta_puntos.setVisible(hay_puntos)
+        self.campo_puntos.setVisible(hay_puntos)
+        self.campo_remate.setEnabled(tipo in {"contenido", "dos_columnas"})
+
+    def _mostrar_avisos(self, diapositiva: Any) -> None:
+        if not diapositiva.avisos:
+            self.avisos.setText("")
+            return
+        color = estilo.color("aviso", self).name()
+        lineas = "<br>".join(f"&nbsp;&nbsp;· {a}" for a in diapositiva.avisos)
+        self.avisos.setText(
+            f"<span style='color:{color}'><b>Comprueba estos datos:</b><br>{lineas}</span>"
+        )
+
+    def _mostrar_figura(self, diapositiva: Any) -> None:
+        """Miniatura de la figura que llevaría, si la lleva."""
+        self.figura.setVisible(self.con_figuras)
+        if not self.con_figuras or self.pdf is None or not diapositiva.pagina:
+            self.figura.setText("")
+            return
+        if diapositiva.sin_figura:
+            self.figura.setText("Sin figura, por decisión tuya")
+            estilo.atenuar(self.figura)
+            return
+        mapa = self._miniatura(diapositiva.pagina)
+        if mapa is None:
+            self.figura.setText(f"Sin figura aprovechable en la página {diapositiva.pagina}")
+            estilo.atenuar(self.figura)
+        else:
+            self.figura.setPixmap(mapa)
+
+    def _miniatura(self, pagina: int) -> QPixmap | None:
+        """La figura de esa página, en pequeño y en caché."""
+        if pagina in self._miniaturas:
+            return self._miniaturas[pagina]
+        mapa: QPixmap | None = None
+        try:
+            figuras = (
+                nucleo.figuras_de_pagina(self.pdf, pagina, self.contrasena) if self.pdf else []
+            )
+            if figuras:
+                imagen = QImage.fromData(figuras[0].datos)
+                if not imagen.isNull():
+                    mapa = QPixmap.fromImage(imagen).scaled(
+                        420,
+                        190,
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+        except Exception:  # noqa: BLE001 - la miniatura es un extra, nunca un fallo
+            mapa = None
+        self._miniaturas[pagina] = mapa
+        return mapa
+
+    # ── Orden y borrado ─────────────────────────────────────────────────────
+
+    def _mover(self, salto: int) -> None:
+        indice = self.lista.currentRow()
+        destino = indice + salto
+        if not (0 <= indice < len(self.guion.diapositivas) and 0 <= destino < len(self.guion.diapositivas)):
+            return
+        self._guardar_actual()
+        diapositivas = self.guion.diapositivas
+        diapositivas[indice], diapositivas[destino] = diapositivas[destino], diapositivas[indice]
+        self._indice = -1  # el contenido del formulario ya está guardado
+        self._poblar_lista()
+        self.lista.setCurrentRow(destino)
+
+    def _duplicar(self) -> None:
+        indice = self.lista.currentRow()
+        if not 0 <= indice < len(self.guion.diapositivas):
+            return
+        self._guardar_actual()
+        copia = copy.deepcopy(self.guion.diapositivas[indice])
+        copia.avisos = list(self.guion.diapositivas[indice].avisos)
+        self.guion.diapositivas.insert(indice + 1, copia)
+        self._indice = -1
+        self._poblar_lista()
+        self.lista.setCurrentRow(indice + 1)
+
+    def _borrar(self) -> None:
+        indice = self.lista.currentRow()
+        if not 0 <= indice < len(self.guion.diapositivas) or len(self.guion.diapositivas) <= 1:
+            return
+        del self.guion.diapositivas[indice]
+        self._indice = -1
+        self._poblar_lista()
+        self.lista.setCurrentRow(min(indice, self.lista.count() - 1))
+
+    # ── Salida ──────────────────────────────────────────────────────────────
+
+    def _aceptar(self) -> None:
+        self._guardar_actual()
+        self.accept()
+
+    def guion_repasado(self) -> Any:
+        """El guion con las correcciones hechas."""
+        return self.guion

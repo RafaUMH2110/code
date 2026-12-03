@@ -110,6 +110,8 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--nombre-plantilla` | el del fichero | Nombre de la plantilla creada |
 | `--color` | el de la plantilla | Color principal en hexadecimal; manda sobre la plantilla |
 | `--guion-salida` / `--desde-guion` | — | Las dos fases descritas arriba |
+| `--sin-repesca` | — | No vuelve a pedir las páginas que se han quedado sin diapositiva |
+| `--sin-verificar` | — | No contrasta las cifras y las siglas del guion con el PDF |
 | `-v`, `--verbose` | — | Registro detallado |
 
 Los valores por defecto están **al principio del script**, en el bloque de configuración,
@@ -270,20 +272,43 @@ Ajustes finos (resolución, tamaños mínimos, umbrales) en el bloque **1.4 bis*
 script. En modo `documento` el modelo además *entiende* las figuras y las explica en los
 puntos, aunque no se extraigan.
 
-## 4 ter. Qué revisa el script al terminar
+## 4 ter. Qué revisa el script, y qué arregla solo
 
-Un guion puede salir mal de formas que no dan error. Al acabar, antes de montar
-el .pptx, se avisa de tres cosas:
+Un guion puede salir mal de formas que no dan error: el modelo se salta cuatro
+páginas, o escribe una cifra que no está en el PDF. Antes de montar el .pptx se
+hacen tres cosas.
 
-- **Páginas sin cubrir.** Si una parte apreciable del PDF no ha dado ninguna
-  diapositiva, se dice cuáles (`⚠ 4 de 14 páginas no han dado ninguna
-  diapositiva: 11-14`). Saltarse una portada o un índice no cuenta.
-- **Un solo bloque temático.** Entonces la etiqueta de sección se repite en
-  todas las diapositivas y deja de informar.
-- **Notas del ponente vacías**, habiéndolas pedido.
+**Repesca de las páginas perdidas.** Cuando una parte apreciable del PDF se ha
+quedado sin ninguna diapositiva —más del 15 % de lo pedido, y al menos dos
+páginas—, esas páginas se vuelven a pedir en tandas, solo ellas, y las
+diapositivas que salen se insertan en su sitio por número de página:
 
-No se arregla nada solo: se trata de que un fallo silencioso se convierta en una
-línea que se lee al terminar.
+```
+2026-12-03 10:14:05 INFO  6 página(s) sin diapositiva (11-14, 19-20): las miro otra vez.
+2026-12-03 10:14:28 INFO  Repesca 1/2 · páginas 11-14 · 3 diapositivas
+```
+
+Se desactiva con `--sin-repesca`. Saltarse una portada o un índice no cuenta
+como página perdida.
+
+**Contraste con el PDF.** Cada cifra y cada sigla del guion se busca en el texto
+de su página de origen; lo que no aparezca se avisa, distinguiendo si está en
+otra página del documento o en ninguna:
+
+```
+⚠ Diapositiva 7 «Tiempos de transporte»: «42 %» no aparece en la página 12
+  (sí en otra página del PDF)
+⚠ Diapositiva 9 «Trazabilidad»: la sigla «SGA» no está en el documento
+```
+
+No quiere decir que esté mal —el modelo puede haber calculado un porcentaje
+correcto—, pero son exactamente los sitios donde mirar. Se desactiva con
+`--sin-verificar`. Las siglas se comparan contra el documento entero y sin
+distinguir mayúsculas, para no llenar la pantalla de avisos inocuos.
+
+**Avisos de forma.** Un solo bloque temático (la etiqueta de sección se repite
+en todas las diapositivas y deja de informar) y notas del ponente vacías
+habiéndolas pedido.
 
 ## 5. Cómo funciona por dentro
 

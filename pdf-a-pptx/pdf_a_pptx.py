@@ -389,6 +389,7 @@ class Diapositiva:
     notas: str = ""
     pagina: int = 0  # página del PDF de la que proviene (0 = sin determinar)
     seccion: str = ""  # bloque al que pertenece; se usa como etiqueta (kicker)
+    sin_figura: bool = False  # quien repasa el guion ha dicho que aquí no va figura
     # Resultado de la verificación contra el PDF. No se guarda en el JSON del
     # guion: se recalcula, porque depende del documento y no de la diapositiva.
     avisos: list[str] = field(default_factory=list)
@@ -2637,6 +2638,7 @@ def convertir_diapositivas(bruto: Any) -> list[Diapositiva]:
                 notas=str(item.get("notas") or "").strip(),
                 pagina=max(0, int(item.get("pagina") or 0)),
                 seccion=normalizar_texto(item.get("seccion")),
+                sin_figura=bool(item.get("sin_figura")),
             )
         )
     return diapositivas
@@ -3709,7 +3711,7 @@ class ConstructorPptx:
         usadas: set[int] = set()
         for diapositiva in guion.diapositivas:
             figura = None
-            if self.cfg.figuras and self.cfg.pdf and diapositiva.pagina:
+            if self.cfg.figuras and self.cfg.pdf and diapositiva.pagina and not diapositiva.sin_figura:
                 figura = imagen_de_pagina(
                     self.cfg.pdf, diapositiva.pagina, self.cfg.contrasena, usadas
                 )
@@ -3778,6 +3780,7 @@ def guion_a_json(guion: Guion) -> dict[str, Any]:
                 "notas": d.notas,
                 "pagina": d.pagina,
                 "seccion": d.seccion,
+                **({"sin_figura": True} if d.sin_figura else {}),
             }
             for d in guion.diapositivas
         ],

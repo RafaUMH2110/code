@@ -57,6 +57,7 @@ from PySide6.QtWidgets import (
 import ajustes as aj
 import estilo
 from dialogos import DialogoNuevaPlantilla, DialogoPreferencias, mostrar_acerca_de
+from repaso import DialogoRepaso
 from motor import MODELOS, ErrorDeUso, analizar_pdf, cargar_plantilla, plantillas_disponibles
 from motor import pdf_a_pptx as nucleo
 from trabajador import ComprobadorClave, Peticion, Trabajador
@@ -305,6 +306,14 @@ class Ventana(QMainWindow):
             "sin volver a llamar a la API (Archivo → Construir desde un guion…)"
         )
         formulario.addRow(self.casilla_guion)
+
+        self.casilla_repaso = QCheckBox("Repasar el guion antes de montar")
+        self.casilla_repaso.setToolTip(
+            "Antes de montar el .pptx se abre el guion diapositiva a diapositiva: editar\n"
+            "el texto, reordenar, borrar, cambiar el tipo o quitar una figura. Lo que\n"
+            "sale de ahí se monta sin volver a llamar a la API, así que no cuesta nada."
+        )
+        formulario.addRow(self.casilla_repaso)
         formulario.addRow(self._ayuda("Nunca se sobrescribe: si el nombre ya existe, se añade «-1»."))
 
         grupo.setLayout(formulario)
@@ -717,6 +726,7 @@ class Ventana(QMainWindow):
         for casilla in (
             self.casilla_notas, self.casilla_indice, self.casilla_cierre,
             self.casilla_figuras, self.casilla_hueco, self.casilla_guion, self.casilla_color,
+            self.casilla_repaso,
         ):
             casilla.toggled.connect(self._programar_guardado)
 
@@ -764,6 +774,7 @@ class Ventana(QMainWindow):
         self.casilla_hueco.setEnabled(self.casilla_figuras.isChecked())
         self.campo_instrucciones.setPlainText(str(a.obtener("instrucciones")))
         self.casilla_guion.setChecked(bool(a.obtener("guardar_guion")))
+        self.casilla_repaso.setChecked(bool(a.obtener("repasar_guion")))
         self._cargar_color(str(a.obtener("color")), bool(a.obtener("usar_color")))
         self._cargando = False
 
@@ -790,6 +801,7 @@ class Ventana(QMainWindow):
                 "instrucciones": self.campo_instrucciones.toPlainText().strip(),
                 "perfil": self.combo_perfil.currentText(),
                 "guardar_guion": self.casilla_guion.isChecked(),
+                "repasar_guion": self.casilla_repaso.isChecked(),
                 "plantilla": self._plantilla_elegida(),
                 "paginas": self.campo_paginas.text().strip(),
                 "usar_color": self.casilla_color.isChecked(),
@@ -1210,6 +1222,7 @@ class Ventana(QMainWindow):
             cierre=self.casilla_cierre.isChecked(),
             figuras=self.casilla_figuras.isChecked(),
             figuras_hueco=self.casilla_hueco.isChecked() and self.casilla_figuras.isChecked(),
+            parar_en_guion=self.casilla_repaso.isChecked(),
             instrucciones=self.campo_instrucciones.toPlainText().strip(),
             plantilla=self._plantilla_elegida(),
             color=self.color_elegido,
@@ -1401,6 +1414,13 @@ class Ventana(QMainWindow):
             self.statusBar().showMessage("Plantilla creada", 6000)
             return
 
+        if tarea == "para_repasar":
+            self._anunciar_guion(resultado)
+            # El hilo está acabando de recogerse: que termine antes de abrir el
+            # panel, para que el siguiente arranque no se encuentre uno vivo.
+            QTimer.singleShot(0, lambda: self._repasar_guion(resultado))
+            return
+
         if tarea == "guion":
             guion = resultado.get("guion")
             self._poner_estado(
@@ -1435,6 +1455,55 @@ class Ventana(QMainWindow):
             self.statusBar().showMessage(f"Listo: {salida.name}", 10_000)
             if self.ajustes.obtener("abrir_al_terminar"):
                 self.abrir_resultado()
+
+    # ── Repaso del guion ────────────────────────────────────────────────────
+
+    def _anunciar_guion(self, resultado: dict[str, Any]) -> None:
+        """Deja en el registro lo que ha costado el guion, antes de abrir el panel."""
+        diapositivas = resultado.get("diapositivas", 0)
+        senaladas = resultado.get("senaladas", 0)
+        self._al_registrar("")
+        self._al_registrar(f"✓ Guion con {diapositivas} diapositivas. Lo abro para repasarlo.")
+        if senaladas:
+            self._al_registrar(f"  ⚠ {senaladas} con cifras o siglas que no cuadran con el PDF.")
+        if resultado.get("uso"):
+            self._al_registrar(f"  {resultado['uso']}")
+        if resultado.get("coste"):
+            self._al_registrar(f"  {resultado['coste']}")
+        self._poner_estado(f"Guion listo · {diapositivas} diapositivas · a repasar", "acento")
+
+    def _repasar_guion(self, resultado: dict[str, Any]) -> None:
+        """Abre el panel de repaso y, si se acepta, monta el guion corregido."""
+        guion = resultado.get("guion_objeto")
+        if guion is None:
+            return
+        pdf_texto = self.campo_pdf.text().strip()
+        dialogo = DialogoRepaso(
+            self,
+            guion,
+            Path(pdf_texto).expanduser() if pdf_texto else None,
+            self.casilla_figuras.isChecked() and not self.casilla_hueco.isChecked(),
+            self.campo_contrasena.text() or None,
+        )
+        if not dialogo.exec():
+            self._al_registrar("■ Repaso cancelado. No se ha montado ninguna presentación.")
+            if isinstance(resultado.get("guion"), Path):
+                self._al_registrar(f"  El guion sigue en {resultado['guion']}")
+            self._poner_estado("Repaso cancelado", "aviso")
+            return
+
+        if self._ocupado():
+            return
+        try:
+            peticion = self._peticion_base()
+        except ErrorDeUso as exc:
+            QMessageBox.warning(self, "Parámetros", str(exc))
+            return
+        peticion.tarea = "montar"
+        peticion.parar_en_guion = False
+        peticion.guion_objeto = dialogo.guion_repasado()
+        peticion.pdf = Path(pdf_texto).expanduser() if pdf_texto else None
+        self._arrancar(peticion, "Montando la presentación")
 
     @Slot(str)
     def _al_fallar(self, mensaje: str) -> None:
