@@ -97,6 +97,10 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--tono` | `docente, claro y concreto` | Cómo se redacta |
 | `--sin-notas` / `--sin-indice` / `--sin-cierre` | — | Quitan esas partes |
 | `--figuras` | no | Lleva la figura de la página de origen a la diapositiva (ver §4 bis) |
+| `--figuras-hueco` | no | En vez de la imagen, deja un marco con su forma para pegarla a mano |
+| `--perfil` | — | Perfil de redacción guardado (público, tono, encargo) |
+| `--instrucciones` | — | Encargo libre que se añade al final del prompt |
+| `--listar-perfiles` / `--guardar-perfil` | — | Gestionan los perfiles |
 | `--plantilla` | la incorporada | Plantilla de diseño, por nombre o por ruta |
 | `--listar-plantillas` | — | Muestra las plantillas disponibles y termina |
 | `--clave` | la preferida | Qué clave de API usar cuando hay varias (nombre o sufijo) |
@@ -150,6 +154,41 @@ A `--clave` le vale el nombre completo, un sufijo cómodo (`UMH`) o cualquier
 trozo del nombre (`personal`). Las claves **nunca se escriben enteras** en
 pantalla ni en el registro: se muestran por su nombre y sus cuatro últimos
 caracteres, que basta para distinguirlas.
+
+## 3 ter. Perfiles de redacción, coste y límites
+
+**Perfiles.** El público, el tono y el encargo concreto se repiten clase tras
+clase. Se guardan con un nombre y se reutilizan:
+
+```bash
+python pdf_a_pptx.py --guardar-perfil primero \
+    --publico "alumnos de primero, sin base previa" \
+    --tono "divulgativo, con ejemplos cotidianos" \
+    --instrucciones "Define cada término técnico la primera vez que aparezca."
+
+python pdf_a_pptx.py --listar-perfiles
+python pdf_a_pptx.py apunte.pdf --perfil primero
+```
+
+El **encargo** (`--instrucciones`) se añade al final del prompt, donde más pesa,
+y manda sobre las reglas anteriores si algo se contradice. Lo que se escriba en
+la orden tiene preferencia sobre lo guardado en el perfil. Los perfiles son
+ficheros JSON en `perfiles/`, junto a las plantillas.
+
+**Coste y límites.** `--listar-modelos` muestra, de cada modelo, el tope de
+tokens de salida y lo que cuesta; al terminar una conversión se añade el coste
+aproximado de esa conversión:
+
+```
+  2 llamada(s) · entrada 48.200 · salida 12.400 · caché escrita 6.000 · leída 36.000
+  coste aproximado 0,48 $ · tarifa de 3-12-2026
+```
+
+Las tarifas están en el bloque `PRECIOS` del script (dólares por millón de
+tokens, de claude.com/pricing); si cambian, se corrigen ahí y se actualiza
+`FECHA_TARIFA`. Rellenando `CAMBIO_EUR` se muestra también en euros. El tope de
+salida de cada modelo lo dice la propia API (`/v1/models`), así que
+`--max-tokens` se ajusta solo si se pide más de lo que el modelo admite.
 
 ## 4. Plantillas
 
@@ -210,8 +249,14 @@ Lo que se busca no son «imágenes incrustadas», sino **regiones con contenido 
 3. se puntúa lo que queda (tamaño, si es dibujo, si lleva rótulo «Figura 3: …», dónde
    está) y se rasteriza la mejor **tal como se ve**, con su rótulo si lo lleva;
 4. se recorta el blanco de alrededor y se tira lo que salga casi vacío;
-5. cada figura lleva una huella visual: el logotipo que sale en todas las páginas se
-   reconoce y se deja fuera, y la misma figura no se repite en dos diapositivas.
+5. cada figura lleva una huella visual **y su posición en la página**: así se
+   reconoce el mobiliario (logotipos, membretes y el adorno de cabecera de una
+   plantilla de transparencias, que lleva dentro el título de cada página y por
+   eso nunca es idéntico), y la misma figura no se repite en dos diapositivas.
+
+Los rótulos pegados a la figura («Nivel de Usuario», «Llamadas del Sistema») se
+incluyen aunque sean texto suelto: una figura no debe cortar ninguna palabra por
+la mitad. Un párrafo del cuerpo que esté al lado, en cambio, no se absorbe.
 
 | | Sin PyMuPDF | Con PyMuPDF (`pip install pymupdf`) |
 |---|---|---|
@@ -224,6 +269,21 @@ Lo que se busca no son «imágenes incrustadas», sino **regiones con contenido 
 Ajustes finos (resolución, tamaños mínimos, umbrales) en el bloque **1.4 bis** del
 script. En modo `documento` el modelo además *entiende* las figuras y las explica en los
 puntos, aunque no se extraigan.
+
+## 4 ter. Qué revisa el script al terminar
+
+Un guion puede salir mal de formas que no dan error. Al acabar, antes de montar
+el .pptx, se avisa de tres cosas:
+
+- **Páginas sin cubrir.** Si una parte apreciable del PDF no ha dado ninguna
+  diapositiva, se dice cuáles (`⚠ 4 de 14 páginas no han dado ninguna
+  diapositiva: 11-14`). Saltarse una portada o un índice no cuenta.
+- **Un solo bloque temático.** Entonces la etiqueta de sección se repite en
+  todas las diapositivas y deja de informar.
+- **Notas del ponente vacías**, habiéndolas pedido.
+
+No se arregla nada solo: se trata de que un fallo silencioso se convierta en una
+línea que se lee al terminar.
 
 ## 5. Cómo funciona por dentro
 

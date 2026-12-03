@@ -54,6 +54,8 @@ class Peticion:
     indice: bool = True
     cierre: bool = True
     figuras: bool = False
+    figuras_hueco: bool = False
+    instrucciones: str = ""
     plantilla: str = ""
     color: str = ""
     contrasena: str = ""
@@ -201,6 +203,8 @@ class Trabajador(QObject):
             indice=p.indice,
             cierre=p.cierre,
             figuras=p.figuras,
+            figuras_hueco=p.figuras_hueco,
+            instrucciones=p.instrucciones,
             plantilla=nucleo.cargar_plantilla(p.plantilla),
             color=p.color,
             contrasena=p.contrasena or None,
@@ -245,6 +249,7 @@ class Trabajador(QObject):
                 "guion": ruta_guion,
                 "diapositivas": len(guion.diapositivas),
                 "uso": cfg.contador.resumen(),
+                "coste": cfg.contador.coste_escrito(cfg.modelo),
             }
 
         self.paso.emit("montando la presentación", self.total - 1, self.total)
@@ -256,6 +261,7 @@ class Trabajador(QObject):
             "diapositivas": self._cuenta,
             "plantilla": cfg.plantilla.nombre,
             "uso": cfg.contador.resumen(),
+            "coste": cfg.contador.coste_escrito(cfg.modelo),
         }
 
     def _desde_guion(self) -> dict[str, Any]:
