@@ -1,0 +1,283 @@
+"""
+El trabajo pesado, fuera del hilo de la interfaz.
+
+La conversión tarda minutos y hace llamadas de red: si se ejecutara en el hilo
+de la interfaz, la ventana se quedaría congelada y macOS mostraría la rueda de
+colores. Aquí va en un `QThread`; la comunicación con la ventana es solo por
+señales, que Qt entrega al hilo de la interfaz de forma segura.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import logging
+import os
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QObject, Signal
+
+import motor
+from motor import pdf_a_pptx as nucleo
+
+# Líneas del registro que marcan un paso: «→ lote 2/5 (págs. 13-24)»
+PATRON_PASO = re.compile(r"^→\s*(.+)$")
+
+
+@dataclass(slots=True)
+class Peticion:
+    """Todo lo que hace falta para una conversión. Lo rellena la ventana."""
+
+    tarea: str = "convertir"  # convertir | guion | desde_guion | crear_plantilla
+    pdf: Path | None = None
+    guion: Path | None = None  # para desde_guion
+    origen_plantilla: Path | None = None  # para crear_plantilla
+    nombre_plantilla: str = ""
+    salida: Path | None = None
+    guardar_guion: bool = False
+    # Parámetros del motor
+    modelo: str = ""
+    effort: str = "high"
+    max_tokens: int = 16_000
+    modo: str = "auto"
+    paginas: tuple[int, int] | None = None
+    paginas_por_lote: int = 12
+    max_diapositivas: int = 30
+    idioma: str = "español"
+    publico: str = ""
+    tono: str = ""
+    notas: bool = True
+    indice: bool = True
+    cierre: bool = True
+    figuras: bool = False
+    plantilla: str = ""
+    color: str = ""
+    contrasena: str = ""
+    # Entorno
+    clave_api: str = ""
+    autoria: dict[str, str] = field(default_factory=dict)
+    carpeta_plantillas: Path | None = None
+    carpeta_salidas: Path | None = None
+
+
+class PuenteRegistro(logging.Handler):
+    """Lleva lo que el motor escribe en el registro hasta la interfaz."""
+
+    def __init__(self, trabajador: Trabajador) -> None:
+        super().__init__(level=logging.INFO)
+        self.trabajador = trabajador
+
+    def emit(self, registro: logging.LogRecord) -> None:
+        try:
+            texto = self.format(registro)
+        except Exception:  # noqa: BLE001 - un fallo al formatear no debe parar nada
+            return
+        for linea in texto.splitlines():
+            self.trabajador.registro.emit(linea)
+            if PATRON_PASO.match(linea.strip()):
+                self.trabajador.hechos += 1
+                self.trabajador.paso.emit(
+                    linea.strip()[1:].strip(), self.trabajador.hechos, self.trabajador.total
+                )
+
+
+class Trabajador(QObject):
+    """Ejecuta una petición y va contando lo que pasa."""
+
+    registro = Signal(str)  # una línea para el panel de registro
+    paso = Signal(str, int, int)  # descripción, hechos, total
+    terminado = Signal(dict)  # {"salida": Path, "diapositivas": int, ...}
+    fallo = Signal(str)  # mensaje ya explicado
+    detenido = Signal()  # cancelado por el usuario
+
+    def __init__(self, peticion: Peticion) -> None:
+        super().__init__()
+        self.peticion = peticion
+        self._parar = threading.Event()
+        self.total = 1
+        self.hechos = 0
+        self._cuenta = 0  # diapositivas del .pptx recién montado
+
+    # ── Control ─────────────────────────────────────────────────────────────
+
+    def cancelar(self) -> None:
+        """Pide al motor que se detenga en el próximo punto de control."""
+        self._parar.set()
+
+    @property
+    def cancelado(self) -> bool:
+        return self._parar.is_set()
+
+    # ── Ejecución ───────────────────────────────────────────────────────────
+
+    def ejecutar(self) -> None:
+        """Punto de entrada en el hilo de trabajo."""
+        puente = PuenteRegistro(self)
+        puente.setFormatter(logging.Formatter("%(message)s"))
+        registro_motor = logging.getLogger("pdf_a_pptx")
+        nivel_previo = registro_motor.level
+        registro_motor.addHandler(puente)
+        registro_motor.setLevel(logging.INFO)
+        comienzo = time.monotonic()
+        try:
+            self._preparar_entorno()
+            if self.peticion.tarea == "crear_plantilla":
+                resultado = self._crear_plantilla()
+            elif self.peticion.tarea == "desde_guion":
+                resultado = self._desde_guion()
+            else:
+                resultado = self._convertir()
+            resultado["segundos"] = round(time.monotonic() - comienzo)
+            self.terminado.emit(resultado)
+        except nucleo.Cancelado:
+            self.detenido.emit()
+        except nucleo.ErrorDeUso as exc:
+            self.fallo.emit(str(exc))
+        except Exception as exc:  # noqa: BLE001 - la app no debe cerrarse por esto
+            logging.getLogger(__name__).exception("Fallo inesperado")
+            self.fallo.emit(f"Fallo inesperado ({type(exc).__name__}): {exc}")
+        finally:
+            registro_motor.removeHandler(puente)
+            registro_motor.setLevel(nivel_previo)
+
+    # ── Pasos ───────────────────────────────────────────────────────────────
+
+    def _preparar_entorno(self) -> None:
+        """Aplica a los ajustes globales del motor lo que diga la petición."""
+        p = self.peticion
+        if p.clave_api:
+            os.environ[nucleo.VARIABLE_CLAVE] = p.clave_api
+        if p.autoria:
+            nucleo.AUTORIA.update(p.autoria)
+        if p.carpeta_plantillas:
+            nucleo.DIR_PLANTILLAS = p.carpeta_plantillas
+        if p.carpeta_salidas:
+            nucleo.DIR_SALIDAS = p.carpeta_salidas
+
+    def _configuracion(self) -> nucleo.Config:
+        """Traduce la petición a la Config que entiende el motor."""
+        p = self.peticion
+        cfg = nucleo.Config(
+            pdf=p.pdf,
+            salida=p.salida,
+            modelo=p.modelo or nucleo.MODELO,
+            effort=p.effort or None,
+            max_tokens=p.max_tokens,
+            modo=p.modo,
+            paginas=p.paginas,
+            paginas_por_lote=p.paginas_por_lote,
+            max_diapositivas=p.max_diapositivas,
+            idioma=p.idioma,
+            publico=p.publico,
+            tono=p.tono,
+            notas=p.notas,
+            indice=p.indice,
+            cierre=p.cierre,
+            figuras=p.figuras,
+            plantilla=nucleo.cargar_plantilla(p.plantilla),
+            color=p.color,
+            contrasena=p.contrasena or None,
+        )
+        cfg.cancelado = self._parar.is_set
+        return cfg
+
+    def _convertir(self) -> dict[str, Any]:
+        """PDF → guion → .pptx (o solo el guion, si así se ha pedido)."""
+        p = self.peticion
+        if p.pdf is None:
+            raise nucleo.ErrorDeUso("No has elegido ningún PDF.")
+        cfg = self._configuracion()
+
+        info = nucleo.analizar_pdf(cfg.pdf, cfg.contrasena)
+        modo = nucleo.decidir_modo(info, cfg.modo)
+        lotes = nucleo.partir_en_lotes(info.paginas, cfg.paginas_por_lote, cfg.paginas)
+        # Un paso por lote, uno para el marco y otro para el montaje.
+        self.total = len(lotes) + 2
+        self.registro.emit(
+            f"PDF: {info.paginas} páginas, {info.megabytes:.1f} MB, "
+            f"~{info.caracteres_por_pagina:.0f} caracteres por página"
+        )
+
+        cliente = nucleo.crear_cliente()
+        guion = nucleo.generar_guion(cliente, cfg, info, modo)
+
+        ruta_guion = None
+        if p.guardar_guion or p.tarea == "guion":
+            destino = (p.salida or cfg.pdf.with_suffix(".json")).with_suffix(".json")
+            ruta_guion = nucleo.guardar_guion(guion, nucleo.resolver_salida(destino, cfg.pdf.with_suffix(".json")))
+            self.registro.emit(f"Guion guardado en {ruta_guion}")
+
+        if p.tarea == "guion":
+            return {
+                "tarea": "guion",
+                "guion": ruta_guion,
+                "diapositivas": len(guion.diapositivas),
+                "uso": cfg.contador.resumen(),
+            }
+
+        self.paso.emit("montando la presentación", self.total - 1, self.total)
+        salida = self._montar(cfg, guion, cfg.pdf.with_suffix(".pptx"))
+        return {
+            "tarea": "convertir",
+            "salida": salida,
+            "guion": ruta_guion,
+            "diapositivas": self._cuenta,
+            "plantilla": cfg.plantilla.nombre,
+            "uso": cfg.contador.resumen(),
+        }
+
+    def _desde_guion(self) -> dict[str, Any]:
+        """Guion JSON → .pptx, sin llamar a la API."""
+        p = self.peticion
+        if p.guion is None:
+            raise nucleo.ErrorDeUso("No has elegido ningún guion.")
+        self.total = 1
+        cfg = self._configuracion()
+        guion = nucleo.cargar_guion(p.guion)
+        self.registro.emit(f"Guion «{p.guion.name}»: {len(guion.diapositivas)} diapositivas")
+        salida = self._montar(cfg, guion, p.guion.with_suffix(".pptx"))
+        return {
+            "tarea": "desde_guion",
+            "salida": salida,
+            "diapositivas": self._cuenta,
+            "plantilla": cfg.plantilla.nombre,
+            "uso": "sin llamadas a la API",
+        }
+
+    def _montar(self, cfg: nucleo.Config, guion: Any, por_defecto: Path) -> Path:
+        """Construye y guarda el .pptx; deja el número de diapositivas a mano."""
+        constructor = nucleo.ConstructorPptx(cfg)
+        constructor.construir(guion)
+        self._cuenta = len(constructor.presentacion.slides)
+        return constructor.guardar(nucleo.resolver_salida(cfg.salida, por_defecto))
+
+    def _crear_plantilla(self) -> dict[str, Any]:
+        """Deduce una plantilla a partir de una presentación existente."""
+        p = self.peticion
+        if p.origen_plantilla is None:
+            raise nucleo.ErrorDeUso("No has elegido ninguna presentación.")
+        self.total = 1
+        destino = p.carpeta_plantillas or nucleo.DIR_PLANTILLAS
+        try:
+            destino.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            destino = nucleo.DIR_PLANTILLAS_LOCAL
+
+        # El motor cuenta lo que ha deducido por la salida estándar; la
+        # recogemos para enseñarla en el registro de la app.
+        salida_texto = io.StringIO()
+        with contextlib.redirect_stdout(salida_texto):
+            nucleo.crear_plantilla_desde_pptx(p.origen_plantilla, p.nombre_plantilla or None, destino)
+        for linea in salida_texto.getvalue().splitlines():
+            if linea.strip():
+                self.registro.emit(linea.rstrip())
+
+        nombre = p.nombre_plantilla or re.sub(
+            r"[^a-z0-9]+", "-", p.origen_plantilla.stem.lower()
+        ).strip("-")
+        return {"tarea": "crear_plantilla", "plantilla": nombre, "carpeta": destino}

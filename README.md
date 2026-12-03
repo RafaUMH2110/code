@@ -9,7 +9,8 @@ En la raíz hay tres carpetas por sistema operativo (las apps de escritorio), ca
 ```
 code/
 ├── macos/
-│   └── notas-rapidas/          ← app «Notas Rápidas» (.app con py2app)
+│   ├── notas-rapidas/          ← app «Notas Rápidas» (.app con py2app)
+│   └── pdf-a-pptx/             ← app de escritorio del conversor (PySide6, .app con PyInstaller)
 ├── windows/
 │   └── notas-rapidas/          ← app «Notas Rápidas» (.exe con PyInstaller)
 ├── linux/
@@ -70,6 +71,7 @@ Abre `code.code-workspace` (menú *Archivo → Abrir workspace desde archivo*): 
 | **notas-rapidas** | Bloc de notas de escritorio. Se ejecuta con doble clic. Versiones por toolkit en macOS, Windows y Linux: Tkinter (`app_tk/`), pywebview con interfaz HTML (`app_web/`), PySide6 (`app_pyside6/`), wxPython (`app_wx/`) y Toga (`app_toga/`); solo en macOS, además, PyObjC (`app_pyobjc/`) | [manual](macos/notas-rapidas/MANUAL_VSCODE.md) | [manual](windows/notas-rapidas/MANUAL_VSCODE_WINDOWS.md) | [manual](linux/notas-rapidas/MANUAL_VSCODE_LINUX.md) |
 | **generador-apps** | Script en Python que genera o modifica apps web de un solo HTML con la API de Anthropic u OpenAI. Tres versiones: `python-app-api-anthropic/`, `mejora-de-codigo/` y `optimizada-vscode/` (la recomendada) | [README](generador-apps/README.md) (igual en los tres sistemas) | ← | ← |
 | **pdf-a-pptx** | Script en Python que convierte un PDF en una presentación `.pptx` con la API de Anthropic: lee el documento (texto y figuras), redacta el guion de diapositivas y lo monta con portada, índice, secciones, comparaciones y notas del ponente. Con `.vscode/` para ejecutarlo con F5 | [manual](pdf-a-pptx/MANUAL.md) (igual en los tres sistemas) | ← | ← |
+| **pdf-a-pptx (app de escritorio)** | La misma conversión en una ventana de PySide6: menús, formulario con todos los parámetros, plantillas, arrastrar y soltar, registro en vivo y botón de cancelar. La clave de la API se guarda en el Llavero de macOS. Solo macOS | [manual](macos/pdf-a-pptx/MANUAL_VSCODE.md) | — | — |
 
 ## Otras carpetas
 

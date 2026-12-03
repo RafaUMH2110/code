@@ -53,7 +53,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import Any, Final, Iterable, Sequence
+from typing import Any, Callable, Final, Iterable, Sequence
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Dependencias de terceros. Se importan con un mensaje claro si falta alguna,
@@ -394,6 +394,8 @@ class Config:
     guion_salida: Path | None = None
     contrasena: str | None = None
     contador: Contador = field(default_factory=Contador)
+    # Devuelve True para detener la conversión (lo usa la app de escritorio).
+    cancelado: Callable[[], bool] | None = None
 
     @property
     def es_modelo_legado(self) -> bool:
@@ -403,6 +405,21 @@ class Config:
 
 class ErrorDeUso(Exception):
     """Error previsible y explicable al usuario (no es un fallo del programa)."""
+
+
+class Cancelado(ErrorDeUso):
+    """La conversión se ha detenido a petición de quien la lanzó."""
+
+
+def comprobar_cancelacion(cfg: Config) -> None:
+    """
+    Corta la conversión si quien la lanzó ha pedido pararla.
+
+    `Config.cancelado` lo usa la app de escritorio para su botón «Cancelar»; en
+    la línea de órdenes vale None y esta comprobación no hace nada.
+    """
+    if cfg.cancelado is not None and cfg.cancelado():
+        raise Cancelado("Conversión cancelada.")
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
@@ -1283,6 +1300,7 @@ def llamar_modelo(
     espera = ESPERA_BASE_SEGUNDOS
 
     for intento in range(1, REINTENTOS + 2):
+        comprobar_cancelacion(cfg)
         parametros = _parametros_llamada(cfg, max_tokens, esquema)
         if not effort_activo:
             parametros["output_config"].pop("effort", None)
@@ -1316,7 +1334,12 @@ def llamar_modelo(
                 pausa,
                 type(exc).__name__,
             )
-            time.sleep(pausa)
+            # En trozos cortos para que «Cancelar» responda durante la espera.
+            esperado = 0.0
+            while esperado < pausa:
+                comprobar_cancelacion(cfg)
+                time.sleep(min(0.25, pausa - esperado))
+                esperado += 0.25
             espera *= 2
             continue
 
@@ -1463,6 +1486,7 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     )
 
     for n, (desde, hasta) in enumerate(lotes, 1):
+        comprobar_cancelacion(cfg)
         etiqueta = f"lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
         if len(guion.diapositivas) >= cfg.max_diapositivas:
             log.info("Alcanzado el máximo de %d diapositivas; dejo el resto del PDF.", cfg.max_diapositivas)
@@ -1502,6 +1526,7 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
         guion.diapositivas = guion.diapositivas[: cfg.max_diapositivas]
 
     # Marco (portada, índice, cierre) con todo el contenido ya a la vista.
+    comprobar_cancelacion(cfg)
     log.info("→ portada, índice y cierre")
     marco = llamar_modelo(
         cliente,
@@ -2627,6 +2652,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         return ejecutar(cfg)
 
+    except Cancelado as exc:
+        log.warning("\n■ %s", exc)
+        return 130
     except ErrorDeUso as exc:
         log.error("\n✖ %s", exc)
         return 1
