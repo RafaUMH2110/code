@@ -1,0 +1,52 @@
+{
+  "nombre": "azul-pizarra",
+  "descripcion": "Azul pizarra: las diapositivas de contenido llevan un fondo celeste suave, no blanco; portada y cierre en azul marino oscuro",
+  "diapositiva": {
+    "ancho_pulgadas": 13.333,
+    "alto_pulgadas": 7.5,
+    "margen": 0.7
+  },
+  "colores": {
+    "principal": "15314F",
+    "acento": "19558F",
+    "acento_claro": "7FAEDD",
+    "sobre_oscuro": "9CC2E8",
+    "texto_sobre_oscuro": "DCEAF7",
+    "tarjeta_oscura": "0F253C",
+    "tarjeta": "FAFCFF",
+    "banda": "BFD4EA",
+    "texto": "1C2A3A",
+    "texto_suave": "4C5F73",
+    "fondo": "D7E3F0"
+  },
+  "tipografia": {
+    "titulos": "Cambria",
+    "cuerpo": "Calibri"
+  },
+  "tamanos": {
+    "titulo_portada": 42,
+    "subtitulo_portada": 20,
+    "kicker": 11,
+    "titulo": 31,
+    "subtitulo": 15,
+    "cuerpo": 19,
+    "cuerpo_minimo": 13,
+    "cita": 28,
+    "banda": 15,
+    "pie": 10
+  },
+  "estilo": {
+    "portada_oscura": true,
+    "cierre_oscuro": true,
+    "kicker": true,
+    "filete": true,
+    "banda_remate": true,
+    "tarjetas_columnas": true,
+    "encabezado_columna": "suave",
+    "numero_diapositiva": true,
+    "vinetas": ["▪", "–", "·"]
+  },
+  "pie": "{titulo} · {asignatura}",
+  "asignatura": "",
+  "base_pptx": null
+}

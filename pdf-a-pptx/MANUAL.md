@@ -16,6 +16,7 @@ El [README](README.md) es la referencia breve; este manual explica el día a dí
 7. Cómo lee el PDF: documento, texto o auto
 8. Qué modelo y qué esfuerzo elegir
 9. Ajustar el contenido de la presentación
+9 bis. Llevar las figuras del PDF
 10. Los cinco tipos de diapositiva
 11. Editar el guion a mano
 12. Plantillas de diseño
@@ -236,7 +237,7 @@ python pdf_a_pptx.py apunte.pdf \
 | `--paginas 8-30` | Convierte solo ese tramo: útil para saltarse portada y bibliografía |
 | `--sin-notas` | No genera notas del ponente |
 | `--sin-indice` / `--sin-cierre` | Quitan esas diapositivas |
-| `--figuras` | Intenta llevar las imágenes del PDF a las diapositivas |
+| `--figuras` | Lleva a cada diapositiva la mejor figura de su página de origen |
 
 `--publico` es más efectivo de lo que parece: «alumnado de máster» y «alumnos de primero, sin
 base previa» producen presentaciones distintas del mismo PDF.
@@ -245,6 +246,43 @@ Dos avisos sobre `--max-diapositivas`: es un **máximo**, no un objetivo (si el 
 menos, saldrán menos), y se reparte entre los lotes. Si el modelo se pasa de su cupo, el
 recorte final quita las últimas diapositivas, que son las del final del documento. Si ves que
 pasa, sube `--paginas-por-lote` para que haya menos lotes y cada uno vea más contexto.
+
+---
+
+## 9 bis. Llevar las figuras del PDF (`--figuras`)
+
+Con `--figuras`, cada diapositiva busca una figura en **su** página de origen y la coloca
+a la derecha del texto. Lo difícil no es extraerla, sino acertar con cuál: en unos
+apuntes técnicos los esquemas (GRAFCET, diagramas de bloques, gráficas) son **dibujo
+vectorial**, sin ninguna imagen dentro del PDF, y las imágenes que sí hay suelen ser el
+logotipo de la cabecera o un trozo de una figura partida en mosaico.
+
+Por eso no se buscan imágenes, sino regiones con contenido gráfico:
+
+1. **Se localizan** los rásteres y los trazos vectoriales de la página, y se fusionan los
+   que se tocan. Así un mosaico de cuatro trozos vuelve a ser una gráfica, y un GRAFCET
+   de treinta líneas sueltas, un esquema.
+2. **Se descarta el ruido**: cabeceras y pies, filetes, fondos de página y, sobre todo,
+   los párrafos enmarcados (mucho texto y cuatro trazos: eso es un cuadro de aviso, no
+   una figura).
+3. **Se puntúa** lo que queda —tamaño, si es dibujo o foto, si lleva rótulo «Figura 3: …»,
+   dónde está en la página— y se rasteriza la mejor tal como se ve, a 200 ppp, con su
+   rótulo si lo lleva.
+4. **Se limpia**: se recorta el blanco de alrededor y se descarta lo que salga casi vacío.
+5. **Se firma** cada figura con una huella visual. Con ella se reconoce el logotipo que
+   aparece en todas las páginas (y no se lleva), y se evita repetir la misma figura en dos
+   diapositivas: la segunda recibe la siguiente mejor, o ninguna.
+
+La figura se coloca en una columna cuyo ancho depende de su forma: a una figura vertical
+la limita el alto, así que una columna ancha solo le dejaría aire a los lados y ese ancho
+se lo queda el texto; con una apaisada es al revés.
+
+> **PyMuPDF es la diferencia.** Sin él (`pip install pymupdf`) solo se recuperan imágenes
+> de mapa de bits, que en un apunte técnico suelen ser las menos: los esquemas vectoriales,
+> el mosaico y el filtro de logotipos necesitan PyMuPDF. El script avisa una vez si falta.
+
+Los umbrales (resolución, tamaño mínimo, cuánta tinta hace falta…) están en el bloque
+**1.4 bis** del script, por si algún PDF tuyo necesita mano.
 
 ---
 
@@ -333,6 +371,12 @@ python pdf_a_pptx.py apunte.pdf --plantilla umh-azul
 | *(ninguna)* | Diseño incorporado: azul oscuro sobre blanco, filete de acento bajo el título, sin etiquetas ni bandas |
 | `clasica` | El mismo diseño, pero en fichero: cópialo para hacer el tuyo |
 | `umh-azul` | Azul marino `0B2545` y Calibri, portada y cierre oscuros, etiqueta de sección, banda de remate y pie con asignatura |
+| `esmeralda-moderna` | Verde esmeralda `0B4D3C`, Corbel/Calibri, portada clara y cierre oscuro, tarjetas suaves |
+| `terracota-editorial` | Terracota `6B3324`, títulos en Garamond (serif), portada y cierre oscuros, banda de remate |
+| `grafito-tecnico` | Grafito `1B1F24` con acento turquesa, Segoe UI, portada y cierre oscuros — para automatización/control |
+| `azul-pizarra` | Contenido con fondo celeste `D7E3F0` (no blanco), Cambria/Calibri, portada y cierre azul marino oscuro |
+| `musgo-calido` | Contenido con fondo verde oliva `E1E6C9` (no blanco), Candara/Calibri, portada y cierre oscuros |
+| `lavanda-suave` | Contenido con fondo violeta `E4DEF3` (no blanco), títulos en Constantia (serif), portada y cierre oscuros |
 
 ### Dónde se guardan
 
@@ -519,7 +563,7 @@ script, la segunda la pones tú.
 | `La respuesta se corta` | Baja `--paginas-por-lote` o `--max-diapositivas` |
 | `No puedo escribir «x.pptx»` | Lo tienes abierto en PowerPoint; ciérralo |
 | Sale muy poca cosa del PDF | Puede ser escaneado: mira la primera línea del informe y prueba `--modo documento` con un modelo más capaz |
-| Las figuras no aparecen con `--figuras` | Son vectoriales (habitual en LaTeX): solo se extraen imágenes de mapa de bits |
+| Las figuras no aparecen con `--figuras` | Instala PyMuPDF (`pip install pymupdf`): sin él solo se extraen imágenes de mapa de bits, no los esquemas vectoriales |
 | Demasiado texto en una diapositiva | Baja `MAX_PUNTOS_POR_DIAPOSITIVA` en la configuración, o `tamanos.cuerpo` en la plantilla |
 | `No encuentro la plantilla «x»` | Mira `--listar-plantillas`; el nombre es el del fichero sin `.json` |
 | La plantilla no cambia nada | ¿Has escrito bien el nombre? El informe final dice qué plantilla se ha usado |
@@ -533,9 +577,9 @@ Con `-v` se ve el detalle de cada llamada, útil para saber dónde falla.
 
 ## 18. Limitaciones conocidas
 
-- **Figuras vectoriales**: `--figuras` solo recupera imágenes de mapa de bits. En modo
-  `documento` el modelo sí entiende las vectoriales y las describe en los puntos, pero no se
-  pueden pegar en la diapositiva.
+- **Figuras vectoriales sin PyMuPDF**: si no está instalado, `--figuras` solo recupera
+  imágenes de mapa de bits. Con PyMuPDF (`pip install pymupdf`) también se llevan los
+  esquemas dibujados con líneas.
 - **Tablas**: se resumen como texto, no se reconstruyen como tablas de PowerPoint.
 - **Sin plantilla corporativa**: las diapositivas se dibujan desde cero sobre el diseño en
   blanco. Eso garantiza que se vean igual en cualquier equipo, pero no aplica una plantilla
