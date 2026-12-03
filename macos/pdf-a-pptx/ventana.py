@@ -123,8 +123,8 @@ class Ventana(QMainWindow):
         self._aplicar_estilo()
         self._cargar_valores()
         self.recargar_plantillas()
+        self.recargar_claves()
         self._restaurar_geometria()
-        self._actualizar_estado_clave()
         self._poner_estado("Listo", "atenuado")
         self._cargando = False
         self._conectar_autoguardado()
@@ -339,6 +339,22 @@ class Ventana(QMainWindow):
     def _grupo_modelo(self) -> QGroupBox:
         grupo = QGroupBox("Modelo")
         formulario = self._formulario()
+
+        # Con una sola clave esta fila sobra y solo estorba: se oculta sola.
+        self.combo_clave = QComboBox()
+        self.combo_clave.setMinimumWidth(ANCHO_TEXTO)
+        self.combo_clave.setToolTip("Qué cuenta de Anthropic paga esta conversión")
+        self.fila_clave = QWidget()
+        fila = QHBoxLayout(self.fila_clave)
+        fila.setContentsMargins(0, 0, 0, 0)
+        fila.setSpacing(6)
+        fila.addWidget(self.combo_clave, 1)
+        self.boton_probar_clave = QPushButton("Probar")
+        self.boton_probar_clave.setToolTip("Pregunta a la API si la clave sirve (no gasta tokens)")
+        self.boton_probar_clave.clicked.connect(self.probar_clave)
+        fila.addWidget(self.boton_probar_clave)
+        self.etiqueta_fila_clave = QLabel("Clave:")
+        formulario.addRow(self.etiqueta_fila_clave, self.fila_clave)
 
         self.combo_modelo = QComboBox()
         self.combo_modelo.setEditable(True)
@@ -635,9 +651,10 @@ class Ventana(QMainWindow):
             self.campo_idioma, self.campo_publico, self.campo_tono,
         ):
             campo.textChanged.connect(self._programar_guardado)
-        for combo in (self.combo_modelo, self.combo_effort, self.combo_plantilla):
+        for combo in (self.combo_modelo, self.combo_effort, self.combo_plantilla, self.combo_clave):
             combo.currentTextChanged.connect(self._programar_guardado)
         self.combo_modo.currentIndexChanged.connect(self._programar_guardado)
+        self.combo_clave.currentIndexChanged.connect(self._al_cambiar_clave)
         for spin in (self.spin_tokens, self.spin_lote, self.spin_diapositivas):
             spin.valueChanged.connect(self._programar_guardado)
         for casilla in (
@@ -645,6 +662,10 @@ class Ventana(QMainWindow):
             self.casilla_figuras, self.casilla_guion, self.casilla_color,
         ):
             casilla.toggled.connect(self._programar_guardado)
+
+    def _al_cambiar_clave(self, *_) -> None:
+        if not self._cargando:
+            self._actualizar_estado_clave()
 
     def _programar_guardado(self, *_) -> None:
         if not self._cargando:
@@ -704,6 +725,7 @@ class Ventana(QMainWindow):
                 "indice": self.casilla_indice.isChecked(),
                 "cierre": self.casilla_cierre.isChecked(),
                 "figuras": self.casilla_figuras.isChecked(),
+                "clave": self._clave_elegida(),
                 "guardar_guion": self.casilla_guion.isChecked(),
                 "plantilla": self._plantilla_elegida(),
                 "paginas": self.campo_paginas.text().strip(),
@@ -715,7 +737,7 @@ class Ventana(QMainWindow):
     def restablecer_parametros(self) -> None:
         """Devuelve el formulario a los valores de fábrica."""
         for clave, valor in aj.POR_DEFECTO.items():
-            if clave not in {"recientes"}:
+            if clave not in {"recientes", "claves_llavero"}:
                 self.ajustes.fijar(clave, valor)
         self._cargar_valores()
         self.recargar_plantillas()
@@ -820,6 +842,75 @@ class Ventana(QMainWindow):
             self._cargando = estaba_cargando
         self._refrescar_vista_plantilla()
 
+    def _clave_elegida(self) -> str:
+        """Nombre de la clave de API seleccionada ("" = la preferida)."""
+        return str(self.combo_clave.currentData() or "")
+
+    def recargar_claves(self) -> None:
+        """
+        Rehace el desplegable de claves de API.
+
+        Si solo hay una, la fila entera se esconde: elegir entre una cosa no
+        es elegir. Se vuelve a llamar al guardar o borrar una del llavero.
+        """
+        elegida = self._clave_elegida() or str(self.ajustes.obtener("clave"))
+        disponibles = aj.claves_disponibles(self.carpeta_app)
+        estaba_cargando, self._cargando = self._cargando, True
+        try:
+            self.combo_clave.clear()
+            for clave in disponibles:
+                self.combo_clave.addItem(f"{clave.nombre} · {clave.pista}", clave.nombre)
+                self.combo_clave.setItemData(
+                    self.combo_clave.count() - 1,
+                    f"Sale de {clave.origen}",
+                    Qt.ItemDataRole.ToolTipRole,
+                )
+            if elegida:
+                indice = self.combo_clave.findData(elegida)
+                self.combo_clave.setCurrentIndex(max(0, indice))
+        finally:
+            self._cargando = estaba_cargando
+
+        hay_donde_elegir = len(disponibles) > 1
+        self.fila_clave.setVisible(hay_donde_elegir)
+        self.etiqueta_fila_clave.setVisible(hay_donde_elegir)
+        self._actualizar_estado_clave()
+
+    def probar_clave(self) -> None:
+        """Pregunta a la API si la clave elegida sirve. No gasta tokens."""
+        clave, _ = aj.clave_elegida(self.carpeta_app, self._clave_elegida())
+        if not clave:
+            QMessageBox.information(self, "Clave de API", "No hay ninguna clave configurada.")
+            return
+        if self._hilo_clave is not None and self._hilo_clave.isRunning():
+            return
+        self.boton_probar_clave.setEnabled(False)
+        self.boton_probar_clave.setText("Probando…")
+        self._hilo_clave = QThread(self)
+        self._comprobador = ComprobadorClave(clave)
+        self._comprobador.moveToThread(self._hilo_clave)
+        self._hilo_clave.started.connect(self._comprobador.ejecutar)
+        self._comprobador.terminado.connect(self._al_probar_clave)
+        self._comprobador.terminado.connect(self._hilo_clave.quit)
+        self._hilo_clave.finished.connect(self._al_acabar_prueba_clave)
+        self._hilo_clave.start()
+
+    @Slot(bool, str)
+    def _al_probar_clave(self, sirve: bool, mensaje: str) -> None:
+        self._al_registrar(("✓ " if sirve else "✖ ") + mensaje)
+        self.statusBar().showMessage(mensaje, 8000)
+        if not sirve:
+            QMessageBox.warning(self, "Clave de API", mensaje)
+
+    @Slot()
+    def _al_acabar_prueba_clave(self) -> None:
+        self.boton_probar_clave.setEnabled(True)
+        self.boton_probar_clave.setText("Probar")
+        if self._hilo_clave is not None:
+            self._hilo_clave.deleteLater()
+        self._hilo_clave = None
+        self._comprobador = None
+
     def abrir_carpeta_plantillas(self) -> None:
         carpeta = self.ajustes.carpeta("carpeta_plantillas")
         if not carpeta.is_dir():
@@ -864,7 +955,7 @@ class Ventana(QMainWindow):
         if dialogo.exec():
             self.campo_carpeta.setText(str(self.ajustes.carpeta("carpeta_salidas")))
             self.recargar_plantillas()
-            self._actualizar_estado_clave()
+            self.recargar_claves()
 
     def copiar_orden(self) -> None:
         """Pone en el portapapeles la orden de terminal equivalente."""
@@ -888,6 +979,9 @@ class Ventana(QMainWindow):
         carpeta = self.campo_carpeta.text().strip()
         if nombre:
             partes.append(f'-o "{Path(carpeta) / nombre}"' if carpeta else f'-o "{nombre}"')
+        # Solo si hay entre qué elegir: si no, --clave sería ruido.
+        if self.combo_clave.count() > 1 and self.combo_clave.currentIndex() > 0:
+            partes.append(f"--clave {self._clave_elegida()}")
         partes += [
             f"--modelo {self.combo_modelo.currentText().strip()}",
             f"--effort {self.combo_effort.currentText()}",
@@ -928,7 +1022,7 @@ class Ventana(QMainWindow):
 
     def _peticion_base(self) -> Peticion:
         """Parte común de cualquier petición: parámetros y entorno."""
-        clave, _ = aj.origen_de_la_clave(self.carpeta_app)
+        clave, _ = aj.clave_elegida(self.carpeta_app, self._clave_elegida())
         nombre = self.campo_nombre.text().strip()
         carpeta = self.campo_carpeta.text().strip()
         salida = Path(carpeta) / nombre if (carpeta and nombre) else (Path(nombre) if nombre else None)
@@ -1202,9 +1296,12 @@ class Ventana(QMainWindow):
     # ╚═══════════════════════════════════════════════════════════════════════╝
 
     def _actualizar_estado_clave(self) -> None:
-        clave, origen = aj.origen_de_la_clave(self.carpeta_app)
+        clave, descripcion = aj.clave_elegida(self.carpeta_app, self._clave_elegida())
         if clave:
-            self.etiqueta_clave.setText(f"Clave de API: {origen}")
+            self.etiqueta_clave.setText(f"Clave de API: {descripcion}")
+            self.etiqueta_clave.setToolTip(
+                "La cuenta que paga la conversión. Se elige en «Modelo → Clave»."
+            )
             estilo.atenuar(self.etiqueta_clave)
         else:
             self.etiqueta_clave.setText("Sin clave de API · Archivo → Preferencias")

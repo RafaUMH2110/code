@@ -242,7 +242,16 @@ ESPERA_BASE_SEGUNDOS: float = 2.0  # retroceso exponencial 2, 4, 8, 16 s (+ jitt
 TIEMPO_ESPERA_API: float = 600.0  # segundos por llamada
 
 # ─────────────────────────────────────────────────────────────────────────────
+# La clave «de siempre». Si en el entorno hay varias (una por cuenta, por
+# ejemplo la del departamento y la personal), se pueden usar todas: ver el
+# bloque «CLAVES DE API» y la opción --clave.
 VARIABLE_CLAVE: Final[str] = "ANTHROPIC_API_KEY"
+PREFIJO_CLAVE: Final[str] = "sk-ant-"
+# Variables del entorno que se consideran claves: ANTHROPIC_API_KEY y sus
+# variantes con sufijo o infijo (ANTHROPIC_API_KEY_UMH, ANTHROPIC_UMH_API_KEY…).
+PATRON_VARIABLE_CLAVE: Final[re.Pattern[str]] = re.compile(r"^ANTHROPIC_[A-Z0-9_]*KEY[A-Z0-9_]*$")
+_ENV_CARGADOS: set[str] = set()  # nombres que salieron de un fichero .env
+
 TIPOS_DIAPOSITIVA: Final[tuple[str, ...]] = ("seccion", "contenido", "dos_columnas", "cita")
 
 log = logging.getLogger("pdf_a_pptx")
@@ -409,6 +418,7 @@ class Config:
     color: str = ""  # si se indica, sustituye al color principal de la plantilla
     guion_salida: Path | None = None
     contrasena: str | None = None
+    clave: str = ""  # nombre de la clave de API a usar; "" = la preferida
     contador: Contador = field(default_factory=Contador)
     # Devuelve True para detener la conversión (lo usa la app de escritorio).
     cancelado: Callable[[], bool] | None = None
@@ -454,11 +464,29 @@ def configurar_registro(verboso: bool) -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
+def nombres_de_env(directorio: Path) -> set[str]:
+    """Nombres de variable declarados en el `.env` (para saber de dónde sale cada clave)."""
+    ruta = directorio / ".env"
+    if not ruta.is_file():
+        return set()
+    try:
+        texto = ruta.read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    nombres = set()
+    for linea in texto.splitlines():
+        linea = linea.strip()
+        if linea and not linea.startswith("#") and "=" in linea:
+            nombres.add(linea.partition("=")[0].strip())
+    return nombres
+
+
 def cargar_env(directorio: Path) -> None:
     """Carga un fichero .env (con python-dotenv si está, y si no a mano)."""
     ruta = directorio / ".env"
     if not ruta.is_file():
         return
+    _ENV_CARGADOS.update(nombres_de_env(directorio))
     try:
         from dotenv import load_dotenv  # type: ignore[import-not-found]
 
@@ -528,7 +556,158 @@ def luminancia(hexadecimal: str) -> float:
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
-# ║ 3 bis. PLANTILLAS                                                        ║
+# ║ 3 bis. CLAVES DE API                                                     ║
+# ╚═══════════════════════════════════════════════════════════════════════════╝
+#
+# Se puede tener más de una clave a mano —la del departamento y la personal,
+# una por proyecto, una de prueba con poco saldo— y elegir cuál se usa en cada
+# conversión, sin tocar el entorno ni editar ficheros.
+#
+# Se reconocen como claves las variables de entorno que se llamen
+# ANTHROPIC_API_KEY o alguna variante suya (ANTHROPIC_API_KEY_UMH,
+# ANTHROPIC_PERSONAL_API_KEY…), y también cualquier variable cuyo valor
+# empiece por «sk-ant-». Las del fichero .env entran igual, y la app de
+# escritorio añade a la lista las que haya guardado en el llavero de macOS.
+#
+# Una clave nunca se escribe entera en el registro ni en pantalla: se muestra
+# su nombre y los cuatro últimos caracteres, que es lo que hace falta para
+# distinguir dos claves sin enseñar ninguna.
+
+
+@dataclass(frozen=True, slots=True)
+class ClaveApi:
+    """Una clave de API disponible, con su nombre y de dónde sale."""
+
+    nombre: str  # ANTHROPIC_API_KEY_UMH, «llavero: personal»…
+    valor: str
+    origen: str  # "el entorno", "el fichero .env", "el llavero de macOS"
+
+    @property
+    def pista(self) -> str:
+        """Los cuatro últimos caracteres: para distinguirlas sin enseñarlas."""
+        return f"…{self.valor[-4:]}" if len(self.valor) >= 4 else "…"
+
+    @property
+    def descripcion(self) -> str:
+        return f"{self.nombre} ({self.origen} · {self.pista})"
+
+
+# Claves que añade quien use el módulo (la app de escritorio, con el llavero).
+_claves_externas: list[ClaveApi] = []
+
+
+def registrar_clave(nombre: str, valor: str, origen: str) -> None:
+    """Añade una clave a la lista de disponibles (la usa la app con el llavero)."""
+    valor = (valor or "").strip()
+    if not valor:
+        return
+    _claves_externas[:] = [c for c in _claves_externas if c.nombre != nombre]
+    _claves_externas.append(ClaveApi(nombre=nombre, valor=valor, origen=origen))
+
+
+def olvidar_claves_externas() -> None:
+    """Vacía las claves añadidas con `registrar_clave`."""
+    _claves_externas.clear()
+
+
+def claves_disponibles() -> list[ClaveApi]:
+    """
+    Todas las claves a las que se puede echar mano, la preferida primero.
+
+    Orden: la canónica ANTHROPIC_API_KEY, después el resto del entorno por
+    orden alfabético, y al final las que haya registrado la app.
+    """
+    encontradas: list[ClaveApi] = []
+    for nombre, valor in sorted(os.environ.items()):
+        valor = (valor or "").strip()
+        if not valor:
+            continue
+        es_clave = PATRON_VARIABLE_CLAVE.match(nombre) or (
+            valor.startswith(PREFIJO_CLAVE) and "KEY" in nombre.upper()
+        )
+        if not es_clave:
+            continue
+        origen = "el fichero .env" if nombre in _ENV_CARGADOS else "el entorno"
+        encontradas.append(ClaveApi(nombre=nombre, valor=valor, origen=origen))
+
+    # La de siempre va primero; así, sin elegir nada, no cambia el comportamiento.
+    encontradas.sort(key=lambda c: (c.nombre != VARIABLE_CLAVE, c.nombre))
+    # Sin duplicar por valor: la misma clave en dos variables es una sola.
+    vistas, unicas = set(), []
+    for clave in [*encontradas, *_claves_externas]:
+        if clave.valor not in vistas:
+            vistas.add(clave.valor)
+            unicas.append(clave)
+    return unicas
+
+
+def elegir_clave(nombre: str = "") -> ClaveApi:
+    """
+    Busca una clave por nombre; sin nombre, devuelve la preferida.
+
+    El nombre puede ser el completo (`ANTHROPIC_API_KEY_UMH`), un sufijo
+    cómodo de escribir (`UMH`) o la clave entera (útil para la app, que la
+    saca del llavero).
+    """
+    disponibles = claves_disponibles()
+    nombre = (nombre or "").strip()
+
+    if nombre.startswith(PREFIJO_CLAVE):  # han pasado la clave entera
+        conocida = next((c for c in disponibles if c.valor == nombre), None)
+        return conocida or ClaveApi(nombre="clave indicada", valor=nombre, origen="quien llama")
+
+    if not disponibles:
+        raise ErrorDeUso(
+            f"Falta la clave de API. Define {VARIABLE_CLAVE} en el entorno o en un\n"
+            "fichero .env junto al script (copia .env.example). Se obtiene en\n"
+            "https://console.anthropic.com → API Keys."
+        )
+    if not nombre:
+        return disponibles[0]
+
+    buscado = nombre.upper()
+    for comparar in (
+        lambda c: c.nombre.upper() == buscado,  # nombre exacto
+        lambda c: c.nombre.upper().endswith("_" + buscado),  # sufijo: «UMH»
+        lambda c: buscado in c.nombre.upper(),  # cualquier trozo
+    ):
+        elegida = next((c for c in disponibles if comparar(c)), None)
+        if elegida is not None:
+            return elegida
+
+    lista = "\n".join(f"   · {c.nombre}  ({c.origen} · {c.pista})" for c in disponibles)
+    raise ErrorDeUso(f"No encuentro ninguna clave que se llame «{nombre}».\nDisponibles:\n{lista}")
+
+
+def comprobar_clave(clave: str) -> tuple[bool, str]:
+    """
+    Pregunta a la API si la clave sirve, sin gastar tokens.
+
+    Se pide la lista de modelos, que no consume nada, y se traduce el fallo a
+    un motivo entendible. Devuelve (sirve, mensaje).
+    """
+    try:
+        elegida = elegir_clave(clave)
+    except ErrorDeUso as exc:
+        return False, str(exc)
+    try:
+        cliente = anthropic.Anthropic(api_key=elegida.valor, timeout=30.0, max_retries=1)
+        modelos = cliente.models.list(limit=1)
+    except anthropic.AuthenticationError:
+        return False, f"{elegida.nombre}: la clave no es válida o ha sido revocada."
+    except anthropic.PermissionDeniedError:
+        return False, f"{elegida.nombre}: la clave es válida pero no tiene permiso para esto."
+    except anthropic.APIConnectionError:
+        return False, f"{elegida.nombre}: no he podido conectar con la API (¿sin red?)."
+    except Exception as exc:  # noqa: BLE001 - cualquier otro fallo, explicado
+        return False, f"{elegida.nombre}: {type(exc).__name__}: {exc}"
+    cuantos = len(getattr(modelos, "data", []) or [])
+    detalle = "y ve modelos disponibles" if cuantos else "aunque no ha devuelto modelos"
+    return True, f"{elegida.nombre} ({elegida.pista}) funciona {detalle}."
+
+
+# ╔═══════════════════════════════════════════════════════════════════════════╗
+# ║ 3 ter. PLANTILLAS                                                        ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
 
@@ -1767,18 +1946,18 @@ temáticos (agrupando las diapositivas anteriores, no copiando sus títulos uno 
 y la diapositiva de cierre con las ideas que deben recordarse."""
 
 
-def crear_cliente() -> anthropic.Anthropic:
-    """Cliente de la API con la clave del entorno y mensaje claro si falta."""
-    clave = os.environ.get(VARIABLE_CLAVE, "").strip()
-    if not clave:
-        raise ErrorDeUso(
-            f"Falta la clave de API. Define {VARIABLE_CLAVE} en el entorno o en un\n"
-            "fichero .env junto al script (copia .env.example). Se obtiene en\n"
-            "https://console.anthropic.com → API Keys."
-        )
+def crear_cliente(clave: str = "") -> anthropic.Anthropic:
+    """
+    Cliente de la API, con la clave elegida y un mensaje claro si no hay ninguna.
+
+    `clave` puede ser el nombre de una de las disponibles (`--clave UMH`), la
+    clave entera, o quedar vacío para usar la primera (ver `elegir_clave`).
+    """
+    elegida = elegir_clave(clave)
+    log.debug("Clave de API: %s", elegida.descripcion)
     # El SDK reintenta por su cuenta; lo desactivamos para controlar nosotros la
     # espera y los mensajes (ver llamar_modelo).
-    return anthropic.Anthropic(api_key=clave, timeout=TIEMPO_ESPERA_API, max_retries=0)
+    return anthropic.Anthropic(api_key=elegida.valor, timeout=TIEMPO_ESPERA_API, max_retries=0)
 
 
 def es_transitorio(exc: Exception) -> bool:
@@ -1801,7 +1980,8 @@ def es_transitorio(exc: Exception) -> bool:
 def explicar_error(exc: Exception, cfg: Config) -> str:
     """Traduce un error de la API a algo que se pueda leer y arreglar."""
     if isinstance(exc, anthropic.AuthenticationError):
-        return f"La clave de API no es válida o ha sido revocada (revisa {VARIABLE_CLAVE})."
+        cual = cfg.clave or VARIABLE_CLAVE
+        return f"La clave de API no es válida o ha sido revocada (revisa «{cual}»)."
     if isinstance(exc, anthropic.PermissionDeniedError):
         return "La cuenta no tiene permiso para este modelo o esta operación."
     if isinstance(exc, anthropic.NotFoundError):
@@ -2053,6 +2233,12 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
         modo,
         cfg.modelo,
     )
+    # Con varias claves a mano conviene dejar por escrito cuál paga esto.
+    if len(claves_disponibles()) > 1:
+        try:
+            log.info("   Clave de API: %s", elegir_clave(cfg.clave).descripcion)
+        except ErrorDeUso:
+            pass
 
     for n, (desde, hasta) in enumerate(lotes, 1):
         comprobar_cancelacion(cfg)
@@ -2901,7 +3087,37 @@ def cargar_guion(ruta: Path) -> Guion:
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
 
-def listar_modelos() -> int:
+def listar_claves() -> int:
+    """Muestra las claves de API disponibles, sin enseñar ninguna entera."""
+    disponibles = claves_disponibles()
+    if not disponibles:
+        print(
+            f"\nNo hay ninguna clave de API. Define {VARIABLE_CLAVE} en el entorno,\n"
+            "o varias (ANTHROPIC_API_KEY_UMH, ANTHROPIC_API_KEY_PERSONAL…) para poder\n"
+            "elegir con --clave. Se obtienen en https://console.anthropic.com → API Keys.\n"
+        )
+        return 1
+    print("\nClaves de API disponibles (--clave <nombre o sufijo>):\n")
+    for posicion, clave in enumerate(disponibles):
+        marca = " ← la que se usa si no eliges" if posicion == 0 else ""
+        print(f"  {clave.nombre:34} {clave.origen:20} {clave.pista}{marca}")
+    print(
+        "\nEjemplos:\n"
+        "  python pdf_a_pptx.py apunte.pdf --clave UMH\n"
+        "  python pdf_a_pptx.py --clave UMH --comprobar-clave\n"
+    )
+    return 0
+
+
+def comprobar_clave_elegida(nombre: str) -> int:
+    """Comprueba contra la API que la clave elegida sirve. No gasta tokens."""
+    print(f"\nComprobando {nombre or 'la clave preferida'}…")
+    sirve, mensaje = comprobar_clave(nombre)
+    print(("  ✓ " if sirve else "  ✖ ") + mensaje + "\n")
+    return 0 if sirve else 1
+
+
+def listar_modelos(clave: str = "") -> int:
     """Muestra el catálogo local y, si hay clave, los modelos reales de la cuenta."""
     print("\nCatálogo del script (--modelo <identificador>):\n")
     for nombre, descripcion in MODELOS.items():
@@ -2910,7 +3126,7 @@ def listar_modelos() -> int:
 
     print("\nModelos activos en tu cuenta:\n")
     try:
-        cliente = crear_cliente()
+        cliente = crear_cliente(clave)
         for modelo in cliente.models.list(limit=100).data:
             print(f"  {modelo.id:30} {getattr(modelo, 'display_name', '')}")
     except ErrorDeUso as exc:
@@ -2981,6 +3197,15 @@ def menu_interactivo(cfg: Config) -> Config:
         if elegida != "(la incorporada)":
             cfg.plantilla = cargar_plantilla(elegida)
 
+    # Solo se pregunta si de verdad hay entre qué elegir.
+    claves = claves_disponibles()
+    if len(claves) > 1:
+        cfg.clave = elegir_de_lista(
+            "Clave de API (qué cuenta paga esta conversión):",
+            [f"{c.nombre}  — {c.origen} · {c.pista}" for c in claves],
+            0,
+        ).split("  —")[0].strip()
+
     cfg.modelo = elegir_de_lista(
         "Modelo:",
         [f"{n}  — {d}" for n, d in MODELOS.items()],
@@ -3046,6 +3271,18 @@ def construir_parser() -> argparse.ArgumentParser:
     )
     g.add_argument("--max-tokens", type=int, default=MAX_TOKENS, help=f"tope de salida por llamada ({MAX_TOKENS})")
     g.add_argument("--listar-modelos", action="store_true", help="muestra los modelos y termina")
+    g.add_argument(
+        "--clave",
+        default="",
+        metavar="NOMBRE",
+        help="qué clave de API usar cuando hay varias (nombre completo o sufijo, p. ej. UMH)",
+    )
+    g.add_argument("--listar-claves", action="store_true", help="muestra las claves disponibles y termina")
+    g.add_argument(
+        "--comprobar-clave",
+        action="store_true",
+        help="pregunta a la API si la clave elegida sirve (no gasta tokens) y termina",
+    )
 
     g = parser.add_argument_group("lectura del PDF")
     g.add_argument("--modo", choices=["auto", "documento", "texto"], default=MODO_LECTURA, help="cómo leer el PDF")
@@ -3110,6 +3347,7 @@ def configurar(args: argparse.Namespace) -> Config:
         color=args.color,
         guion_salida=args.guion_salida,
         contrasena=args.contrasena,
+        clave=args.clave,
     )
 
     if cfg.max_tokens < 1000:
@@ -3170,7 +3408,7 @@ def ejecutar(cfg: Config) -> int:
     modo = decidir_modo(info, cfg.modo)
 
     inicio = time.monotonic()
-    cliente = crear_cliente()
+    cliente = crear_cliente(cfg.clave)
     guion = generar_guion(cliente, cfg, info, modo)
 
     if cfg.guion_salida:
@@ -3202,8 +3440,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     configurar_registro(args.verbose)
 
     try:
+        if args.listar_claves:
+            return listar_claves()
+        if args.comprobar_clave:
+            return comprobar_clave_elegida(args.clave)
         if args.listar_modelos:
-            return listar_modelos()
+            return listar_modelos(args.clave)
         if args.listar_plantillas:
             return listar_plantillas()
         if args.crear_plantilla:

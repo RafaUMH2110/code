@@ -99,6 +99,9 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--figuras` | no | Lleva la figura de la página de origen a la diapositiva (ver §4 bis) |
 | `--plantilla` | la incorporada | Plantilla de diseño, por nombre o por ruta |
 | `--listar-plantillas` | — | Muestra las plantillas disponibles y termina |
+| `--clave` | la preferida | Qué clave de API usar cuando hay varias (nombre o sufijo) |
+| `--listar-claves` | — | Muestra las claves disponibles y termina |
+| `--comprobar-clave` | — | Pregunta a la API si la clave elegida sirve (sin gastar tokens) |
 | `--crear-plantilla PPTX` | — | Deduce una plantilla de una presentación existente y termina |
 | `--nombre-plantilla` | el del fichero | Nombre de la plantilla creada |
 | `--color` | el de la plantilla | Color principal en hexadecimal; manda sobre la plantilla |
@@ -121,6 +124,32 @@ corresponde `--effort`. El script lo respeta:
 - Si los rellenas y usas un modelo 5.x, los ignora y lo advierte por consola.
 
 ---
+
+## 3 bis. Varias claves de API
+
+Si tienes más de una cuenta —la del departamento y la personal, una por
+proyecto, una de pruebas con poco saldo— puedes tenerlas todas en el entorno y
+elegir cuál paga cada conversión:
+
+```bash
+export ANTHROPIC_API_KEY=sk-ant-…            # la de siempre
+export ANTHROPIC_API_KEY_UMH=sk-ant-…        # la del departamento
+export ANTHROPIC_PERSONAL_API_KEY=sk-ant-…   # la tuya
+
+python pdf_a_pptx.py --listar-claves                   # cuáles hay
+python pdf_a_pptx.py apunte.pdf --clave UMH            # con la del departamento
+python pdf_a_pptx.py --clave UMH --comprobar-clave     # ¿sirve? (no gasta tokens)
+```
+
+Se reconocen como claves las variables que se llamen `ANTHROPIC_API_KEY` o
+alguna variante suya (`ANTHROPIC_API_KEY_UMH`, `ANTHROPIC_PERSONAL_API_KEY`…),
+y las de un fichero `.env` junto al script. Sin `--clave` se usa
+`ANTHROPIC_API_KEY`, así que nada cambia si solo tienes una.
+
+A `--clave` le vale el nombre completo, un sufijo cómodo (`UMH`) o cualquier
+trozo del nombre (`personal`). Las claves **nunca se escriben enteras** en
+pantalla ni en el registro: se muestran por su nombre y sus cuatro últimos
+caracteres, que basta para distinguirlas.
 
 ## 4. Plantillas
 

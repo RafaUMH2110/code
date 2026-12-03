@@ -56,6 +56,36 @@ Así el motor no sabe nada de Qt — solo escribe en su logger de siempre — y 
 
 `QSettings` escribe en claro (un `.plist` normal); por eso la clave de la API tiene su propio camino, separado de todo lo demás, y `Ajustes` no tiene ningún método que la toque.
 
+## 5 bis. Claves de API: el llavero guarda, el motor elige
+
+La app puede manejar varias cuentas. El reparto de responsabilidades es:
+
+- **El motor** (`motor/pdf_a_pptx.py`) encuentra las claves del entorno y del
+  `.env`, y sabe elegir una por nombre (`elegir_clave`). Es lo mismo que usa
+  `--clave` en la línea de órdenes.
+- **`ajustes.py`** le añade las del llavero con `registrar_clave`, porque el
+  llavero es cosa de macOS y el motor no tiene por qué saber de él.
+- **La ventana** solo enseña el desplegable si hay más de una: elegir entre
+  una cosa no es elegir.
+
+Dos detalles que cuestan un rato de depuración si se olvidan:
+
+1. **El llavero no se puede listar** sin pedirle permiso al usuario en cada
+   consulta, así que los *nombres* de las claves guardadas se apuntan en las
+   preferencias (`claves_llavero`) y el valor se pide por nombre, uno a uno.
+   Por eso «Restablecer parámetros» no toca esa lista: borrarla dejaría las
+   claves en el llavero pero invisibles para la app.
+2. **La clave elegida no se escribe en el entorno.** Antes el trabajador hacía
+   `os.environ["ANTHROPIC_API_KEY"] = clave`, y eso hacía que la lista de
+   claves mostrara dos nombres con el mismo valor. Ahora viaja en
+   `Config.clave`, que el motor acepta tal cual.
+
+Y la regla de siempre: una clave **nunca** se escribe entera en el registro, en
+la interfaz ni en la orden que copia «Copiar la orden equivalente». Se
+identifica por su nombre y sus cuatro últimos caracteres.
+
+---
+
 ## 6. Colores: `estilo.py`, nunca a mano
 
 **Regla:** en la interfaz no se escribe ningún color. Todos salen de `estilo.py`.

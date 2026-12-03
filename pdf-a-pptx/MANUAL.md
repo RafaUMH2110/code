@@ -15,6 +15,7 @@ El [README](README.md) es la referencia breve; este manual explica el día a dí
 6. El flujo recomendado: guion primero, diapositivas después
 7. Cómo lee el PDF: documento, texto o auto
 8. Qué modelo y qué esfuerzo elegir
+8 bis. Varias claves de API
 9. Ajustar el contenido de la presentación
 9 bis. Llevar las figuras del PDF
 10. Los cinco tipos de diapositiva
@@ -215,6 +216,44 @@ mal agrupada, sube de modelo antes que de esfuerzo.
 > `temperature`, `top_p` y `top_k`; `--effort` es lo que los sustituye. Si usas un modelo
 > antiguo (`claude-3-5-sonnet-20241022`, `claude-opus-4-5`…) y rellenas `PARAMETROS_LEGADO`
 > en la cabecera del script, sí se envían. Con un modelo 5.x se ignoran y el script lo avisa.
+
+---
+
+## 8 bis. Varias claves de API
+
+Se puede tener más de una cuenta a mano y decidir cuál paga cada conversión,
+sin cambiar variables de entorno ni editar ficheros. En el `.zshrc`:
+
+```bash
+export ANTHROPIC_API_KEY=sk-ant-…            # la de siempre
+export ANTHROPIC_API_KEY_UMH=sk-ant-…        # la del departamento
+export ANTHROPIC_PERSONAL_API_KEY=sk-ant-…   # la tuya
+```
+
+| Orden | Qué hace |
+|---|---|
+| `--listar-claves` | Enumera las que hay, con su origen y sus cuatro últimos caracteres |
+| `--clave UMH` | Usa esa para esta conversión |
+| `--clave UMH --comprobar-clave` | Pregunta a la API si sirve. No gasta tokens |
+
+Se reconocen las variables que se llamen `ANTHROPIC_API_KEY` o alguna variante
+(`ANTHROPIC_API_KEY_UMH`, `ANTHROPIC_PERSONAL_API_KEY`…) y las de un `.env`
+junto al script. El nombre que se pasa a `--clave` puede ser el completo, un
+sufijo (`UMH`) o un trozo (`personal`); si no coincide con ninguna, el error
+enumera las que hay.
+
+Sin `--clave` se usa `ANTHROPIC_API_KEY`, de modo que si solo tienes una no
+notarás ninguna diferencia. Cuando hay varias, el informe de la conversión
+anota cuál se ha usado, para que luego cuadren las facturas.
+
+> Las claves no se escriben enteras en ningún sitio: ni en pantalla, ni en el
+> registro, ni en la orden que copia la app. Se identifican por su nombre y sus
+> cuatro últimos caracteres.
+
+En la app de escritorio esto mismo es un desplegable «Clave» en el grupo
+*Modelo* —que solo aparece si hay más de una— con un botón **Probar** al lado,
+y en *Preferencias → Clave de API* se pueden guardar varias en el llavero de
+macOS, cada una con su nombre.
 
 ---
 

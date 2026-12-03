@@ -23,6 +23,7 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 
 - Convierte un PDF en una presentación `.pptx` arrastrándolo a la ventana o eligiéndolo con *Archivo → Abrir PDF…*.
 - Expone todos los parámetros del motor: modelo, esfuerzo, modo de lectura, páginas, idioma, público, tono, notas/índice/cierre/figuras, plantilla y color.
+- Si tienes varias claves de API (la del departamento y la personal, por ejemplo), un desplegable «Clave» decide cuál paga cada conversión, con un botón para comprobar que sirve sin gastar tokens; en Preferencias se pueden guardar varias en el llavero, cada una con su nombre.
 - Con la casilla «llevar las figuras» busca en cada página de origen esquemas, gráficas, tablas y fotos —incluidos los **dibujos vectoriales**, si está instalado PyMuPDF— y descarta logotipos y cabeceras.
 - Permite generar solo el guion (JSON) para revisarlo antes de gastar tokens montando el `.pptx`, y luego construir desde ese guion sin volver a llamar a la API.
 - Crea plantillas nuevas deduciéndolas de una presentación `.pptx` existente (*Plantillas → Crear desde una presentación…*).
