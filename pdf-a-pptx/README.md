@@ -97,6 +97,10 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--tono` | `docente, claro y concreto` | Cómo se redacta |
 | `--sin-notas` / `--sin-indice` / `--sin-cierre` | — | Quitan esas partes |
 | `--figuras` | no | Lleva la figura de la página de origen a la diapositiva (ver §4 bis) |
+| `--figuras-hueco` | no | En vez de la imagen, deja un marco con su forma para pegarla a mano |
+| `--perfil` | — | Perfil de redacción guardado (público, tono, encargo) |
+| `--instrucciones` | — | Encargo libre que se añade al final del prompt |
+| `--listar-perfiles` / `--guardar-perfil` | — | Gestionan los perfiles |
 | `--plantilla` | la incorporada | Plantilla de diseño, por nombre o por ruta |
 | `--listar-plantillas` | — | Muestra las plantillas disponibles y termina |
 | `--clave` | la preferida | Qué clave de API usar cuando hay varias (nombre o sufijo) |
@@ -150,6 +154,41 @@ A `--clave` le vale el nombre completo, un sufijo cómodo (`UMH`) o cualquier
 trozo del nombre (`personal`). Las claves **nunca se escriben enteras** en
 pantalla ni en el registro: se muestran por su nombre y sus cuatro últimos
 caracteres, que basta para distinguirlas.
+
+## 3 ter. Perfiles de redacción, coste y límites
+
+**Perfiles.** El público, el tono y el encargo concreto se repiten clase tras
+clase. Se guardan con un nombre y se reutilizan:
+
+```bash
+python pdf_a_pptx.py --guardar-perfil primero \
+    --publico "alumnos de primero, sin base previa" \
+    --tono "divulgativo, con ejemplos cotidianos" \
+    --instrucciones "Define cada término técnico la primera vez que aparezca."
+
+python pdf_a_pptx.py --listar-perfiles
+python pdf_a_pptx.py apunte.pdf --perfil primero
+```
+
+El **encargo** (`--instrucciones`) se añade al final del prompt, donde más pesa,
+y manda sobre las reglas anteriores si algo se contradice. Lo que se escriba en
+la orden tiene preferencia sobre lo guardado en el perfil. Los perfiles son
+ficheros JSON en `perfiles/`, junto a las plantillas.
+
+**Coste y límites.** `--listar-modelos` muestra, de cada modelo, el tope de
+tokens de salida y lo que cuesta; al terminar una conversión se añade el coste
+aproximado de esa conversión:
+
+```
+  2 llamada(s) · entrada 48.200 · salida 12.400 · caché escrita 6.000 · leída 36.000
+  coste aproximado 0,48 $ · tarifa de 3-12-2026
+```
+
+Las tarifas están en el bloque `PRECIOS` del script (dólares por millón de
+tokens, de claude.com/pricing); si cambian, se corrigen ahí y se actualiza
+`FECHA_TARIFA`. Rellenando `CAMBIO_EUR` se muestra también en euros. El tope de
+salida de cada modelo lo dice la propia API (`/v1/models`), así que
+`--max-tokens` se ajusta solo si se pide más de lo que el modelo admite.
 
 ## 4. Plantillas
 

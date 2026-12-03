@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QInputDialog,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -63,6 +64,7 @@ from vista_plantilla import VistaPlantilla
 
 VERSION = "1.0.0"
 SIN_PLANTILLA = "(la incorporada)"
+SIN_PERFIL = "(ninguno)"
 MODOS = {
     "auto": "auto · decide el programa",
     "documento": "documento · el modelo ve las figuras",
@@ -127,7 +129,9 @@ class Ventana(QMainWindow):
         self._aplicar_estilo()
         self._cargar_valores()
         self.recargar_plantillas()
+        self.recargar_perfiles()
         self.recargar_claves()
+        self._actualizar_limite_modelo()
         self._restaurar_geometria()
         self._poner_estado("Listo", "atenuado")
         self._cargando = False
@@ -144,7 +148,7 @@ class Ventana(QMainWindow):
         division.setStretchFactor(0, 5)
         division.setStretchFactor(1, 3)
         division.setChildrenCollapsible(False)
-        division.setSizes([975, 405])
+        division.setSizes([1000, 390])
         self.division = division
         self.setCentralWidget(division)
 
@@ -205,20 +209,23 @@ class Ventana(QMainWindow):
         """
         Columna izquierda: todo lo configurable, en dos columnas de grupos.
 
-        Izquierda, «qué convertir y dónde dejarlo»; derecha, «cómo hacerlo».
-        Va dentro de un área con barra de desplazamiento por si alguien encoge
-        mucho la ventana, pero al tamaño en que se abre no hace falta usarla.
+        Izquierda, «qué convertir, dónde dejarlo y qué debe decir»; derecha,
+        «con qué modelo y con qué aspecto». Va dentro de un área con barra de
+        desplazamiento por si alguien encoge mucho la ventana, pero al tamaño
+        en que se abre no hace falta usarla.
         """
         contenido = QWidget()
         columnas = QHBoxLayout(contenido)
         columnas.setContentsMargins(14, 14, 14, 14)
         columnas.setSpacing(14)
 
-        # Dos columnas independientes: así cada grupo conserva su altura natural
-        # y se apilan desde arriba, en vez de estirarse para igualar filas.
+        # Dos columnas independientes: así cada grupo conserva su altura
+        # natural y se apilan desde arriba, en vez de estirarse para igualar
+        # filas. El reparto busca que las dos midan parecido: «Contenido»
+        # creció con el encargo y los perfiles, y se fue a la primera.
         for grupos in (
-            (self._grupo_entrada(), self._grupo_salida(), self._grupo_modelo()),
-            (self._grupo_diseno(), self._grupo_contenido()),
+            (self._grupo_entrada(), self._grupo_salida(), self._grupo_contenido()),
+            (self._grupo_modelo(), self._grupo_diseno()),
         ):
             columna = QVBoxLayout()
             columna.setSpacing(14)
@@ -229,10 +236,11 @@ class Ventana(QMainWindow):
             columnas.addLayout(columna, 1)
 
         area = QScrollArea()
+        self.area_parametros = area
         area.setWidget(contenido)
         area.setWidgetResizable(True)
         area.setFrameShape(QScrollArea.Shape.NoFrame)
-        area.setMinimumWidth(560)
+        area.setMinimumWidth(600)
         return area
 
     # ── Grupos del formulario ───────────────────────────────────────────────
@@ -378,15 +386,17 @@ class Ventana(QMainWindow):
             "En los modelos 5.x sustituye a «temperature», que la API eliminó."
         )
         formulario.addRow("Esfuerzo:", self.combo_effort)
-        formulario.addRow(self._ayuda("Cuánto piensa el modelo antes de responder."))
 
         self.spin_tokens = QSpinBox()
-        self.spin_tokens.setRange(1000, 64_000)
+        self.spin_tokens.setRange(1000, 128_000)
         self.spin_tokens.setSingleStep(1000)
         self.spin_tokens.setGroupSeparatorShown(True)
         self.spin_tokens.setMinimumWidth(ANCHO_CORTO)
         self.spin_tokens.setToolTip("Tope de salida en cada llamada")
         formulario.addRow("Máx. tokens:", self.spin_tokens)
+        self.ayuda_tokens = self._ayuda("")
+        formulario.addRow(self.ayuda_tokens)
+        self.combo_modelo.currentTextChanged.connect(self._actualizar_limite_modelo)
 
         self.combo_modo = QComboBox()
         self.combo_modo.setMinimumWidth(ANCHO_TEXTO)
@@ -400,18 +410,18 @@ class Ventana(QMainWindow):
         self.spin_lote.setToolTip("Páginas que se envían al modelo en cada llamada")
         formulario.addRow("Páginas por lote:", self.spin_lote)
 
+        self.spin_diapositivas = QSpinBox()
+        self.spin_diapositivas.setRange(1, 200)
+        self.spin_diapositivas.setMinimumWidth(ANCHO_CORTO)
+        self.spin_diapositivas.setToolTip("Sin contar portada, índice ni cierre")
+        formulario.addRow("Máx. diapositivas:", self.spin_diapositivas)
+
         grupo.setLayout(formulario)
         return grupo
 
     def _grupo_contenido(self) -> QGroupBox:
         grupo = QGroupBox("Contenido")
         formulario = self._formulario()
-
-        self.spin_diapositivas = QSpinBox()
-        self.spin_diapositivas.setRange(1, 200)
-        self.spin_diapositivas.setMinimumWidth(ANCHO_CORTO)
-        self.spin_diapositivas.setToolTip("Sin contar portada, índice ni cierre")
-        formulario.addRow("Máx. diapositivas:", self.spin_diapositivas)
 
         self.campo_idioma = QLineEdit()
         self.campo_idioma.setMinimumWidth(ANCHO_TEXTO)
@@ -426,6 +436,34 @@ class Ventana(QMainWindow):
         self.campo_tono.setMinimumWidth(ANCHO_TEXTO)
         formulario.addRow("Tono:", self.campo_tono)
 
+        self.campo_instrucciones = QPlainTextEdit()
+        self.campo_instrucciones.setMinimumWidth(ANCHO_TEXTO)
+        self.campo_instrucciones.setFixedHeight(50)
+        self.campo_instrucciones.setPlaceholderText(
+            "Encargo para esta presentación: «define cada término la primera vez»…"
+        )
+        self.campo_instrucciones.setToolTip(
+            "Se añade al final del prompt, donde más pesa, y manda sobre el resto\n"
+            "si algo se contradice. Déjalo vacío si no hace falta."
+        )
+        formulario.addRow("Encargo:", self.campo_instrucciones)
+
+        # Perfiles: público, tono y encargo guardados juntos para reutilizarlos.
+        self.combo_perfil = QComboBox()
+        self.combo_perfil.setMinimumWidth(ANCHO_CORTO)
+        self.combo_perfil.setToolTip(
+            "Público, tono y encargo guardados juntos, para no reescribirlos en cada clase"
+        )
+        self.combo_perfil.currentIndexChanged.connect(self._al_elegir_perfil)
+        boton_guardar_perfil = QPushButton("Guardar…")
+        boton_guardar_perfil.setToolTip("Guarda el público, el tono y el encargo actuales como perfil")
+        boton_guardar_perfil.clicked.connect(self.guardar_perfil)
+        boton_borrar_perfil = QPushButton("Borrar")
+        boton_borrar_perfil.clicked.connect(self.borrar_perfil)
+        formulario.addRow(
+            "Perfil:", self._con_boton(self.combo_perfil, boton_guardar_perfil, boton_borrar_perfil)
+        )
+
         self.casilla_notas = QCheckBox("Notas del ponente")
         self.casilla_indice = QCheckBox("Diapositiva de índice")
         self.casilla_cierre = QCheckBox("Diapositiva de cierre")
@@ -437,8 +475,21 @@ class Ventana(QMainWindow):
             "Necesita Pillow. Con PyMuPDF (pip install pymupdf) reconoce además los\n"
             "esquemas vectoriales: GRAFCET, diagramas de bloques, gráficas…"
         )
+        self.casilla_hueco = QCheckBox("Dejar un hueco en vez de la imagen")
+        self.casilla_hueco.setToolTip(
+            "Marca dónde iría cada figura con un recuadro de su misma forma y la página\n"
+            "de la que sale, para pegarla tú a mano: en mejor calidad, rehecha, o\n"
+            "sencillamente otra. La maqueta queda igual."
+        )
+        self.casilla_hueco.setEnabled(False)
+        self.casilla_figuras.toggled.connect(self.casilla_hueco.setEnabled)
+
         for casilla in (self.casilla_notas, self.casilla_indice, self.casilla_cierre, self.casilla_figuras):
             formulario.addRow(casilla)
+        sangria = QHBoxLayout()
+        sangria.addSpacing(22)
+        sangria.addWidget(self.casilla_hueco)
+        formulario.addRow(sangria)
 
         grupo.setLayout(formulario)
         return grupo
@@ -655,7 +706,9 @@ class Ventana(QMainWindow):
             self.campo_idioma, self.campo_publico, self.campo_tono,
         ):
             campo.textChanged.connect(self._programar_guardado)
-        for combo in (self.combo_modelo, self.combo_effort, self.combo_plantilla, self.combo_clave):
+        self.campo_instrucciones.textChanged.connect(self._programar_guardado)
+        for combo in (self.combo_modelo, self.combo_effort, self.combo_plantilla,
+                      self.combo_clave, self.combo_perfil):
             combo.currentTextChanged.connect(self._programar_guardado)
         self.combo_modo.currentIndexChanged.connect(self._programar_guardado)
         self.combo_clave.currentIndexChanged.connect(self._al_cambiar_clave)
@@ -663,7 +716,7 @@ class Ventana(QMainWindow):
             spin.valueChanged.connect(self._programar_guardado)
         for casilla in (
             self.casilla_notas, self.casilla_indice, self.casilla_cierre,
-            self.casilla_figuras, self.casilla_guion, self.casilla_color,
+            self.casilla_figuras, self.casilla_hueco, self.casilla_guion, self.casilla_color,
         ):
             casilla.toggled.connect(self._programar_guardado)
 
@@ -707,6 +760,9 @@ class Ventana(QMainWindow):
         self.casilla_indice.setChecked(bool(a.obtener("indice")))
         self.casilla_cierre.setChecked(bool(a.obtener("cierre")))
         self.casilla_figuras.setChecked(bool(a.obtener("figuras")))
+        self.casilla_hueco.setChecked(bool(a.obtener("figuras_hueco")))
+        self.casilla_hueco.setEnabled(self.casilla_figuras.isChecked())
+        self.campo_instrucciones.setPlainText(str(a.obtener("instrucciones")))
         self.casilla_guion.setChecked(bool(a.obtener("guardar_guion")))
         self._cargar_color(str(a.obtener("color")), bool(a.obtener("usar_color")))
         self._cargando = False
@@ -730,6 +786,9 @@ class Ventana(QMainWindow):
                 "cierre": self.casilla_cierre.isChecked(),
                 "figuras": self.casilla_figuras.isChecked(),
                 "clave": self._clave_elegida(),
+                "figuras_hueco": self.casilla_hueco.isChecked(),
+                "instrucciones": self.campo_instrucciones.toPlainText().strip(),
+                "perfil": self.combo_perfil.currentText(),
                 "guardar_guion": self.casilla_guion.isChecked(),
                 "plantilla": self._plantilla_elegida(),
                 "paginas": self.campo_paginas.text().strip(),
@@ -915,6 +974,106 @@ class Ventana(QMainWindow):
         self._hilo_clave = None
         self._comprobador = None
 
+    def _actualizar_limite_modelo(self, *_) -> None:
+        """Enseña el tope de salida del modelo elegido y ajusta el campo."""
+        modelo = self.combo_modelo.currentText().strip()
+        # Sin preguntar a la API: la tabla local basta para informar y no
+        # bloquea la ventana. El motor consulta el valor real al convertir.
+        tope = nucleo.max_tokens_del_modelo(modelo, preguntar=False)
+        self.spin_tokens.setMaximum(tope)
+        # Cada número se formatea por separado: hacer un replace sobre la frase
+        # entera convertiría también la coma que separa los dos precios.
+        miles = f"{tope:,}".replace(",", ".")
+        tarifa = nucleo.PRECIOS.get(modelo)
+        precio = ""
+        if tarifa:
+            entrada = f"{tarifa[0]:.2f}".replace(".", ",")
+            salida = f"{tarifa[1]:.2f}".replace(".", ",")
+            precio = f" · {entrada} $/M de entrada y {salida} $/M de salida"
+        self.ayuda_tokens.setText(
+            f"{modelo or 'Este modelo'} admite hasta {miles} tokens de salida por llamada{precio}"
+        )
+
+    def recargar_perfiles(self) -> None:
+        """Rehace el desplegable de perfiles de redacción."""
+        elegido = self.combo_perfil.currentText() or str(self.ajustes.obtener("perfil"))
+        estaba_cargando, self._cargando = self._cargando, True
+        try:
+            self.combo_perfil.clear()
+            self.combo_perfil.addItem(SIN_PERFIL)
+            for nombre in nucleo.perfiles_disponibles():
+                self.combo_perfil.addItem(nombre)
+            if elegido:
+                indice = self.combo_perfil.findText(elegido)
+                self.combo_perfil.setCurrentIndex(max(0, indice))
+        finally:
+            self._cargando = estaba_cargando
+
+    def _al_elegir_perfil(self, *_) -> None:
+        """Vuelca el perfil elegido en público, tono, idioma y encargo."""
+        if self._cargando:
+            return
+        nombre = self.combo_perfil.currentText()
+        if nombre == SIN_PERFIL:
+            return
+        try:
+            perfil = nucleo.cargar_perfil(nombre)
+        except ErrorDeUso as exc:
+            QMessageBox.warning(self, "Perfil", str(exc))
+            return
+        if perfil.idioma:
+            self.campo_idioma.setText(perfil.idioma)
+        if perfil.publico:
+            self.campo_publico.setText(perfil.publico)
+        if perfil.tono:
+            self.campo_tono.setText(perfil.tono)
+        self.campo_instrucciones.setPlainText(perfil.instrucciones)
+        self.statusBar().showMessage(f"Perfil «{nombre}» aplicado", 4000)
+
+    def guardar_perfil(self) -> None:
+        """Guarda público, tono, idioma y encargo con el nombre que se indique."""
+        actual = self.combo_perfil.currentText()
+        sugerido = "" if actual == SIN_PERFIL else actual
+        nombre, aceptado = QInputDialog.getText(
+            self, "Guardar perfil", "Nombre del perfil:", text=sugerido
+        )
+        if not aceptado or not nombre.strip():
+            return
+        perfil = nucleo.Perfil(
+            nombre=nombre.strip(),
+            descripcion=self.campo_publico.text().strip()[:80],
+            idioma=self.campo_idioma.text().strip(),
+            publico=self.campo_publico.text().strip(),
+            tono=self.campo_tono.text().strip(),
+            instrucciones=self.campo_instrucciones.toPlainText().strip(),
+        )
+        try:
+            nucleo.DIR_PLANTILLAS = self.ajustes.carpeta("carpeta_plantillas")
+            ruta = nucleo.guardar_perfil(perfil)
+        except ErrorDeUso as exc:
+            QMessageBox.warning(self, "Perfil", str(exc))
+            return
+        self.recargar_perfiles()
+        indice = self.combo_perfil.findText(ruta.stem)
+        if indice >= 0:
+            self.combo_perfil.setCurrentIndex(indice)
+        self.statusBar().showMessage(f"Perfil guardado en {ruta}", 6000)
+
+    def borrar_perfil(self) -> None:
+        """Quita el perfil elegido."""
+        nombre = self.combo_perfil.currentText()
+        if nombre == SIN_PERFIL:
+            return
+        if (
+            QMessageBox.question(self, "Borrar perfil", f"¿Quito el perfil «{nombre}»?")
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        nucleo.DIR_PLANTILLAS = self.ajustes.carpeta("carpeta_plantillas")
+        if nucleo.borrar_perfil(nombre):
+            self.recargar_perfiles()
+            self.statusBar().showMessage(f"Perfil «{nombre}» borrado", 4000)
+
     def abrir_carpeta_plantillas(self) -> None:
         carpeta = self.ajustes.carpeta("carpeta_plantillas")
         if not carpeta.is_dir():
@@ -1015,7 +1174,10 @@ class Ventana(QMainWindow):
             if not casilla.isChecked():
                 partes.append(opcion)
         if self.casilla_figuras.isChecked():
-            partes.append("--figuras")
+            partes.append("--figuras-hueco" if self.casilla_hueco.isChecked() else "--figuras")
+        encargo = self.campo_instrucciones.toPlainText().strip()
+        if encargo:
+            partes.append(f'--instrucciones "{encargo}"')
         if self.casilla_guion.isChecked():
             partes.append("--guion-salida guion.json")
         return " \\\n  ".join(partes)
@@ -1047,6 +1209,8 @@ class Ventana(QMainWindow):
             indice=self.casilla_indice.isChecked(),
             cierre=self.casilla_cierre.isChecked(),
             figuras=self.casilla_figuras.isChecked(),
+            figuras_hueco=self.casilla_hueco.isChecked() and self.casilla_figuras.isChecked(),
+            instrucciones=self.campo_instrucciones.toPlainText().strip(),
             plantilla=self._plantilla_elegida(),
             color=self.color_elegido,
             contrasena=self.campo_contrasena.text(),
@@ -1261,6 +1425,8 @@ class Ventana(QMainWindow):
             )
             self._al_registrar(f"  {salida.parent}")
             self._al_registrar(f"  {resultado.get('uso', '')}")
+            if resultado.get("coste"):
+                self._al_registrar(f"  {resultado['coste']}")
             self._al_registrar("  Revisa el resultado: lo ha redactado un modelo de lenguaje.")
             self._poner_estado(
                 f"Listo · {resultado.get('diapositivas', 0)} diapositivas en {resultado.get('segundos', 0)} s",
@@ -1325,13 +1491,34 @@ class Ventana(QMainWindow):
             pantalla = self.screen() or QApplication.primaryScreen()
             if pantalla is not None and pantalla.availableGeometry().contains(self.frameGeometry()):
                 return  # cabe en la pantalla actual: se respeta
+        ancho, alto = self._tamano_preferido()
         pantalla = QApplication.primaryScreen()
         disponible = pantalla.availableGeometry() if pantalla is not None else None
-        ancho, alto = 1390, 820
-        if disponible is not None:
+        if disponible is not None:  # la pantalla manda sobre lo que pida el formulario
             ancho = min(ancho, disponible.width() - 60)
             alto = min(alto, disponible.height() - 60)
         self.resize(max(ancho, self.minimumWidth()), max(alto, self.minimumHeight()))
+
+    def _tamano_preferido(self) -> tuple[int, int]:
+        """
+        Tamaño con el que debería abrirse para que quepa todo.
+
+        Se parte de lo que pide el formulario, no de un número fijo: así, al
+        añadir una fila, la ventana crece sola en vez de sacar una barra de
+        desplazamiento. El recorte a la pantalla se hace aparte, para poder
+        comprobar la maqueta sin depender del monitor.
+        """
+        # El sizeHint de la ventana no ve dentro del área de desplazamiento
+        # (una QScrollArea pide muy poco a propósito), así que se le pregunta
+        # al formulario de dentro y se le suma el resto de la ventana: el
+        # panel de registro a la derecha y las barras de arriba y abajo.
+        formulario = self.area_parametros.widget().sizeHint()
+        # El margen extra no es decorativo: a la anchura real algunas etiquetas
+        # envuelven en dos líneas y el formulario crece un poco respecto a lo
+        # que pide en frío. Sin ese aire aparecería una barra por doce píxeles.
+        ancho = formulario.width() + 40 + max(390, self.division.sizes()[1])
+        alto = formulario.height() + 85
+        return (max(1390, min(ancho, 1600)), max(820, min(alto, 1000)))
 
     def dragEnterEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
         if evento.mimeData().hasUrls() and any(

@@ -64,6 +64,7 @@ try:
     from pypdf import PdfReader, PdfWriter
     from pptx import Presentation
     from pptx.dml.color import RGBColor
+    from pptx.enum.dml import MSO_LINE
     from pptx.enum.shapes import MSO_SHAPE
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
     from pptx.util import Emu, Inches, Pt
@@ -107,6 +108,36 @@ EFFORT: str | None = "high"  # None = usar el valor por defecto del modelo
 
 MAX_TOKENS: int = 16_000  # tope de salida por llamada (incluye el pensamiento)
 MAX_TOKENS_TECHO: int = 64_000  # tope al reintentar una respuesta truncada
+
+# Tope de salida de cada modelo. El valor de verdad lo da la propia API
+# (`/v1/models` devuelve «max_tokens»), que es lo que se consulta en cuanto hay
+# clave; esta tabla es solo el respaldo para cuando no se puede preguntar.
+MAX_TOKENS_MODELO: Final[dict[str, int]] = {
+    "claude-opus-5-5": 128_000,
+    "claude-opus-5": 128_000,
+    "claude-sonnet-5-5": 128_000,
+    "claude-sonnet-5": 128_000,
+    "claude-haiku-5-5": 128_000,
+    "claude-fable-5-2": 128_000,
+}
+MAX_TOKENS_RESPALDO: Final[int] = 64_000  # para un modelo que no esté en la tabla
+
+# ── 1.2 bis Precios, para estimar el coste ───────────────────────────────────
+# Dólares por millón de tokens: (entrada, salida, caché escrita, caché leída).
+# Tarifa de claude.com/pricing consultada el 3 de diciembre de 2026; los precios
+# cambian, así que el coste se presenta siempre como aproximado. Si cambian,
+# basta con corregir esta tabla y la fecha de al lado.
+FECHA_TARIFA: Final[str] = "3-12-2026"
+PRECIOS: Final[dict[str, tuple[float, float, float, float]]] = {
+    "claude-opus-5-5": (4.0, 20.0, 5.0, 0.20),
+    "claude-opus-5": (5.0, 25.0, 6.25, 0.50),
+    "claude-sonnet-5-5": (2.0, 10.0, 2.50, 0.10),
+    "claude-sonnet-5": (2.0, 10.0, 2.50, 0.20),
+    "claude-haiku-5-5": (0.10, 0.50, 0.125, 0.01),  # tarifa de peticiones ≤100K
+    "claude-fable-5-2": (8.0, 40.0, 10.0, 0.20),
+}
+# Si se rellena, el coste se muestra también en euros (p. ej. 0.92 = 1 USD).
+CAMBIO_EUR: float | None = None
 
 # Solo se envían si el modelo elegido es antiguo. None = no enviar.
 PARAMETROS_LEGADO: Final[dict[str, float | int | None]] = {
@@ -393,6 +424,37 @@ class Contador:
             f"caché escrita {self.cache_escritura:,} · leída {self.cache_lectura:,}"
         ).replace(",", ".")
 
+    def coste(self, modelo: str) -> float | None:
+        """
+        Coste aproximado en dólares, o None si no se conoce la tarifa.
+
+        La caché leída es mucho más barata que la entrada normal, y por eso se
+        cuenta aparte: en una conversión de varios lotes es la mayor parte.
+        """
+        tarifa = PRECIOS.get(modelo)
+        if tarifa is None:
+            return None
+        entrada, salida, escritura, lectura = tarifa
+        return (
+            self.entrada * entrada
+            + self.salida * salida
+            + self.cache_escritura * escritura
+            + self.cache_lectura * lectura
+        ) / 1_000_000
+
+    def coste_escrito(self, modelo: str) -> str:
+        """El coste, listo para enseñarlo; cadena vacía si no se sabe."""
+        dolares = self.coste(modelo)
+        if dolares is None:
+            return ""
+        if dolares < 0.01:
+            texto = "menos de 0,01 $"
+        else:
+            texto = f"{dolares:.2f} $".replace(".", ",")
+            if CAMBIO_EUR:
+                texto += f" (~{dolares * CAMBIO_EUR:.2f} €".replace(".", ",") + ")"
+        return f"coste aproximado {texto} · tarifa de {FECHA_TARIFA}"
+
 
 @dataclass(slots=True)
 class Config:
@@ -414,6 +476,8 @@ class Config:
     indice: bool = INCLUIR_INDICE
     cierre: bool = INCLUIR_CIERRE
     figuras: bool = INCLUIR_FIGURAS
+    figuras_hueco: bool = False  # dejar un marco vacío en vez de la imagen
+    instrucciones: str = ""  # encargo libre que se añade al prompt
     plantilla: Plantilla = field(default_factory=Plantilla)
     color: str = ""  # si se indica, sustituye al color principal de la plantilla
     guion_salida: Path | None = None
@@ -461,6 +525,11 @@ def configurar_registro(verboso: bool) -> None:
         stream=sys.stdout,
     )
     logging.getLogger("anthropic").setLevel(logging.WARNING)
+    # httpx registra cada petición en INFO. Según el entorno el registro se
+    # llama «httpx», «httpx2» o «httpcore», así que se callan todos.
+    for nombre in logging.root.manager.loggerDict:
+        if nombre.startswith(("httpx", "httpcore")):
+            logging.getLogger(nombre).setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
@@ -679,6 +748,53 @@ def elegir_clave(nombre: str = "") -> ClaveApi:
     raise ErrorDeUso(f"No encuentro ninguna clave que se llame «{nombre}».\nDisponibles:\n{lista}")
 
 
+_limites: dict[str, int] = {}
+
+
+def max_tokens_del_modelo(modelo: str, clave: str = "", preguntar: bool = True) -> int:
+    """
+    Tope de tokens de salida que admite el modelo.
+
+    Lo sabe la propia API: `/v1/models` devuelve «max_tokens» de cada modelo.
+    Se consulta una vez por sesión (no gasta tokens) y se guarda en caché; si
+    no hay clave o la consulta falla, se usa la tabla local, que puede
+    quedarse corta cuando salga un modelo nuevo.
+    """
+    if modelo in _limites:
+        return _limites[modelo]
+
+    if preguntar:
+        try:
+            elegida = elegir_clave(clave)
+            cliente = anthropic.Anthropic(api_key=elegida.valor, timeout=20.0, max_retries=1)
+            for ficha in cliente.models.list(limit=100).data:
+                tope = getattr(ficha, "max_tokens", None)
+                if tope:
+                    _limites[str(ficha.id)] = int(tope)
+            if modelo in _limites:
+                log.debug("Tope de %s según la API: %d tokens", modelo, _limites[modelo])
+                return _limites[modelo]
+        except Exception as exc:  # noqa: BLE001 - sin red o sin clave: tabla local
+            log.debug("No he podido preguntar los límites a la API: %s", exc)
+
+    tope = MAX_TOKENS_MODELO.get(modelo, MAX_TOKENS_RESPALDO)
+    _limites[modelo] = tope
+    return tope
+
+
+def ajustar_max_tokens(cfg: Config) -> None:
+    """Baja `max_tokens` si se pasa del tope del modelo, avisando una vez."""
+    tope = max_tokens_del_modelo(cfg.modelo, cfg.clave)
+    if cfg.max_tokens > tope:
+        log.warning(
+            "⚠ %s admite como mucho %s tokens de salida por llamada; bajo el tope de %s a ese valor.",
+            cfg.modelo,
+            f"{tope:,}".replace(",", "."),
+            f"{cfg.max_tokens:,}".replace(",", "."),
+        )
+        cfg.max_tokens = tope
+
+
 def comprobar_clave(clave: str) -> tuple[bool, str]:
     """
     Pregunta a la API si la clave sirve, sin gastar tokens.
@@ -707,7 +823,133 @@ def comprobar_clave(clave: str) -> tuple[bool, str]:
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
-# ║ 3 ter. PLANTILLAS                                                        ║
+# ║ 3 quater. PERFILES DE REDACCIÓN                                          ║
+# ╚═══════════════════════════════════════════════════════════════════════════╝
+#
+# Una plantilla dice cómo se ve la presentación; un perfil, cómo está escrita:
+# para quién, con qué tono y con qué encargo concreto. Son los parámetros que
+# se repiten clase tras clase («alumnos de primero, sin base previa», «máster,
+# con criterio de diseño») y que, escribiéndolos a mano cada vez, acaban
+# saliendo distintos.
+#
+# Se guardan como JSON junto a las plantillas, para que viajen con ellas.
+
+
+@dataclass(slots=True)
+class Perfil:
+    """Para quién y cómo se redacta: lo que no decide la plantilla."""
+
+    nombre: str = ""
+    descripcion: str = ""
+    idioma: str = ""
+    publico: str = ""
+    tono: str = ""
+    instrucciones: str = ""  # encargo libre que se añade al prompt
+
+    @classmethod
+    def desde_json(cls, datos: dict[str, Any], nombre: str) -> Perfil:
+        return cls(
+            nombre=str(datos.get("nombre") or nombre),
+            descripcion=str(datos.get("descripcion") or ""),
+            idioma=str(datos.get("idioma") or ""),
+            publico=str(datos.get("publico") or ""),
+            tono=str(datos.get("tono") or ""),
+            instrucciones=str(datos.get("instrucciones") or ""),
+        )
+
+    def a_json(self) -> dict[str, str]:
+        return {
+            "nombre": self.nombre,
+            "descripcion": self.descripcion,
+            "idioma": self.idioma,
+            "publico": self.publico,
+            "tono": self.tono,
+            "instrucciones": self.instrucciones,
+        }
+
+    def aplicar(self, cfg: Config) -> None:
+        """Vuelca el perfil en la configuración, sin pisar lo que esté vacío."""
+        if self.idioma:
+            cfg.idioma = self.idioma
+        if self.publico:
+            cfg.publico = self.publico
+        if self.tono:
+            cfg.tono = self.tono
+        if self.instrucciones:
+            cfg.instrucciones = self.instrucciones
+
+
+def carpeta_perfiles() -> Path:
+    """Dónde viven los perfiles: junto a las plantillas."""
+    carpeta = DIR_PLANTILLAS.expanduser() / "perfiles"
+    return carpeta if carpeta.parent.is_dir() else DIR_PLANTILLAS_LOCAL / "perfiles"
+
+
+def perfiles_disponibles() -> dict[str, Path]:
+    """Nombre → ruta de los perfiles guardados."""
+    encontrados: dict[str, Path] = {}
+    for carpeta in (carpeta_perfiles(), DIR_PLANTILLAS_LOCAL / "perfiles"):
+        if carpeta.is_dir():
+            for ruta in sorted(carpeta.glob("*.json")):
+                encontrados.setdefault(ruta.stem, ruta)
+    return encontrados
+
+
+def cargar_perfil(nombre: str) -> Perfil:
+    """Carga un perfil por nombre o por ruta."""
+    if not nombre:
+        return Perfil()
+    candidatas = [Path(nombre).expanduser()]
+    for carpeta in (carpeta_perfiles(), DIR_PLANTILLAS_LOCAL / "perfiles"):
+        candidatas += [carpeta / nombre, carpeta / f"{nombre}.json"]
+    ruta = next((c for c in candidatas if c.is_file()), None)
+    if ruta is None:
+        disponibles = ", ".join(perfiles_disponibles()) or "ninguno"
+        raise ErrorDeUso(
+            f"No encuentro el perfil «{nombre}».\nDisponibles: {disponibles}.\n"
+            f"Se buscan en {carpeta_perfiles()}."
+        )
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ErrorDeUso(f"El perfil «{ruta.name}» no es un JSON válido: {exc}") from exc
+    if not isinstance(datos, dict):
+        raise ErrorDeUso(f"El perfil «{ruta.name}» debería ser un objeto JSON.")
+    return Perfil.desde_json(datos, ruta.stem)
+
+
+def guardar_perfil(perfil: Perfil, destino: Path | None = None) -> Path:
+    """Guarda un perfil con el nombre que lleve dentro."""
+    nombre = re.sub(r"[^a-z0-9]+", "-", perfil.nombre.lower()).strip("-")
+    if not nombre:
+        raise ErrorDeUso("El perfil necesita un nombre.")
+    carpeta = destino or carpeta_perfiles()
+    try:
+        carpeta.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        carpeta = DIR_PLANTILLAS_LOCAL / "perfiles"
+        carpeta.mkdir(parents=True, exist_ok=True)
+    ruta = carpeta / f"{nombre}.json"
+    ruta.write_text(
+        json.dumps(perfil.a_json(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return ruta
+
+
+def borrar_perfil(nombre: str) -> bool:
+    """Quita un perfil guardado. Devuelve si había algo que borrar."""
+    ruta = perfiles_disponibles().get(nombre)
+    if ruta is None:
+        return False
+    try:
+        ruta.unlink()
+    except OSError:
+        return False
+    return True
+
+
+# ╔═══════════════════════════════════════════════════════════════════════════╗
+# ║ 3 quinquies. PLANTILLAS                                                  ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
 
@@ -1969,6 +2211,14 @@ ESQUEMA_MARCO: Final[dict[str, Any]] = {
 
 def prompt_sistema(cfg: Config) -> str:
     """Instrucciones fijas. Se marcan para caché: se repiten en cada lote."""
+    # El encargo del perfil va al final, donde pesa más, y con una regla propia
+    # para que quede claro que manda sobre las anteriores si se contradicen.
+    encargo = ""
+    if cfg.instrucciones.strip():
+        encargo = (
+            "\n12. Encargo concreto para esta presentación, por encima de lo anterior "
+            f"si algo se contradice:\n    {cfg.instrucciones.strip()}"
+        )
     return f"""Eres un especialista en convertir documentación técnica y académica en
 presentaciones que se entienden de un vistazo. Trabajas sobre un PDF y devuelves el
 guion de las diapositivas.
@@ -2001,7 +2251,8 @@ REGLAS
 10. {"Las figuras del PDF se recortarán y se pondrán en la diapositiva, así que NO las describas («el esquema muestra tres capas», «en la figura se ve…»): escribe directamente lo que enseñan, como afirmaciones que se sostengan solas." if cfg.figuras else "Si el PDF trae figuras, tablas o esquemas relevantes, cuenta lo que enseñan y lo que se concluye de ellos («el kernel es el único que accede al hardware»), no que existen («el esquema muestra tres capas»): quien lea la diapositiva no verá la imagen."}
 11. En «remate», una frase que cierre la diapositiva: la conclusión, el criterio
     o la advertencia que debe quedar. No repitas el título ni resumas los puntos;
-    di lo que se sigue de ellos. Déjalo vacío en «seccion» y en «cita»."""
+    di lo que se sigue de ellos. Déjalo vacío en «seccion» y en «cita».
+{encargo}"""
 
 
 def prompt_lote(
@@ -2528,6 +2779,7 @@ class ConstructorPptx:
         self.presentacion.slide_height = Inches(self.alto)
 
         self.numero: int = 0  # número visible de diapositiva
+        self.figuras_puestas: int = 0  # figuras que han acabado en una diapositiva
         self.titulo_presentacion: str = ""  # para el pie; se fija en construir()
 
     # ── Primitivas de dibujo ────────────────────────────────────────────────
@@ -2942,6 +3194,7 @@ class ConstructorPptx:
                 y,
                 ancho_total - ancho_cuerpo - 0.35,
                 alto_cuerpo,
+                diapositiva.pagina,
             )
         self._pie(slide)
         self._notas(slide, diapositiva.notas)
@@ -3097,20 +3350,62 @@ class ConstructorPptx:
         )
         self._pie(slide, oscuro=oscuro)
 
-    def _insertar_figura(self, slide, datos: bytes, x: float, y: float, ancho: float, alto: float) -> None:
+    def _insertar_figura(
+        self, slide, datos: bytes, x: float, y: float, ancho: float, alto: float, pagina: int = 0
+    ) -> None:
         """Coloca una imagen dentro del hueco dado, conservando su proporción."""
         proporcion = _proporcion(datos)
         ancho_final = min(ancho, alto / proporcion) if proporcion else ancho
         alto_final = ancho_final * proporcion
+        izquierda = x + (ancho - ancho_final) / 2
+        arriba = y + (alto - alto_final) / 2
+
+        self.figuras_puestas += 1
+        if self.cfg.figuras_hueco:
+            self._hueco_de_figura(slide, izquierda, arriba, ancho_final, alto_final, pagina)
+            return
         try:
             slide.shapes.add_picture(
                 io.BytesIO(datos),
-                Inches(x + (ancho - ancho_final) / 2),
-                Inches(y + (alto - alto_final) / 2),
+                Inches(izquierda),
+                Inches(arriba),
                 width=Inches(ancho_final),
             )
         except Exception as exc:  # noqa: BLE001 - imagen que python-pptx no acepta
             log.debug("No he podido insertar una figura: %s", exc)
+
+    def _hueco_de_figura(
+        self, slide, x: float, y: float, ancho: float, alto: float, pagina: int
+    ) -> None:
+        """
+        Marco vacío con la forma y el sitio que tendría la figura.
+
+        Para quien prefiere pegar la imagen a mano —porque la quiere en mejor
+        calidad, porque la va a rehacer o porque no quiere copiar la del PDF—,
+        pero sin perder la maqueta: el hueco ya tiene la proporción correcta y
+        dice de qué página sale.
+        """
+        forma = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(ancho), Inches(alto)
+        )
+        forma.fill.solid()
+        forma.fill.fore_color.rgb = rgb(self.p.color("tarjeta"))
+        forma.line.color.rgb = rgb(self.p.color("acento"))
+        forma.line.width = Pt(1.25)
+        forma.line.dash_style = MSO_LINE.DASH
+        forma.shadow.inherit = False
+
+        marco = forma.text_frame
+        marco.word_wrap = True
+        marco.vertical_anchor = MSO_ANCHOR.MIDDLE
+        self._escribir(
+            marco.paragraphs[0],
+            f"Figura · página {pagina}" if pagina else "Figura",
+            tamano=max(10, self.p.tam("pie") + 2),
+            color=self.p.color("texto_suave"),
+            fuente=self.p.fuente("cuerpo"),
+            alineacion=PP_ALIGN.CENTER,
+        )
 
     # ── Montaje y guardado ──────────────────────────────────────────────────
 
@@ -3145,8 +3440,15 @@ class ConstructorPptx:
             self.cierre(guion.cierre_titulo, guion.cierre_puntos)
 
         if self.cfg.figuras:
-            if usadas:
-                log.info("   %d figura(s) del PDF llevada(s) a las diapositivas", len(usadas))
+            que = "hueco(s) de figura" if self.cfg.figuras_hueco else "figura(s) del PDF"
+            if self.figuras_puestas:
+                log.info("   %d %s en las diapositivas", self.figuras_puestas, que)
+            elif usadas:
+                log.info(
+                    "   Se han encontrado %d figura(s), pero ninguna diapositiva de contenido "
+                    "venía de esas páginas",
+                    len(usadas),
+                )
             else:
                 log.info("   Sin figuras aprovechables en las páginas de origen")
 
@@ -3262,6 +3564,52 @@ def listar_claves() -> int:
     return 0
 
 
+def listar_perfiles() -> int:
+    """Muestra los perfiles de redacción guardados."""
+    disponibles = perfiles_disponibles()
+    if not disponibles:
+        print(
+            "\nNo hay ningún perfil guardado todavía. Para crear uno:\n"
+            '  python pdf_a_pptx.py --guardar-perfil primero \\\n'
+            '      --publico "alumnos de primero, sin base previa" \\\n'
+            '      --tono "divulgativo, con ejemplos cotidianos"\n'
+        )
+        return 0
+    print("\nPerfiles de redacción (--perfil <nombre>):\n")
+    for nombre in disponibles:
+        perfil = cargar_perfil(nombre)
+        print(f"  {nombre}")
+        if perfil.descripcion:
+            print(f"      {perfil.descripcion}")
+        for etiqueta, valor in (
+            ("público", perfil.publico),
+            ("tono", perfil.tono),
+            ("idioma", perfil.idioma),
+            ("encargo", perfil.instrucciones),
+        ):
+            if valor:
+                recorte = valor if len(valor) <= 90 else valor[:87] + "…"
+                print(f"      {etiqueta}: {recorte}")
+    print(f"\n  Se guardan en {carpeta_perfiles()}\n")
+    return 0
+
+
+def guardar_perfil_desde_argumentos(args: argparse.Namespace) -> int:
+    """Crea un perfil con el público, el tono y el encargo de la orden."""
+    perfil = Perfil(
+        nombre=args.guardar_perfil,
+        descripcion=args.instrucciones[:80] if args.instrucciones else "",
+        idioma=args.idioma,
+        publico=args.publico,
+        tono=args.tono,
+        instrucciones=args.instrucciones,
+    )
+    ruta = guardar_perfil(perfil)
+    print(f"\nPerfil «{perfil.nombre}» guardado en {ruta}")
+    print(f"Úsalo con:  python pdf_a_pptx.py apunte.pdf --perfil {ruta.stem}\n")
+    return 0
+
+
 def comprobar_clave_elegida(nombre: str) -> int:
     """Comprueba contra la API que la clave elegida sirve. No gasta tokens."""
     print(f"\nComprobando {nombre or 'la clave preferida'}…")
@@ -3273,9 +3621,16 @@ def comprobar_clave_elegida(nombre: str) -> int:
 def listar_modelos(clave: str = "") -> int:
     """Muestra el catálogo local y, si hay clave, los modelos reales de la cuenta."""
     print("\nCatálogo del script (--modelo <identificador>):\n")
+    print(f"  {'modelo':22} {'máx. salida':>12}  {'$/M entrada':>11}  {'$/M salida':>10}")
     for nombre, descripcion in MODELOS.items():
         marca = " ← por defecto" if nombre == MODELO else ""
-        print(f"  {nombre:22} {descripcion}{marca}")
+        tope = max_tokens_del_modelo(nombre, clave, preguntar=(nombre == MODELO))
+        tarifa = PRECIOS.get(nombre)
+        precios = f"{tarifa[0]:>11.2f}  {tarifa[1]:>10.2f}" if tarifa else f"{'?':>11}  {'?':>10}"
+        tope_texto = f"{tope:,}".replace(",", ".")
+        print(f"  {nombre:22} {tope_texto:>12}  {precios}")
+        print(f"  {'':22} {descripcion}{marca}")
+    print(f"\n  Tarifa de {FECHA_TARIFA}, en dólares por millón de tokens (claude.com/pricing).")
 
     print("\nModelos activos en tu cuenta:\n")
     try:
@@ -3456,6 +3811,20 @@ def construir_parser() -> argparse.ArgumentParser:
     g.add_argument("--sin-indice", action="store_true", help="no incluir diapositiva de índice")
     g.add_argument("--sin-cierre", action="store_true", help="no incluir diapositiva final")
     g.add_argument("--figuras", action="store_true", help="llevar imágenes del PDF a las diapositivas")
+    g.add_argument(
+        "--figuras-hueco",
+        action="store_true",
+        help="en vez de la imagen, deja un marco vacío con su forma para pegarla a mano",
+    )
+    g.add_argument("--perfil", default="", help="perfil de redacción guardado (público, tono, encargo)")
+    g.add_argument("--listar-perfiles", action="store_true", help="muestra los perfiles guardados y termina")
+    g.add_argument(
+        "--guardar-perfil",
+        metavar="NOMBRE",
+        default="",
+        help="guarda --idioma/--publico/--tono/--instrucciones como perfil con ese nombre y termina",
+    )
+    g.add_argument("--instrucciones", default="", help="encargo libre que se añade al prompt")
 
     g = parser.add_argument_group("diseño y salida")
     g.add_argument(
@@ -3495,13 +3864,29 @@ def configurar(args: argparse.Namespace) -> Config:
         notas=not args.sin_notas,
         indice=not args.sin_indice,
         cierre=not args.sin_cierre,
-        figuras=args.figuras,
+        figuras=args.figuras or args.figuras_hueco,
+        figuras_hueco=args.figuras_hueco,
+        instrucciones=args.instrucciones,
         plantilla=cargar_plantilla(args.plantilla),
         color=args.color,
         guion_salida=args.guion_salida,
         contrasena=args.contrasena,
         clave=args.clave,
     )
+
+    # El perfil rellena lo que no se haya pedido explícitamente: lo que se
+    # escribe en la orden manda sobre lo guardado.
+    if args.perfil:
+        perfil = cargar_perfil(args.perfil)
+        if args.idioma == IDIOMA:
+            cfg.idioma = perfil.idioma or cfg.idioma
+        if args.publico == PUBLICO:
+            cfg.publico = perfil.publico or cfg.publico
+        if args.tono == TONO:
+            cfg.tono = perfil.tono or cfg.tono
+        if not args.instrucciones:
+            cfg.instrucciones = perfil.instrucciones
+        log.info("Perfil «%s»: %s", perfil.nombre, perfil.descripcion or "sin descripción")
 
     if cfg.max_tokens < 1000:
         raise ErrorDeUso("--max-tokens debe ser al menos 1000.")
@@ -3559,6 +3944,7 @@ def ejecutar(cfg: Config) -> int:
         " (parece escaneado)" if info.parece_escaneado else "",
     )
     modo = decidir_modo(info, cfg.modo)
+    ajustar_max_tokens(cfg)
 
     inicio = time.monotonic()
     cliente = crear_cliente(cfg.clave)
@@ -3581,6 +3967,9 @@ def ejecutar(cfg: Config) -> int:
         salida.parent,
         cfg.contador.resumen(),
     )
+    coste = cfg.contador.coste_escrito(cfg.modelo)
+    if coste:
+        log.info("  %s", coste)
     log.info("  Revisa el resultado antes de usarlo: lo ha redactado un modelo de lenguaje.")
     return 0
 
@@ -3595,6 +3984,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.listar_claves:
             return listar_claves()
+        if args.listar_perfiles:
+            return listar_perfiles()
+        if args.guardar_perfil:
+            return guardar_perfil_desde_argumentos(args)
         if args.comprobar_clave:
             return comprobar_clave_elegida(args.clave)
         if args.listar_modelos:
