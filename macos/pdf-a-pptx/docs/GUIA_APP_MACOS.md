@@ -196,6 +196,50 @@ texto y ya está — una miniatura nunca debe impedir montar la presentación.
 
 ---
 
+## 9 quater. La galería: el segundo hilo de la app
+
+`galeria.py` es el único sitio, aparte de `trabajador.py`, donde la app lanza un
+`QThread`. El motivo es el mismo: `catalogo_de_figuras()` rasteriza cada región de cada
+página a 200 ppp, y en un PDF de cincuenta páginas eso son varios segundos con la ventana
+congelada si se hace en el hilo de la interfaz.
+
+El patrón es el de siempre —worker `QObject` movido al hilo, señales `progreso`,
+`terminado` y `fallo`—, con dos detalles propios:
+
+- El diálogo se puede **cerrar mientras busca**: `closeEvent` avisa al buscador, pide al
+  hilo que termine y lo espera con un tope. Sin ese `wait`, Qt destruye el `QThread` con
+  el hilo todavía corriendo y lo dice por consola.
+- `nucleo.Cancelado` no es un fallo: el buscador emite `terminado` con la lista vacía.
+
+**Las decisiones viajan por huella, no por posición.** Descartar «la segunda figura de la
+página 7» se rompe en cuanto cambia el umbral de detección o se reanaliza el PDF. La
+huella es el dHash que el motor ya calcula para no repetir figuras, y se compara con
+`nucleo.misma_figura()` (con holgura: dos rasterizaciones de la misma región no dan el
+mismo número exacto). De ahí que `Config.figuras_excluidas` sea un `set[int]` y
+`Config.figuras_elegidas` un `dict[página, huella]`.
+
+La ventana olvida esas decisiones al cargar otro PDF, en `_al_cambiar_pdf`: eran de aquel
+documento y en este apuntarían a cualquier cosa.
+
+---
+
+## 9 quinquies. La previsión de coste: barata de calcular, por eso en vivo
+
+`nucleo.estimar_tokens()` no lee el PDF: solo usa el `InfoPdf` que ya está en memoria
+(páginas, media de caracteres) más los parámetros del formulario. Como cuesta microsegundos,
+`_actualizar_prevision()` se puede colgar directamente de las señales de los campos que la
+afectan —modelo, modo, páginas, lotes, cupos— sin temporizador ni hilo.
+
+Dos cosas que conviene respetar:
+
+- Si el rango de páginas no se entiende todavía (el usuario está escribiendo «1-»), la
+  línea se **vacía** en vez de enseñar un número que no corresponde a nada.
+- La previsión se construye con una `Config` nueva y desechable, no con la de la
+  conversión: aquí no hay plantilla que cargar ni clave que resolver, y pedirlas haría
+  lenta una línea que se recalcula con cada tecla.
+
+---
+
 ## 10. Pruebas
 
 No hay pruebas con `pytest` dentro de esta carpeta: se reutiliza el cliente de API simulado de `pruebas/probar.py` (en la raíz del repositorio de pruebas, fuera de este repositorio de código), que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales. La tarea **«Ejecutar las pruebas (motor + app)»** lo lanza.

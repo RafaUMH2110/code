@@ -98,7 +98,7 @@ class DialogoRepaso(QDialog):
         self.contrasena = contrasena
         self._cargando = False
         self._indice = -1
-        self._miniaturas: dict[int, QPixmap | None] = {}
+        self._miniaturas: dict[tuple[int, int], QPixmap | None] = {}
 
         self._construir()
         self._poblar_lista()
@@ -218,7 +218,21 @@ class DialogoRepaso(QDialog):
         formulario.addRow("Notas:", self.campo_notas)
 
         self.casilla_sin_figura = QCheckBox("En esta diapositiva no pongas figura")
-        formulario.addRow(self.casilla_sin_figura)
+        self.casilla_sin_figura.toggled.connect(self._al_cambiar_figura)
+        self.boton_figura = QPushButton("Elegir otra figura…")
+        self.boton_figura.setAutoDefault(False)
+        self.boton_figura.setToolTip(
+            "Si la página tiene varias figuras, elige cuál va en esta diapositiva"
+        )
+        self.boton_figura.clicked.connect(self.elegir_figura)
+        fila_figura = QHBoxLayout()
+        fila_figura.setContentsMargins(0, 0, 0, 0)
+        fila_figura.addWidget(self.casilla_sin_figura)
+        fila_figura.addStretch(1)
+        fila_figura.addWidget(self.boton_figura)
+        contenedor_figura = QWidget()
+        contenedor_figura.setLayout(fila_figura)
+        formulario.addRow(contenedor_figura)
 
         caja.addWidget(grupo)
 
@@ -300,6 +314,10 @@ class DialogoRepaso(QDialog):
             self.campo_notas.setPlainText(d.notas)
             self.casilla_sin_figura.setChecked(d.sin_figura)
             self.casilla_sin_figura.setVisible(self.con_figuras)
+            self.boton_figura.setVisible(self.con_figuras)
+            self.boton_figura.setEnabled(
+                self.con_figuras and self.pdf is not None and bool(d.pagina) and not d.sin_figura
+            )
         finally:
             self._cargando = False
         self._ajustar_a_tipo(d.tipo)
@@ -360,22 +378,26 @@ class DialogoRepaso(QDialog):
             self.figura.setText("Sin figura, por decisión tuya")
             estilo.atenuar(self.figura)
             return
-        mapa = self._miniatura(diapositiva.pagina)
+        mapa = self._miniatura(diapositiva.pagina, diapositiva.figura)
         if mapa is None:
             self.figura.setText(f"Sin figura aprovechable en la página {diapositiva.pagina}")
             estilo.atenuar(self.figura)
         else:
             self.figura.setPixmap(mapa)
 
-    def _miniatura(self, pagina: int) -> QPixmap | None:
+    def _miniatura(self, pagina: int, elegida: int = 0) -> QPixmap | None:
         """La figura de esa página, en pequeño y en caché."""
-        if pagina in self._miniaturas:
-            return self._miniaturas[pagina]
+        if (pagina, elegida) in self._miniaturas:
+            return self._miniaturas[(pagina, elegida)]
         mapa: QPixmap | None = None
         try:
             figuras = (
                 nucleo.figuras_de_pagina(self.pdf, pagina, self.contrasena) if self.pdf else []
             )
+            if elegida:
+                figuras = sorted(
+                    figuras, key=lambda f: not nucleo.misma_figura(f.huella, elegida)
+                )
             if figuras:
                 imagen = QImage.fromData(figuras[0].datos)
                 if not imagen.isNull():
@@ -387,8 +409,33 @@ class DialogoRepaso(QDialog):
                     )
         except Exception:  # noqa: BLE001 - la miniatura es un extra, nunca un fallo
             mapa = None
-        self._miniaturas[pagina] = mapa
+        self._miniaturas[(pagina, elegida)] = mapa
         return mapa
+
+    def _al_cambiar_figura(self, *_) -> None:
+        """«Sin figura» apaga el selector y cambia lo que se ve debajo."""
+        if self._cargando or not 0 <= self._indice < len(self.guion.diapositivas):
+            return
+        d = self.guion.diapositivas[self._indice]
+        d.sin_figura = self.casilla_sin_figura.isChecked()
+        self.boton_figura.setEnabled(
+            self.con_figuras and self.pdf is not None and bool(d.pagina) and not d.sin_figura
+        )
+        self._mostrar_figura(d)
+
+    def elegir_figura(self) -> None:
+        """Abre las figuras de esa página para escoger cuál lleva la diapositiva."""
+        if not 0 <= self._indice < len(self.guion.diapositivas) or self.pdf is None:
+            return
+        d = self.guion.diapositivas[self._indice]
+        if not d.pagina:
+            return
+        from galeria import DialogoElegirFigura
+
+        dialogo = DialogoElegirFigura(self, self.pdf, d.pagina, self.contrasena, d.figura)
+        if dialogo.exec():
+            d.figura = dialogo.elegida
+            self._mostrar_figura(d)
 
     # ── Orden y borrado ─────────────────────────────────────────────────────
 

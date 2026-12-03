@@ -57,6 +57,7 @@ from PySide6.QtWidgets import (
 import ajustes as aj
 import estilo
 from dialogos import DialogoNuevaPlantilla, DialogoPreferencias, mostrar_acerca_de
+from galeria import DialogoGaleria
 from repaso import DialogoRepaso
 from motor import MODELOS, ErrorDeUso, analizar_pdf, cargar_plantilla, plantillas_disponibles
 from motor import pdf_a_pptx as nucleo
@@ -113,6 +114,11 @@ class Ventana(QMainWindow):
         self._comprobador: ComprobadorClave | None = None
         self.ultima_salida: Path | None = None
         self.color_elegido = ""
+        # Decisiones tomadas en la galería de figuras, por huella. Se olvidan
+        # al cambiar de PDF: son de ese documento, no del formulario.
+        self.figuras_excluidas: set[int] = set()
+        self.figuras_elegidas: dict[int, int] = {}
+        self._info_pdf: Any = None  # InfoPdf del PDF cargado, para la previsión
 
         # Mientras se rellena el formulario desde las preferencias, los cambios
         # no deben volver a guardarse (y «plantilla» se vaciaría al recargar).
@@ -495,9 +501,22 @@ class Ventana(QMainWindow):
 
         for casilla in (self.casilla_notas, self.casilla_indice, self.casilla_cierre, self.casilla_figuras):
             formulario.addRow(casilla)
+        self.boton_galeria = QPushButton("Ver las figuras…")
+        self.boton_galeria.setAutoDefault(False)
+        self.boton_galeria.setToolTip(
+            "Enseña todas las figuras que se detectan en el PDF, con su página y su\n"
+            "puntuación, para descartar las que no sirvan y elegir la buena cuando\n"
+            "una página tiene varias. No gasta tokens."
+        )
+        self.boton_galeria.setEnabled(False)
+        self.boton_galeria.clicked.connect(self.ver_figuras)
+        self.casilla_figuras.toggled.connect(self._actualizar_boton_galeria)
+
         sangria = QHBoxLayout()
         sangria.addSpacing(22)
         sangria.addWidget(self.casilla_hueco)
+        sangria.addStretch(1)
+        sangria.addWidget(self.boton_galeria)
         formulario.addRow(sangria)
 
         grupo.setLayout(formulario)
@@ -532,6 +551,16 @@ class Ventana(QMainWindow):
         fila.addWidget(self.boton_guion, 1)
         fila.addWidget(self.boton_cancelar, 1)
         caja.addLayout(fila)
+
+        self.prevision = QLabel()
+        self.prevision.setWordWrap(True)
+        self.prevision.setToolTip(
+            "Cálculo local, sin llamar a la API: páginas, lotes y cupo de diapositivas.\n"
+            "Es una previsión, no un presupuesto. El coste real sale al terminar."
+        )
+        self._ajustar_alto(self.prevision)
+        estilo.atenuar(self.prevision)
+        caja.addWidget(self.prevision)
 
         self.estado = QLabel()
         self.estado.setTextFormat(Qt.TextFormat.RichText)
@@ -730,6 +759,13 @@ class Ventana(QMainWindow):
         ):
             casilla.toggled.connect(self._programar_guardado)
 
+        # Lo que cambia la previsión de coste: modelo, modo, páginas y cupos.
+        self.combo_modelo.currentTextChanged.connect(self._actualizar_prevision)
+        self.combo_modo.currentIndexChanged.connect(self._actualizar_prevision)
+        self.campo_paginas.textChanged.connect(self._actualizar_prevision)
+        for spin in (self.spin_tokens, self.spin_lote, self.spin_diapositivas):
+            spin.valueChanged.connect(self._actualizar_prevision)
+
     def _al_cambiar_clave(self, *_) -> None:
         if not self._cargando:
             self._actualizar_estado_clave()
@@ -840,8 +876,16 @@ class Ventana(QMainWindow):
 
     def _al_cambiar_pdf(self) -> None:
         texto = self.campo_pdf.text().strip()
+        if texto != getattr(self, "_pdf_anterior", None):
+            # Las figuras descartadas eran de aquel documento, no de este.
+            self.figuras_excluidas.clear()
+            self.figuras_elegidas.clear()
+            self._pdf_anterior = texto
         if not texto:
+            self._info_pdf = None
             self._pintar_info_pdf("Ningún PDF elegido todavía.", "atenuado")
+            self._actualizar_prevision()
+            self._actualizar_boton_galeria()
             return
         ruta = Path(texto).expanduser()
         if ruta.is_file():
@@ -854,8 +898,12 @@ class Ventana(QMainWindow):
         try:
             info = analizar_pdf(ruta, self.campo_contrasena.text() or None)
         except ErrorDeUso as exc:
+            self._info_pdf = None
             self._pintar_info_pdf(f"⚠ {exc}", "error")
+            self._actualizar_prevision()
+            self._actualizar_boton_galeria()
             return
+        self._info_pdf = info
         resumen = (
             f"{info.paginas} páginas · {info.megabytes:.1f} MB · "
             f"~{info.caracteres_por_pagina:.0f} caracteres por página"
@@ -865,6 +913,101 @@ class Ventana(QMainWindow):
         else:
             self._pintar_info_pdf(resumen, "exito")
         self.ajustes.anotar_reciente(ruta)
+        self._actualizar_prevision()
+        self._actualizar_boton_galeria()
+
+    # ── Galería de figuras y previsión de coste ─────────────────────────────
+
+    def _actualizar_boton_galeria(self, *_) -> None:
+        self.boton_galeria.setEnabled(
+            self._info_pdf is not None and self.casilla_figuras.isChecked()
+        )
+
+    def ver_figuras(self) -> None:
+        """Abre la galería para descartar figuras y elegir la buena de cada página."""
+        texto = self.campo_pdf.text().strip()
+        if not texto:
+            return
+        try:
+            paginas = self._rango_paginas()
+        except ErrorDeUso as exc:
+            QMessageBox.warning(self, "Parámetros", str(exc))
+            return
+        dialogo = DialogoGaleria(
+            self,
+            Path(texto).expanduser(),
+            self.campo_contrasena.text() or None,
+            paginas,
+            self.figuras_excluidas,
+            self.figuras_elegidas,
+        )
+        if not dialogo.exec():
+            return
+        self.figuras_excluidas = dialogo.excluidas()
+        self.figuras_elegidas = dialogo.elegidas()
+        self._contar_figuras_elegidas()
+
+    def _contar_figuras_elegidas(self) -> None:
+        """Deja constancia en el registro de lo que se ha decidido en la galería."""
+        if not self.figuras_excluidas and not self.figuras_elegidas:
+            self._al_registrar("Figuras: sin descartes; se usa la mejor de cada página.")
+            return
+        partes = []
+        if self.figuras_excluidas:
+            partes.append(f"{len(self.figuras_excluidas)} descartada(s)")
+        if self.figuras_elegidas:
+            paginas = nucleo.rangos(sorted(self.figuras_elegidas))
+            partes.append(f"elegida a mano en {paginas}")
+        self._al_registrar("Figuras: " + " · ".join(partes) + ".")
+
+    def _actualizar_prevision(self, *_) -> None:
+        """Calcula, sin llamar a la API, lo que previsiblemente va a costar esto."""
+        if self._info_pdf is None:
+            self.prevision.setText("")
+            return
+        try:
+            peticion = self._peticion_base()
+        except ErrorDeUso:
+            self.prevision.setText("")  # el rango de páginas no se entiende todavía
+            return
+        cfg = nucleo.Config(
+            modelo=peticion.modelo,
+            max_tokens=peticion.max_tokens,
+            paginas=peticion.paginas,
+            paginas_por_lote=peticion.paginas_por_lote,
+            max_diapositivas=peticion.max_diapositivas,
+        )
+        try:
+            modo = nucleo.decidir_modo(self._info_pdf, peticion.modo)
+            estimacion = nucleo.estimar_tokens(cfg, self._info_pdf, modo)
+        except ErrorDeUso:
+            self.prevision.setText("")
+            return
+
+        coste = estimacion.escrito(cfg.modelo)
+        texto = (
+            f"Previsión: {estimacion.paginas} página(s) en {estimacion.lotes} lote(s), "
+            f"modo «{estimacion.modo}»"
+        )
+        if coste:
+            texto += f" · {coste}"
+            barato = self._modelo_mas_barato(estimacion, cfg.modelo)
+            if barato:
+                texto += f" ({barato})"
+        self.prevision.setText(texto)
+
+    @staticmethod
+    def _modelo_mas_barato(estimacion: Any, modelo: str) -> str:
+        """«con haiku, ~0,03 $»: el mismo trabajo con el modelo más barato."""
+        costes = nucleo.comparar_modelos(estimacion, modelo)
+        if not costes or costes[0][0] == modelo:
+            return ""
+        nombre, dolares = costes[0]
+        corto = nombre.removeprefix("claude-")
+        if dolares < 0.01:
+            return f"con {corto}, menos de 0,01 $"
+        cifra = f"{dolares:.2f} $".replace(".", ",")
+        return f"con {corto}, ~{cifra}"
 
     def _elegir_carpeta_salida(self) -> None:
         carpeta = QFileDialog.getExistingDirectory(
@@ -1223,6 +1366,8 @@ class Ventana(QMainWindow):
             figuras=self.casilla_figuras.isChecked(),
             figuras_hueco=self.casilla_hueco.isChecked() and self.casilla_figuras.isChecked(),
             parar_en_guion=self.casilla_repaso.isChecked(),
+            figuras_excluidas=set(self.figuras_excluidas),
+            figuras_elegidas=dict(self.figuras_elegidas),
             instrucciones=self.campo_instrucciones.toPlainText().strip(),
             plantilla=self._plantilla_elegida(),
             color=self.color_elegido,

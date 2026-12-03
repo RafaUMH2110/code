@@ -57,6 +57,9 @@ class Peticion:
     cierre: bool = True
     figuras: bool = False
     figuras_hueco: bool = False
+    # Decisiones de la galería de figuras, por huella (ver galeria.py).
+    figuras_excluidas: set[int] = field(default_factory=set)
+    figuras_elegidas: dict[int, int] = field(default_factory=dict)
     instrucciones: str = ""
     plantilla: str = ""
     color: str = ""
@@ -208,6 +211,8 @@ class Trabajador(QObject):
             cierre=p.cierre,
             figuras=p.figuras,
             figuras_hueco=p.figuras_hueco,
+            figuras_excluidas=set(p.figuras_excluidas),
+            figuras_elegidas=dict(p.figuras_elegidas),
             instrucciones=p.instrucciones,
             plantilla=nucleo.cargar_plantilla(p.plantilla),
             color=p.color,

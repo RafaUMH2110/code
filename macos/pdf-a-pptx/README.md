@@ -5,7 +5,7 @@ Aplicación de escritorio en **PySide6/Qt 6** que envuelve el motor de [`pdf-a-p
 | | |
 |---|---|
 | Motor | copia propia en `motor/pdf_a_pptx.py` (ver [convenciones](#convención-app-autocontenida)) |
-| Interfaz | `ventana.py` (ventana y menús) + `dialogos.py` (preferencias, nueva plantilla, acerca de) + `repaso.py` (repaso del guion) |
+| Interfaz | `ventana.py` (ventana y menús) + `dialogos.py` (preferencias, nueva plantilla, acerca de) + `repaso.py` (repaso del guion) + `galeria.py` (figuras del PDF) |
 | Trabajo en segundo plano | `trabajador.py` (`QThread`, cancelable) |
 | Preferencias y clave de API | `ajustes.py` (`QSettings` + Llavero de macOS) |
 | Colores y tema | `estilo.py` (derivados de la paleta del sistema: claro y oscuro) |
@@ -25,6 +25,8 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 - Expone todos los parámetros del motor: modelo, esfuerzo, modo de lectura, páginas, idioma, público, tono, notas/índice/cierre/figuras, plantilla y color.
 - Si tienes varias claves de API (la del departamento y la personal, por ejemplo), un desplegable «Clave» decide cuál paga cada conversión, con un botón para comprobar que sirve sin gastar tokens; en Preferencias se pueden guardar varias en el llavero, cada una con su nombre.
 - El campo de tokens dice cuánto admite el modelo elegido y cuánto cuesta, y al terminar el registro añade el coste aproximado de esa conversión.
+- Antes de convertir, bajo los botones, una línea dice lo que va a costar: páginas, lotes, modo y una horquilla en dólares, con el apunte de lo que costaría con el modelo más barato. Se recalcula sola al cambiar de modelo, de modo, de rango de páginas o de cupos, y no llama a la API.
+- «Ver las figuras…» abre la galería: todas las figuras detectadas con su miniatura, página y puntuación, para descartar las que no sirvan y elegir la buena cuando una página tiene varias. La búsqueda va en su propio hilo, con barra de progreso y botón de parar.
 - Los perfiles de redacción guardan juntos público, tono y encargo, para no reescribirlos en cada clase.
 - Con la casilla «llevar las figuras» busca en cada página de origen esquemas, gráficas, tablas y fotos —incluidos los **dibujos vectoriales**, si está instalado PyMuPDF— y descarta logotipos y cabeceras; o deja un hueco con su forma, si prefieres pegarlas tú.
 - Con «Repasar el guion antes de montar», en cuanto el modelo termina se abre el guion diapositiva a diapositiva: editar título, subtítulo, puntos (con su nivel), remate y notas, cambiar el tipo, reordenar, duplicar, borrar o decidir que una no lleve figura. Lo que salga de ahí se monta **sin volver a llamar a la API**.
@@ -47,6 +49,7 @@ pdf-a-pptx/
 ├── ventana.py                ← ventana principal, menús, formulario de parámetros
 ├── dialogos.py                ← preferencias · nueva plantilla · acerca de
 ├── repaso.py                   ← panel para corregir el guion antes de montarlo
+├── galeria.py                   ← galería de figuras del PDF: descartar y elegir
 ├── trabajador.py               ← QThread que ejecuta el motor sin congelar la interfaz
 ├── ajustes.py                   ← QSettings + Llavero de macOS
 ├── estilo.py                     ← colores con contraste comprobado, claro y oscuro

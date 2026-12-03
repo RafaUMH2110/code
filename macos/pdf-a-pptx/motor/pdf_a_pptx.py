@@ -390,6 +390,7 @@ class Diapositiva:
     pagina: int = 0  # página del PDF de la que proviene (0 = sin determinar)
     seccion: str = ""  # bloque al que pertenece; se usa como etiqueta (kicker)
     sin_figura: bool = False  # quien repasa el guion ha dicho que aquí no va figura
+    figura: int = 0  # huella de la figura elegida a mano (0 = la que mejor puntúe)
     # Resultado de la verificación contra el PDF. No se guarda en el JSON del
     # guion: se recalcula, porque depende del documento y no de la diapositiva.
     avisos: list[str] = field(default_factory=list)
@@ -490,6 +491,11 @@ class Config:
     cierre: bool = INCLUIR_CIERRE
     figuras: bool = INCLUIR_FIGURAS
     figuras_hueco: bool = False  # dejar un marco vacío en vez de la imagen
+    # Figuras descartadas a mano en la galería, por su huella. No se usan nunca.
+    figuras_excluidas: set[int] = field(default_factory=set)
+    # Figura elegida a mano para una página: {página: huella}. Manda sobre la
+    # puntuación automática, pero no sobre `Diapositiva.figura`.
+    figuras_elegidas: dict[int, int] = field(default_factory=dict)
     repesca: bool = REPESCAR_PAGINAS  # reintentar las páginas sin diapositiva
     verificar: bool = True  # contrastar cifras y siglas con el PDF de origen
     instrucciones: str = ""  # encargo libre que se añade al prompt
@@ -1848,7 +1854,9 @@ def _huella(datos: bytes) -> int:
     try:
         with Image.open(io.BytesIO(datos)) as original:
             gris = original.convert("L").resize((9, 8), Image.Resampling.LANCZOS)
-        pixeles = list(gris.getdata())
+        # `getdata()` desaparece en Pillow 14; en modo «L» los bytes ya son los
+        # valores de los píxeles, fila a fila, que es justo lo que hace falta.
+        pixeles = list(gris.tobytes())
     except Exception:  # noqa: BLE001 - sin huella, se tratará como única
         return 0
     bits = 0
@@ -2080,8 +2088,59 @@ def figuras_de_pagina(ruta: Path, pagina: int, contrasena: str | None = None) ->
     return _figuras_pagina[clave]
 
 
+def misma_figura(una: int, otra: int) -> bool:
+    """
+    ¿Son la misma figura estas dos huellas?
+
+    Las huellas son dHash: dos rasterizaciones de la misma región no dan
+    exactamente el mismo número, así que se comparan con holgura. Esto es lo
+    que usan la galería y el panel de repaso para reconocer una figura que se
+    eligió o se descartó en una ejecución anterior.
+    """
+    return _parecidas(una, otra)
+
+
+def catalogo_de_figuras(
+    ruta: Path,
+    contrasena: str | None = None,
+    paginas: tuple[int, int] | None = None,
+    progreso: Callable[[int, int], None] | None = None,
+    cancelado: Callable[[], bool] | None = None,
+) -> list[Figura]:
+    """
+    Todas las figuras aprovechables del PDF, en orden de página.
+
+    Es lo mismo que mira la conversión cuando coloca una figura en cada
+    diapositiva, pero de una vez y para enseñarlo: la galería de la app lo usa
+    para que se pueda descartar lo que no sirva antes de gastar un token.
+
+    Recorrer un PDF largo rasterizando cada región lleva su tiempo, así que
+    `progreso(hecho, total)` se llama al acabar cada página y `cancelado()`
+    permite abandonar a medias.
+    """
+    total_paginas = len(abrir_pdf(ruta, contrasena).pages)
+    primera, ultima = paginas or (1, total_paginas)
+    primera, ultima = max(1, primera), min(total_paginas, ultima)
+    cuantas = max(0, ultima - primera + 1)
+
+    encontradas: list[Figura] = []
+    for hechas, pagina in enumerate(range(primera, ultima + 1), 1):
+        if cancelado is not None and cancelado():
+            raise Cancelado("Búsqueda de figuras cancelada.")
+        encontradas.extend(figuras_de_pagina(ruta, pagina, contrasena))
+        if progreso is not None:
+            progreso(hechas, cuantas)
+    log.info("%d figura(s) en %d página(s).", len(encontradas), cuantas)
+    return encontradas
+
+
 def imagen_de_pagina(
-    ruta: Path, pagina: int, contrasena: str | None = None, usadas: set[int] | None = None
+    ruta: Path,
+    pagina: int,
+    contrasena: str | None = None,
+    usadas: set[int] | None = None,
+    excluidas: set[int] | None = None,
+    preferida: int | None = None,
 ) -> bytes | None:
     """
     Mejor figura de una página, en PNG, o None si no hay ninguna aprovechable.
@@ -2089,8 +2148,19 @@ def imagen_de_pagina(
     `usadas` lleva las huellas de las figuras ya colocadas, para que dos
     diapositivas de la misma página no acaben con el mismo dibujo; la figura
     elegida se añade al conjunto.
+
+    `excluidas` son las que se han descartado a mano en la galería: no se usan
+    nunca. `preferida` es la huella de la que se ha elegido a mano para esta
+    diapositiva o esta página, y se mira antes que la puntuación automática.
     """
-    for figura in figuras_de_pagina(ruta, pagina, contrasena):
+    candidatas = figuras_de_pagina(ruta, pagina, contrasena)
+    if preferida:
+        candidatas = sorted(
+            candidatas, key=lambda f: not _parecidas(f.huella, preferida)
+        )
+    for figura in candidatas:
+        if excluidas and any(_parecidas(figura.huella, fuera) for fuera in excluidas):
+            continue
         if usadas is not None and any(_parecidas(figura.huella, previa) for previa in usadas):
             continue
         if usadas is not None:
@@ -2596,6 +2666,119 @@ def llamar_modelo(
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
+# ║ 5 bis. CUÁNTO VA A COSTAR (ESTIMACIÓN, SIN LLAMAR A LA API)              ║
+# ╚═══════════════════════════════════════════════════════════════════════════╝
+#
+# El coste real solo se sabe cuando ya se ha gastado. Esto da una cifra antes,
+# a partir de lo que ya conocemos del PDF: páginas, texto extraíble, lotes y
+# cupo de diapositivas. No se llama a la API ni se lee el PDF entero: es
+# aritmética sobre `InfoPdf`, así que se puede recalcular en cada tecla.
+#
+# Es una estimación y se presenta como tal. Lo que más la desvía:
+#   · cuánto texto cabe de verdad en cada página (se usa la media muestreada);
+#   · lo que el modelo decide escribir, que puede quedarse corto o llenar el cupo;
+#   · los reintentos, que no se cuentan.
+
+# Caracteres por token en español corriente. El inglés anda por 4; el español,
+# con más tildes y palabras largas, baja a algo menos.
+CARACTERES_POR_TOKEN: Final[float] = 3.6
+# Lo que ocupa el andamiaje de cada llamada: prompt de sistema, instrucciones
+# del lote, esquema de salida y títulos ya generados.
+TOKENS_ANDAMIAJE: Final[int] = 1_100
+# En modo «documento» cada página viaja además como imagen. Una A4 a la
+# resolución que acepta la API ronda esto; el texto de la página se suma aparte.
+TOKENS_IMAGEN_PAGINA: Final[int] = 1_600
+# Lo que ocupa una diapositiva en el JSON de respuesta: título, subtítulo,
+# cuatro puntos, remate y notas, con sus comillas y sus llaves.
+TOKENS_POR_DIAPOSITIVA: Final[int] = 260
+# La estimación se enseña como horquilla: esto de menos y esto de más.
+HORQUILLA: Final[tuple[float, float]] = (0.70, 1.40)
+
+
+@dataclass(frozen=True, slots=True)
+class Estimacion:
+    """Lo que previsiblemente va a costar una conversión, antes de lanzarla."""
+
+    paginas: int  # páginas que se van a procesar
+    lotes: int
+    entrada: int  # tokens de entrada previstos
+    salida: int  # tokens de salida previstos
+    modo: str
+
+    def coste(self, modelo: str) -> float | None:
+        """Dólares previstos con ese modelo, o None si no se conoce su tarifa."""
+        tarifa = PRECIOS.get(modelo)
+        if tarifa is None:
+            return None
+        entrada, salida, _, _ = tarifa
+        return (self.entrada * entrada + self.salida * salida) / 1_000_000
+
+    def escrito(self, modelo: str) -> str:
+        """La horquilla de coste, lista para enseñarla."""
+        dolares = self.coste(modelo)
+        if dolares is None:
+            return ""
+        bajo, alto = dolares * HORQUILLA[0], dolares * HORQUILLA[1]
+        if alto < 0.01:
+            return "menos de 0,01 $"
+        if bajo < 0.01:
+            return f"hasta {alto:.2f} $".replace(".", ",")
+        return f"entre {bajo:.2f} y {alto:.2f} $".replace(".", ",")
+
+    def resumen(self, modelo: str) -> str:
+        """Una línea con lo que se va a procesar y lo que se prevé que cueste."""
+        entrada = f"{self.entrada:,}".replace(",", ".")
+        salida = f"{self.salida:,}".replace(",", ".")
+        cabeza = (
+            f"{self.paginas} página(s) en {self.lotes} lote(s), modo «{self.modo}» · "
+            f"~{entrada} tokens de entrada y ~{salida} de salida"
+        )
+        coste = self.escrito(modelo)
+        return f"{cabeza} · {coste} (tarifa de {FECHA_TARIFA})" if coste else cabeza
+
+
+def estimar_tokens(cfg: Config, info: InfoPdf, modo: str) -> Estimacion:
+    """
+    Cuántos tokens va a mover la conversión, sin llamar a la API.
+
+    No lee el PDF entero: usa la media de caracteres por página que ya calculó
+    `analizar_pdf` muestreando. Por eso es una estimación y no una medida.
+    """
+    lotes = partir_en_lotes(info.paginas, cfg.paginas_por_lote, cfg.paginas)
+    paginas = sum(hasta - desde + 1 for desde, hasta in lotes)
+    tokens_texto = round(info.caracteres_por_pagina / CARACTERES_POR_TOKEN)
+
+    por_pagina = tokens_texto + (TOKENS_IMAGEN_PAGINA if modo == "documento" else 0)
+    entrada = paginas * por_pagina + len(lotes) * TOKENS_ANDAMIAJE
+
+    # El cupo por lote es el mismo reparto que hace `generar_guion`, y el
+    # modelo rara vez lo agota: se cuenta entero porque es el techo razonable.
+    cupo = max(2, math.ceil(cfg.max_diapositivas / len(lotes)))
+    diapositivas = min(cfg.max_diapositivas, cupo * len(lotes))
+    salida = min(diapositivas * TOKENS_POR_DIAPOSITIVA, cfg.max_tokens * len(lotes))
+
+    return Estimacion(
+        paginas=paginas, lotes=len(lotes), entrada=entrada, salida=salida, modo=modo
+    )
+
+
+def comparar_modelos(estimacion: Estimacion, modelo: str) -> list[tuple[str, float]]:
+    """
+    El coste previsto con cada modelo de la tabla, del más barato al más caro.
+
+    Sirve para la frase «con este modelo ~0,40 $; con haiku, ~0,03 $»: a veces
+    el trabajo no necesita el modelo caro y se ve de un vistazo.
+    """
+    costes = []
+    for nombre in MODELOS:
+        dolares = estimacion.coste(nombre)
+        if dolares is not None:
+            costes.append((nombre, dolares))
+    costes.sort(key=lambda par: par[1])
+    return costes
+
+
+# ╔═══════════════════════════════════════════════════════════════════════════╗
 # ║ 6. CONSTRUCCIÓN DEL GUION                                                ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
@@ -2639,6 +2822,7 @@ def convertir_diapositivas(bruto: Any) -> list[Diapositiva]:
                 pagina=max(0, int(item.get("pagina") or 0)),
                 seccion=normalizar_texto(item.get("seccion")),
                 sin_figura=bool(item.get("sin_figura")),
+                figura=int(item.get("figura") or 0),
             )
         )
     return diapositivas
@@ -3713,7 +3897,12 @@ class ConstructorPptx:
             figura = None
             if self.cfg.figuras and self.cfg.pdf and diapositiva.pagina and not diapositiva.sin_figura:
                 figura = imagen_de_pagina(
-                    self.cfg.pdf, diapositiva.pagina, self.cfg.contrasena, usadas
+                    self.cfg.pdf,
+                    diapositiva.pagina,
+                    self.cfg.contrasena,
+                    usadas,
+                    self.cfg.figuras_excluidas,
+                    diapositiva.figura or self.cfg.figuras_elegidas.get(diapositiva.pagina),
                 )
             if diapositiva.tipo == "seccion":
                 orden_seccion += 1
@@ -3781,6 +3970,7 @@ def guion_a_json(guion: Guion) -> dict[str, Any]:
                 "pagina": d.pagina,
                 "seccion": d.seccion,
                 **({"sin_figura": True} if d.sin_figura else {}),
+                **({"figura": d.figura} if d.figura else {}),
             }
             for d in guion.diapositivas
         ],
@@ -4116,6 +4306,23 @@ def construir_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="en vez de la imagen, deja un marco vacío con su forma para pegarla a mano",
     )
+    g.add_argument(
+        "--estimar",
+        action="store_true",
+        help="calcula lo que costaría la conversión (sin llamar a la API) y termina",
+    )
+    g.add_argument(
+        "--listar-figuras",
+        action="store_true",
+        help="muestra las figuras que se detectan en el PDF, con su página y puntuación, y termina",
+    )
+    g.add_argument(
+        "--exportar-figuras",
+        metavar="CARPETA",
+        type=Path,
+        default=None,
+        help="además de listarlas, guarda las figuras como PNG en esa carpeta",
+    )
     g.add_argument("--perfil", default="", help="perfil de redacción guardado (público, tono, encargo)")
     g.add_argument("--listar-perfiles", action="store_true", help="muestra los perfiles guardados y termina")
     g.add_argument(
@@ -4232,6 +4439,60 @@ def resolver_salida(indicada: Path | None, por_defecto: Path) -> Path:
         return por_defecto.parent / nombre
 
 
+def estimar_desde_argumentos(cfg: Config) -> int:
+    """Enseña lo que costaría la conversión, y con qué otros modelos, sin gastar nada."""
+    if cfg.pdf is None:
+        raise ErrorDeUso("Falta el PDF que estimar.")
+    info = analizar_pdf(cfg.pdf, cfg.contrasena)
+    modo = decidir_modo(info, cfg.modo)
+    estimacion = estimar_tokens(cfg, info, modo)
+
+    print(f"\n{cfg.pdf.name}: {estimacion.resumen(cfg.modelo)}")
+    costes = comparar_modelos(estimacion, cfg.modelo)
+    if costes:
+        print("\nCon cada modelo:")
+        for nombre, dolares in costes:
+            marca = "→" if nombre == cfg.modelo else " "
+            cifra = f"{dolares:.2f} $".replace(".", ",") if dolares >= 0.01 else "<0,01 $"
+            print(f"  {marca} {nombre:<22} ~{cifra}")
+    print(
+        "\nEs una estimación, no un presupuesto: depende de cuánto texto tenga cada\n"
+        "página de verdad y de lo que el modelo decida escribir. Los reintentos no\n"
+        "se cuentan. El coste real se enseña al terminar la conversión.\n"
+    )
+    return 0
+
+
+def listar_figuras(cfg: Config, exportar: Path | None = None) -> int:
+    """Enseña las figuras que se detectan en el PDF, y opcionalmente las guarda."""
+    if cfg.pdf is None:
+        raise ErrorDeUso("Falta el PDF del que listar las figuras.")
+    figuras = catalogo_de_figuras(cfg.pdf, cfg.contrasena, cfg.paginas)
+    if not figuras:
+        print("\nNo se ha detectado ninguna figura aprovechable.")
+        if _pymupdf() is None:
+            print("Instala PyMuPDF (pip install pymupdf) para reconocer los esquemas vectoriales.")
+        return 0
+
+    print(f"\n{len(figuras)} figura(s) en «{cfg.pdf.name}»:\n")
+    print(f"  {'Pág.':>5}  {'Tipo':<10} {'Tamaño':>12}  {'Punt.':>6}  Rótulo")
+    for figura in figuras:
+        print(
+            f"  {figura.pagina:>5}  {figura.tipo:<10} "
+            f"{f'{figura.ancho}×{figura.alto}':>12}  {figura.puntuacion:>6.2f}  "
+            f"{(figura.rotulo or '')[:48]}"
+        )
+
+    if exportar is not None:
+        exportar.mkdir(parents=True, exist_ok=True)
+        for numero, figura in enumerate(figuras, 1):
+            destino = exportar / f"p{figura.pagina:03d}-{numero:02d}-{figura.tipo}.png"
+            destino.write_bytes(figura.datos)
+        print(f"\n{len(figuras)} PNG en {exportar}")
+    print()
+    return 0
+
+
 def ejecutar(cfg: Config) -> int:
     """Flujo principal: guion (del PDF o de un JSON) → .pptx."""
     if cfg.pdf is None:
@@ -4247,6 +4508,7 @@ def ejecutar(cfg: Config) -> int:
     )
     modo = decidir_modo(info, cfg.modo)
     ajustar_max_tokens(cfg)
+    log.info("Previsión: %s", estimar_tokens(cfg, info, modo).resumen(cfg.modelo))
 
     inicio = time.monotonic()
     cliente = crear_cliente(cfg.clave)
@@ -4300,6 +4562,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return crear_plantilla_desde_pptx(args.crear_plantilla, args.nombre_plantilla, None)
 
         cfg = configurar(args)
+
+        if args.estimar:
+            return estimar_desde_argumentos(cfg)
+        if args.listar_figuras or args.exportar_figuras:
+            return listar_figuras(cfg, args.exportar_figuras)
 
         # Reconstrucción desde un guion ya revisado: no se llama a la API.
         if args.desde_guion:
