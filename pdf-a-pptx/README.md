@@ -110,6 +110,9 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--nombre-plantilla` | el del fichero | Nombre de la plantilla creada |
 | `--color` | el de la plantilla | Color principal en hexadecimal; manda sobre la plantilla |
 | `--guion-salida` / `--desde-guion` | — | Las dos fases descritas arriba |
+| `--estimar` | — | Calcula lo que costaría la conversión, sin llamar a la API, y termina |
+| `--listar-figuras` | — | Lista las figuras detectadas, con página y puntuación, y termina |
+| `--exportar-figuras CARPETA` | — | Además de listarlas, las guarda como PNG ahí |
 | `--sin-repesca` | — | No vuelve a pedir las páginas que se han quedado sin diapositiva |
 | `--sin-verificar` | — | No contrasta las cifras y las siglas del guion con el PDF |
 | `-v`, `--verbose` | — | Registro detallado |
@@ -176,6 +179,27 @@ El **encargo** (`--instrucciones`) se añade al final del prompt, donde más pes
 y manda sobre las reglas anteriores si algo se contradice. Lo que se escriba en
 la orden tiene preferencia sobre lo guardado en el perfil. Los perfiles son
 ficheros JSON en `perfiles/`, junto a las plantillas.
+
+**Antes de gastar: `--estimar`.** Calcula, sin llamar a la API, cuántos tokens
+va a mover la conversión y lo que costaría con cada modelo:
+
+```
+$ python pdf_a_pptx.py TranspSCTR_Procesos.pdf --estimar
+
+TranspSCTR_Procesos.pdf: 24 página(s) en 2 lote(s), modo «documento» ·
+~48.200 tokens de entrada y ~7.800 de salida · entre 0,12 y 0,25 $
+
+Con cada modelo:
+    claude-haiku-5-5       ~0,01 $
+  → claude-sonnet-5-5      ~0,17 $
+    claude-opus-5-5        ~0,35 $
+```
+
+Es aritmética sobre lo que ya se sabe del PDF —páginas, texto extraíble, lotes
+y cupo de diapositivas—, así que es una previsión y no un presupuesto: depende
+de cuánto texto tenga de verdad cada página y de lo que el modelo decida
+escribir, y no cuenta los reintentos. Por eso se presenta como horquilla. La
+misma línea aparece al arrancar cualquier conversión, para que no haya sorpresas.
 
 **Coste y límites.** `--listar-modelos` muestra, de cada modelo, el tope de
 tokens de salida y lo que cuesta; al terminar una conversión se añade el coste
@@ -271,6 +295,31 @@ la mitad. Un párrafo del cuerpo que esté al lado, en cambio, no se absorbe.
 Ajustes finos (resolución, tamaños mínimos, umbrales) en el bloque **1.4 bis** del
 script. En modo `documento` el modelo además *entiende* las figuras y las explica en los
 puntos, aunque no se extraigan.
+
+### Ver y elegir las figuras
+
+La puntuación acierta casi siempre, pero «casi» no basta cuando la que sobra es
+la foto del pie y la que falta es el esquema de al lado. `--listar-figuras`
+enseña todas las candidatas antes de convertir nada:
+
+```
+$ python pdf_a_pptx.py apuntes.pdf --listar-figuras
+
+3 figura(s) en «apuntes.pdf»:
+
+   Pág.  Tipo             Tamaño   Punt.  Rótulo
+      1  vectorial       499×789   46.13  Figura 1: GRAFCET del ciclo de termofijado
+      2  imagen          946×685   40.72  Figura 2: brazo de carga y prensa
+      3  imagen          905×619   40.14  Figura 3: respuesta al escalón
+```
+
+Con `--exportar-figuras CARPETA` se guardan además como PNG, para mirarlas o
+reutilizarlas. Descartar unas y elegir otras se hace en la **galería de la app
+de escritorio**, que trabaja sobre el mismo catálogo; el motor lo recibe en
+`Config.figuras_excluidas` y `Config.figuras_elegidas`, y una diapositiva
+concreta puede llevar la suya en `Diapositiva.figura`. Las tres cosas se
+identifican por la huella visual de la figura, no por su posición, así que
+siguen valiendo si se vuelve a analizar el PDF.
 
 ## 4 ter. Qué revisa el script, y qué arregla solo
 

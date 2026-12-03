@@ -17,7 +17,7 @@ El [README](README.md) es la referencia breve; este manual explica el día a dí
 8. Qué modelo y qué esfuerzo elegir
 8 bis. Varias claves de API
 9. Ajustar el contenido de la presentación
-9 bis. Llevar las figuras del PDF
+9 bis. Llevar las figuras del PDF, verlas y elegirlas
 10. Los cinco tipos de diapositiva
 11. Editar el guion a mano
 12. Plantillas de diseño
@@ -326,6 +326,30 @@ Los umbrales (resolución, tamaño mínimo, cuánta tinta hace falta…) están 
 
 ---
 
+### Ver qué figuras hay, y decidir cuáles
+
+Antes de convertir se pueden mirar todas:
+
+```
+$ python pdf_a_pptx.py apuntes.pdf --listar-figuras
+
+   Pág.  Tipo             Tamaño   Punt.  Rótulo
+      1  vectorial       499×789   46.13  Figura 1: GRAFCET del ciclo de termofijado
+      2  imagen          946×685   40.72  Figura 2: brazo de carga y prensa
+```
+
+Con `--exportar-figuras CARPETA` se guardan además como PNG. En la app de escritorio esto
+es la **galería**: el botón «Ver las figuras…» enseña cada candidata con su miniatura y
+deja marcar dos cosas — *descartar* (no se usará en ninguna diapositiva) y, cuando una
+página tiene varias, *cuál es la buena*. Y en el panel de repaso, «Elegir otra figura…»
+cambia la de una diapositiva concreta.
+
+Las decisiones se guardan por la **huella visual** de la figura, no por su posición, así
+que no se pierden si vuelves a analizar el PDF; eso sí, son de ese documento y se olvidan
+al cargar otro.
+
+---
+
 ## 10. Los cinco tipos de diapositiva
 
 El modelo elige el tipo según el contenido; no hay que pedirlo.
@@ -546,8 +570,33 @@ ella, PowerPoint la sustituye por otra parecida.
 
 ## 15. Coste y consumo de tokens
 
-Al terminar, el script informa de los tokens de la sesión. **No los convierte a euros** a
-propósito: las tarifas cambian y una cifra escrita en el código sería una cifra falsa.
+### Saberlo antes: `--estimar`
+
+```
+$ python pdf_a_pptx.py TranspSCTR_Procesos.pdf --estimar
+
+TranspSCTR_Procesos.pdf: 24 página(s) en 2 lote(s), modo «documento» ·
+~48.200 tokens de entrada y ~7.800 de salida · entre 0,12 y 0,25 $
+
+Con cada modelo:
+    claude-haiku-5-5       ~0,01 $
+  → claude-sonnet-5-5      ~0,17 $
+    claude-opus-5-5        ~0,35 $
+```
+
+No llama a la API y no gasta nada: es aritmética sobre lo que ya sabemos del PDF. Sirve
+para dos decisiones que se toman antes de pulsar nada: **si merece la pena el modelo caro**
+para este documento, y **si conviene recortar** con `--paginas` o `--modo texto`. La misma
+línea sale al arrancar cualquier conversión.
+
+Es una previsión, no un presupuesto. Se desvía por tres motivos: la media de caracteres por
+página se calcula muestreando, el modelo puede quedarse corto o llenar el cupo, y los
+reintentos no se cuentan. Por eso se enseña como horquilla.
+
+### Lo que se ha gastado de verdad
+
+Al terminar, el script informa de los tokens de la sesión y de su coste aproximado con la
+tarifa que lleva escrita (y su fecha, para que se vea cuándo se consultó).
 
 ```
 coste ≈ (tokens_entrada / 1.000.000) × precio_entrada
@@ -565,8 +614,8 @@ coste ≈ (tokens_entrada / 1.000.000) × precio_entrada
   activa, en el informe aparece como «caché leída».
 
 Para abaratar: `--modo texto`, un modelo más pequeño, `--effort medium` y `--paginas` para
-convertir solo lo que te interesa. La cifra real de tu PDF la ves en la última línea del
-informe: haz una primera prueba con `--paginas 1-10` antes de lanzar un documento entero.
+convertir solo lo que te interesa. Antes de lanzar un documento entero, mira `--estimar` y,
+si quieres la cifra real, haz una prueba con `--paginas 1-10`.
 
 ---
 
