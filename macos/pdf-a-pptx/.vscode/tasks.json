@@ -19,7 +19,7 @@
         {
             "label": "Ejecutar las pruebas (motor + app)",
             "type": "shell",
-            "command": "python3 ../../../pruebas/probar.py && QT_QPA_PLATFORM=offscreen python3 ../../../pruebas/probar_app.py",
+            "command": "if [ -d ../../../pruebas ]; then P=../../../pruebas; else P=../pruebas; fi; python3 $P/probar.py && QT_QPA_PLATFORM=offscreen python3 $P/probar_app.py",
             "problemMatcher": [],
             "group": {
                 "kind": "test",
