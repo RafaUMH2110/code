@@ -208,7 +208,11 @@ class Trabajador(QObject):
 
         ruta_guion = None
         if p.guardar_guion or p.tarea == "guion":
-            destino = (p.salida or cfg.pdf.with_suffix(".json")).with_suffix(".json")
+            # El guion acompaña a la presentación. Si no se ha indicado nombre,
+            # se pasa solo el nombre del fichero (sin carpeta) para que
+            # `resolver_salida` lo lleve a la carpeta de salidas, igual que al
+            # .pptx; con la ruta completa del PDF se quedaría junto al PDF.
+            destino = p.salida.with_suffix(".json") if p.salida else Path(cfg.pdf.with_suffix(".json").name)
             ruta_guion = nucleo.guardar_guion(guion, nucleo.resolver_salida(destino, cfg.pdf.with_suffix(".json")))
             self.registro.emit(f"Guion guardado en {ruta_guion}")
 

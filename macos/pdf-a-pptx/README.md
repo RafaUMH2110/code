@@ -8,6 +8,7 @@ Aplicación de escritorio en **PySide6/Qt 6** que envuelve el motor de [`pdf-a-p
 | Interfaz | `ventana.py` (ventana y menús) + `dialogos.py` (preferencias, nueva plantilla, acerca de) |
 | Trabajo en segundo plano | `trabajador.py` (`QThread`, cancelable) |
 | Preferencias y clave de API | `ajustes.py` (`QSettings` + Llavero de macOS) |
+| Colores y tema | `estilo.py` (derivados de la paleta del sistema: claro y oscuro) |
 | Empaquetado | PyInstaller, vía `construir_app.sh` |
 
 ## Arranque rápido (VS Code)
@@ -25,6 +26,7 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 - Permite generar solo el guion (JSON) para revisarlo antes de gastar tokens montando el `.pptx`, y luego construir desde ese guion sin volver a llamar a la API.
 - Crea plantillas nuevas deduciéndolas de una presentación `.pptx` existente (*Plantillas → Crear desde una presentación…*).
 - Guarda la clave de la API de Anthropic en el **Llavero de macOS** (nunca en las preferencias ni en disco en claro).
+- Se adapta al **modo claro y oscuro** del sistema, incluso si se cambia con la app abierta, con colores de contraste comprobado (mínimo 4,5:1).
 - Se puede cancelar una conversión en marcha en el siguiente punto de control del motor.
 
 ## Convención: app autocontenida
@@ -40,6 +42,7 @@ pdf-a-pptx/
 ├── dialogos.py                ← preferencias · nueva plantilla · acerca de
 ├── trabajador.py               ← QThread que ejecuta el motor sin congelar la interfaz
 ├── ajustes.py                   ← QSettings + Llavero de macOS
+├── estilo.py                     ← colores con contraste comprobado, claro y oscuro
 ├── motor/
 │   ├── pdf_a_pptx.py             ← copia del motor (ver convención arriba)
 │   ├── __init__.py                 ← reexporta lo que usa la app

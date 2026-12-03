@@ -3,18 +3,34 @@ Ventana principal: formulario de parámetros, registro y menús.
 
 La ventana no sabe convertir nada: recoge los parámetros, se los pasa a un
 `Trabajador` en otro hilo y va enseñando lo que este le cuenta por señales.
+
+El formulario va en **dos columnas** (qué convertir y dónde · cómo convertirlo)
+para que todo quepa en la ventana sin tener que desplazarse, que es el tamaño
+en el que se abre. Los colores no se escriben aquí: salen de `estilo.py`, que
+los adapta al tema claro u oscuro del sistema.
 """
 
 from __future__ import annotations
 
+import html
 import platform
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QThread, QUrl, Qt, Slot
-from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QKeySequence
+from PySide6.QtCore import QEvent, QThread, QTimer, QUrl, Qt, Slot
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QColor,
+    QDesktopServices,
+    QFont,
+    QFontDatabase,
+    QKeySequence,
+)
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QColorDialog,
     QComboBox,
@@ -30,6 +46,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QSplitter,
     QVBoxLayout,
@@ -37,10 +54,12 @@ from PySide6.QtWidgets import (
 )
 
 import ajustes as aj
+import estilo
 from dialogos import DialogoNuevaPlantilla, DialogoPreferencias, mostrar_acerca_de
-from motor import MODELOS, ErrorDeUso, analizar_pdf, plantillas_disponibles
+from motor import MODELOS, ErrorDeUso, analizar_pdf, cargar_plantilla, plantillas_disponibles
 from motor import pdf_a_pptx as nucleo
 from trabajador import Peticion, Trabajador
+from vista_plantilla import VistaPlantilla
 
 VERSION = "1.0.0"
 SIN_PLANTILLA = "(la incorporada)"
@@ -49,6 +68,31 @@ MODOS = {
     "documento": "documento · el modelo ve las figuras",
     "texto": "texto · solo el texto, más barato",
 }
+
+
+def _fuente_monoespaciada(tamano: int) -> QFont:
+    """
+    La mejor fuente de ancho fijo que haya instalada.
+
+    No se puede pedir «SF Mono» a secas: macOS la instala dentro de Terminal.app
+    y no siempre está en el catálogo de fuentes, así que Qt avisa por consola de
+    que la familia no existe. Se parte de la monoespaciada que declare el propio
+    sistema (Menlo en macOS) y solo se cambia por otra si de verdad está.
+    """
+    fuente = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+    instaladas = set(QFontDatabase.families())
+    for preferida in ("SF Mono", "Menlo", "Monaco", "DejaVu Sans Mono"):
+        if preferida in instaladas:
+            fuente.setFamily(preferida)
+            break
+    fuente.setPointSize(tamano)
+    return fuente
+
+
+# Anchos mínimos de los campos, para que no se corte el texto que contienen.
+ANCHO_RUTA = 230
+ANCHO_TEXTO = 190
+ANCHO_CORTO = 120
 
 
 class Ventana(QMainWindow):
@@ -63,112 +107,242 @@ class Ventana(QMainWindow):
         self.ultima_salida: Path | None = None
         self.color_elegido = ""
 
+        # Mientras se rellena el formulario desde las preferencias, los cambios
+        # no deben volver a guardarse (y «plantilla» se vaciaría al recargar).
+        self._cargando = True
+        self._guardado = QTimer(self)
+        self._guardado.setSingleShot(True)
+        self._guardado.setInterval(600)
+        self._guardado.timeout.connect(self._guardar_valores)
+
         self.setWindowTitle("PDF a PPTX")
-        self.setMinimumSize(980, 680)
         self.setAcceptDrops(True)
 
         self._construir_interfaz()
         self._crear_menus()
+        self._aplicar_estilo()
         self._cargar_valores()
         self.recargar_plantillas()
+        self._restaurar_geometria()
         self._actualizar_estado_clave()
+        self._poner_estado("Listo", "atenuado")
+        self._cargando = False
+        self._conectar_autoguardado()
 
     # ╔═══════════════════════════════════════════════════════════════════════╗
-    # ║ Interfaz                                                             ║
+    # ║ Construcción de la interfaz                                          ║
     # ╚═══════════════════════════════════════════════════════════════════════╝
 
     def _construir_interfaz(self) -> None:
         division = QSplitter(Qt.Orientation.Horizontal)
         division.addWidget(self._panel_parametros())
         division.addWidget(self._panel_trabajo())
-        division.setStretchFactor(0, 3)
-        division.setStretchFactor(1, 4)
-        division.setSizes([460, 520])
+        division.setStretchFactor(0, 5)
+        division.setStretchFactor(1, 3)
+        division.setChildrenCollapsible(False)
+        division.setSizes([975, 405])
+        self.division = division
         self.setCentralWidget(division)
-        self.statusBar().showMessage("Listo")
+
+        # Estado permanente a la derecha de la barra inferior: de dónde sale la
+        # clave de la API. Es lo primero que se pregunta uno cuando algo falla.
+        self.etiqueta_clave = QLabel()
+        estilo.atenuar(self.etiqueta_clave)
+        self.statusBar().addPermanentWidget(self.etiqueta_clave)
+
+    def _formulario(self) -> QFormLayout:
+        """Un QFormLayout con el mismo reparto de espacio en todos los grupos."""
+        formulario = QFormLayout()
+        formulario.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        formulario.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        formulario.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        formulario.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
+        formulario.setHorizontalSpacing(10)
+        formulario.setVerticalSpacing(9)
+        return formulario
+
+    @staticmethod
+    def _ajustar_alto(etiqueta: QLabel) -> QLabel:
+        """
+        Deja que una etiqueta con ajuste de línea reserve el alto que necesita.
+
+        Sin esto, su `sizeHint` se calcula como si fuera de una sola línea, el
+        grupo que la contiene se queda corto y el texto aparece recortado o
+        pisando la fila siguiente.
+        """
+        politica = etiqueta.sizePolicy()
+        politica.setHeightForWidth(True)
+        politica.setVerticalPolicy(QSizePolicy.Policy.MinimumExpanding)
+        etiqueta.setSizePolicy(politica)
+        return etiqueta
+
+    @classmethod
+    def _ayuda(cls, texto: str) -> QLabel:
+        """Texto de apoyo bajo un campo: atenuado, pero legible en ambos temas."""
+        etiqueta = QLabel(texto)
+        etiqueta.setWordWrap(True)
+        cls._ajustar_alto(etiqueta)
+        estilo.atenuar(etiqueta)
+        return etiqueta
+
+    @staticmethod
+    def _con_boton(campo: QWidget, *botones: QWidget) -> QWidget:
+        """Un campo con sus botones al lado, como una sola fila del formulario."""
+        caja = QWidget()
+        fila = QHBoxLayout(caja)
+        fila.setContentsMargins(0, 0, 0, 0)
+        fila.setSpacing(6)
+        fila.addWidget(campo, 1)
+        for boton in botones:
+            fila.addWidget(boton)
+        return caja
 
     def _panel_parametros(self) -> QWidget:
-        """Columna izquierda: todo lo configurable, en un área con barra."""
+        """
+        Columna izquierda: todo lo configurable, en dos columnas de grupos.
+
+        Izquierda, «qué convertir y dónde dejarlo»; derecha, «cómo hacerlo».
+        Va dentro de un área con barra de desplazamiento por si alguien encoge
+        mucho la ventana, pero al tamaño en que se abre no hace falta usarla.
+        """
         contenido = QWidget()
-        caja = QVBoxLayout(contenido)
-        caja.setSpacing(12)
+        columnas = QHBoxLayout(contenido)
+        columnas.setContentsMargins(14, 14, 14, 14)
+        columnas.setSpacing(14)
 
-        # ── Entrada ─────────────────────────────────────────────────────────
+        # Dos columnas independientes: así cada grupo conserva su altura natural
+        # y se apilan desde arriba, en vez de estirarse para igualar filas.
+        for grupos in (
+            (self._grupo_entrada(), self._grupo_salida(), self._grupo_modelo()),
+            (self._grupo_diseno(), self._grupo_contenido()),
+        ):
+            columna = QVBoxLayout()
+            columna.setSpacing(14)
+            for grupo in grupos:
+                grupo.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+                columna.addWidget(grupo)
+            columna.addStretch(1)
+            columnas.addLayout(columna, 1)
+
+        area = QScrollArea()
+        area.setWidget(contenido)
+        area.setWidgetResizable(True)
+        area.setFrameShape(QScrollArea.Shape.NoFrame)
+        area.setMinimumWidth(560)
+        return area
+
+    # ── Grupos del formulario ───────────────────────────────────────────────
+
+    def _grupo_entrada(self) -> QGroupBox:
         grupo = QGroupBox("PDF de entrada")
-        formulario = QFormLayout(grupo)
-        self.campo_pdf = QLineEdit()
-        self.campo_pdf.setPlaceholderText("Arrastra aquí un PDF o pulsa «Elegir…»")
-        self.campo_pdf.editingFinished.connect(self._al_cambiar_pdf)
-        boton_pdf = QPushButton("Elegir…")
-        boton_pdf.clicked.connect(self.abrir_pdf)
-        fila = QHBoxLayout()
-        fila.addWidget(self.campo_pdf, 1)
-        fila.addWidget(boton_pdf)
-        formulario.addRow("Fichero:", fila)
+        formulario = self._formulario()
 
-        self.info_pdf = QLabel("—")
-        self.info_pdf.setStyleSheet("color: palette(mid);")
+        self.campo_pdf = QLineEdit()
+        self.campo_pdf.setMinimumWidth(ANCHO_RUTA)
+        self.campo_pdf.setPlaceholderText("Arrastra un PDF aquí")
+        self.campo_pdf.setClearButtonEnabled(True)
+        self.campo_pdf.textChanged.connect(self.campo_pdf.setToolTip)
+        self.campo_pdf.editingFinished.connect(self._al_cambiar_pdf)
+        boton = QPushButton("Elegir…")
+        boton.clicked.connect(self.abrir_pdf)
+        formulario.addRow("Fichero:", self._con_boton(self.campo_pdf, boton))
+
+        self.info_pdf = QLabel("Ningún PDF elegido todavía.")
         self.info_pdf.setWordWrap(True)
-        formulario.addRow("", self.info_pdf)
+        self._ajustar_alto(self.info_pdf)
+        estilo.atenuar(self.info_pdf)
+        formulario.addRow(self.info_pdf)
 
         self.campo_paginas = QLineEdit()
+        self.campo_paginas.setMinimumWidth(ANCHO_CORTO)
         self.campo_paginas.setPlaceholderText("todas · por ejemplo 8-30")
         formulario.addRow("Páginas:", self.campo_paginas)
 
         self.campo_contrasena = QLineEdit()
+        self.campo_contrasena.setMinimumWidth(ANCHO_CORTO)
         self.campo_contrasena.setEchoMode(QLineEdit.EchoMode.Password)
         self.campo_contrasena.setPlaceholderText("solo si el PDF está protegido")
         formulario.addRow("Contraseña:", self.campo_contrasena)
-        caja.addWidget(grupo)
 
-        # ── Salida ──────────────────────────────────────────────────────────
+        grupo.setLayout(formulario)
+        return grupo
+
+    def _grupo_salida(self) -> QGroupBox:
         grupo = QGroupBox("Dónde se guarda")
-        formulario = QFormLayout(grupo)
+        formulario = self._formulario()
+
         self.campo_carpeta = QLineEdit()
-        boton_carpeta = QPushButton("Elegir…")
-        boton_carpeta.clicked.connect(self._elegir_carpeta_salida)
-        fila = QHBoxLayout()
-        fila.addWidget(self.campo_carpeta, 1)
-        fila.addWidget(boton_carpeta)
-        formulario.addRow("Carpeta:", fila)
+        self.campo_carpeta.setMinimumWidth(ANCHO_RUTA)
+        self.campo_carpeta.textChanged.connect(self.campo_carpeta.setToolTip)
+        boton = QPushButton("Elegir…")
+        boton.clicked.connect(self._elegir_carpeta_salida)
+        abrir = QPushButton("Abrir")
+        abrir.setToolTip("Abrir esta carpeta en el Finder")
+        abrir.clicked.connect(self.abrir_carpeta_salidas)
+        formulario.addRow("Carpeta:", self._con_boton(self.campo_carpeta, boton, abrir))
 
         self.campo_nombre = QLineEdit()
-        self.campo_nombre.setPlaceholderText("se toma del PDF")
+        self.campo_nombre.setMinimumWidth(ANCHO_RUTA)
+        self.campo_nombre.setPlaceholderText("se toma del nombre del PDF")
+        self.campo_nombre.setClearButtonEnabled(True)
         formulario.addRow("Nombre:", self.campo_nombre)
 
         self.casilla_guion = QCheckBox("Guardar también el guion en JSON")
+        self.casilla_guion.setToolTip(
+            "El guion se puede revisar y retocar, y luego montar la presentación\n"
+            "sin volver a llamar a la API (Archivo → Construir desde un guion…)"
+        )
         formulario.addRow(self.casilla_guion)
-        caja.addWidget(grupo)
+        formulario.addRow(self._ayuda("Nunca se sobrescribe: si el nombre ya existe, se añade «-1»."))
 
-        # ── Diseño ──────────────────────────────────────────────────────────
+        grupo.setLayout(formulario)
+        return grupo
+
+    def _grupo_diseno(self) -> QGroupBox:
         grupo = QGroupBox("Diseño")
-        formulario = QFormLayout(grupo)
+        formulario = self._formulario()
+
         self.combo_plantilla = QComboBox()
-        self.combo_plantilla.setMinimumWidth(220)
-        boton_plantilla = QPushButton("Crear desde .pptx…")
-        boton_plantilla.clicked.connect(self.crear_plantilla)
-        fila = QHBoxLayout()
-        fila.addWidget(self.combo_plantilla, 1)
-        fila.addWidget(boton_plantilla)
-        formulario.addRow("Plantilla:", fila)
+        self.combo_plantilla.setMinimumWidth(ANCHO_TEXTO)
+        boton = QPushButton("Desde .pptx…")
+        boton.clicked.connect(self.crear_plantilla)
+        formulario.addRow("Plantilla:", self._con_boton(self.combo_plantilla, boton))
 
         self.casilla_color = QCheckBox("Cambiar el color principal")
         self.casilla_color.toggled.connect(self._al_cambiar_casilla_color)
-        self.boton_color = QPushButton("Elegir color…")
+        self.boton_color = QPushButton("Elegir…")
         self.boton_color.setEnabled(False)
         self.boton_color.clicked.connect(self._elegir_color)
-        fila = QHBoxLayout()
-        fila.addWidget(self.casilla_color)
-        fila.addWidget(self.boton_color)
-        fila.addStretch(1)
+        self.muestra_color = QLabel()
+        self.muestra_color.setFixedSize(22, 22)
+        self.muestra_color.setVisible(False)
+        fila = QWidget()
+        caja = QHBoxLayout(fila)
+        caja.setContentsMargins(0, 0, 0, 0)
+        caja.setSpacing(6)
+        caja.addWidget(self.casilla_color)
+        caja.addWidget(self.muestra_color)
+        caja.addWidget(self.boton_color)
+        caja.addStretch(1)
         formulario.addRow("Color:", fila)
-        caja.addWidget(grupo)
+        formulario.addRow(self._ayuda("Sin marcar, manda el color de la plantilla."))
 
-        # ── Modelo ──────────────────────────────────────────────────────────
+        self.vista_plantilla = VistaPlantilla()
+        formulario.addRow(self.vista_plantilla)
+        self.descripcion_plantilla = self._ayuda("")
+        formulario.addRow(self.descripcion_plantilla)
+        self.combo_plantilla.currentTextChanged.connect(self._refrescar_vista_plantilla)
+
+        grupo.setLayout(formulario)
+        return grupo
+
+    def _grupo_modelo(self) -> QGroupBox:
         grupo = QGroupBox("Modelo")
-        formulario = QFormLayout(grupo)
+        formulario = self._formulario()
+
         self.combo_modelo = QComboBox()
         self.combo_modelo.setEditable(True)
+        self.combo_modelo.setMinimumWidth(ANCHO_TEXTO)
         for nombre, descripcion in MODELOS.items():
             self.combo_modelo.addItem(nombre)
             self.combo_modelo.setItemData(
@@ -178,86 +352,111 @@ class Ventana(QMainWindow):
 
         self.combo_effort = QComboBox()
         self.combo_effort.addItems(["low", "medium", "high", "xhigh", "max"])
+        self.combo_effort.setMinimumWidth(ANCHO_CORTO)
         self.combo_effort.setToolTip(
-            "Cuánto piensa el modelo antes de responder. En los modelos 5.x "
-            "sustituye a «temperature», que la API eliminó."
+            "Cuánto piensa el modelo antes de responder.\n"
+            "En los modelos 5.x sustituye a «temperature», que la API eliminó."
         )
         formulario.addRow("Esfuerzo:", self.combo_effort)
+        formulario.addRow(self._ayuda("Cuánto piensa el modelo antes de responder."))
 
         self.spin_tokens = QSpinBox()
         self.spin_tokens.setRange(1000, 64_000)
         self.spin_tokens.setSingleStep(1000)
         self.spin_tokens.setGroupSeparatorShown(True)
+        self.spin_tokens.setMinimumWidth(ANCHO_CORTO)
+        self.spin_tokens.setToolTip("Tope de salida en cada llamada")
         formulario.addRow("Máx. tokens:", self.spin_tokens)
 
         self.combo_modo = QComboBox()
+        self.combo_modo.setMinimumWidth(ANCHO_TEXTO)
         for clave, etiqueta in MODOS.items():
             self.combo_modo.addItem(etiqueta, clave)
         formulario.addRow("Lectura:", self.combo_modo)
 
         self.spin_lote = QSpinBox()
         self.spin_lote.setRange(1, 60)
+        self.spin_lote.setMinimumWidth(ANCHO_CORTO)
         self.spin_lote.setToolTip("Páginas que se envían al modelo en cada llamada")
         formulario.addRow("Páginas por lote:", self.spin_lote)
-        caja.addWidget(grupo)
 
-        # ── Contenido ───────────────────────────────────────────────────────
+        grupo.setLayout(formulario)
+        return grupo
+
+    def _grupo_contenido(self) -> QGroupBox:
         grupo = QGroupBox("Contenido")
-        formulario = QFormLayout(grupo)
+        formulario = self._formulario()
+
         self.spin_diapositivas = QSpinBox()
         self.spin_diapositivas.setRange(1, 200)
+        self.spin_diapositivas.setMinimumWidth(ANCHO_CORTO)
+        self.spin_diapositivas.setToolTip("Sin contar portada, índice ni cierre")
         formulario.addRow("Máx. diapositivas:", self.spin_diapositivas)
 
         self.campo_idioma = QLineEdit()
+        self.campo_idioma.setMinimumWidth(ANCHO_TEXTO)
         formulario.addRow("Idioma:", self.campo_idioma)
+
         self.campo_publico = QLineEdit()
+        self.campo_publico.setMinimumWidth(ANCHO_TEXTO)
         self.campo_publico.setToolTip("Cambia el nivel de detalle y el vocabulario")
         formulario.addRow("Público:", self.campo_publico)
+
         self.campo_tono = QLineEdit()
+        self.campo_tono.setMinimumWidth(ANCHO_TEXTO)
         formulario.addRow("Tono:", self.campo_tono)
 
         self.casilla_notas = QCheckBox("Notas del ponente")
         self.casilla_indice = QCheckBox("Diapositiva de índice")
         self.casilla_cierre = QCheckBox("Diapositiva de cierre")
         self.casilla_figuras = QCheckBox("Llevar las figuras del PDF a las diapositivas")
+        self.casilla_figuras.setToolTip("Necesita Pillow instalado")
         for casilla in (self.casilla_notas, self.casilla_indice, self.casilla_cierre, self.casilla_figuras):
             formulario.addRow(casilla)
-        caja.addWidget(grupo)
-        caja.addStretch(1)
 
-        area = QScrollArea()
-        area.setWidget(contenido)
-        area.setWidgetResizable(True)
-        area.setFrameShape(QScrollArea.Shape.NoFrame)
-        return area
+        grupo.setLayout(formulario)
+        return grupo
+
+    # ── Panel de trabajo ────────────────────────────────────────────────────
 
     def _panel_trabajo(self) -> QWidget:
-        """Columna derecha: botones, progreso y registro."""
+        """Columna derecha: estado, botones, progreso y registro."""
         panel = QWidget()
         caja = QVBoxLayout(panel)
+        caja.setContentsMargins(6, 14, 14, 14)
+        caja.setSpacing(10)
 
         self.boton_convertir = QPushButton("Convertir")
         self.boton_convertir.setDefault(True)
+        self.boton_convertir.setMinimumHeight(30)
         self.boton_convertir.clicked.connect(self.convertir)
         self.boton_guion = QPushButton("Solo el guion")
+        self.boton_guion.setMinimumHeight(30)
         self.boton_guion.setToolTip(
             "Genera el guion en JSON para revisarlo; luego se monta sin gastar tokens"
         )
         self.boton_guion.clicked.connect(self.solo_guion)
         self.boton_cancelar = QPushButton("Cancelar")
+        self.boton_cancelar.setMinimumHeight(30)
         self.boton_cancelar.setEnabled(False)
         self.boton_cancelar.clicked.connect(self.cancelar)
         fila = QHBoxLayout()
+        fila.setSpacing(8)
         fila.addWidget(self.boton_convertir, 2)
         fila.addWidget(self.boton_guion, 1)
         fila.addWidget(self.boton_cancelar, 1)
         caja.addLayout(fila)
 
+        self.estado = QLabel()
+        self.estado.setTextFormat(Qt.TextFormat.RichText)
+        caja.addWidget(self.estado)
+
         self.barra = QProgressBar()
         self.barra.setRange(0, 1)
         self.barra.setValue(0)
         self.barra.setTextVisible(True)
-        self.barra.setFormat("listo")
+        self.barra.setFormat("")
+        self.barra.setVisible(False)  # solo aparece mientras se trabaja
         caja.addWidget(self.barra)
 
         self.registro = QPlainTextEdit()
@@ -266,10 +465,9 @@ class Ventana(QMainWindow):
             "Aquí se ve lo que va haciendo la conversión.\n\n"
             "Arrastra un PDF a la ventana para empezar."
         )
-        fuente = self.registro.font()
-        fuente.setFamilies(["SF Mono", "Menlo", "Monaco", "Courier New"])
-        fuente.setPointSize(11)
-        self.registro.setFont(fuente)
+        self.registro.setFont(_fuente_monoespaciada(11))
+        self.registro.setMinimumWidth(320)
+        self.registro.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         caja.addWidget(self.registro, 1)
 
         self.boton_abrir = QPushButton("Abrir presentación")
@@ -279,11 +477,52 @@ class Ventana(QMainWindow):
         self.boton_finder.setEnabled(False)
         self.boton_finder.clicked.connect(self.mostrar_en_finder)
         fila = QHBoxLayout()
+        fila.setSpacing(8)
         fila.addWidget(self.boton_abrir)
         fila.addWidget(self.boton_finder)
         fila.addStretch(1)
         caja.addLayout(fila)
         return panel
+
+    # ── Estilo y tema ───────────────────────────────────────────────────────
+
+    def _aplicar_estilo(self, arrastrando: bool = False) -> None:
+        """Aplica los colores del tema actual a toda la ventana."""
+        self.setStyleSheet(
+            estilo.hoja_zona_de_soltar(self) if arrastrando else estilo.hoja_de_estilo(self)
+        )
+
+    def changeEvent(self, evento: QEvent) -> None:  # noqa: N802 - nombre de Qt
+        """Si el sistema cambia de claro a oscuro, se repintan los colores."""
+        super().changeEvent(evento)
+        if evento.type() in (QEvent.Type.PaletteChange, QEvent.Type.ApplicationPaletteChange):
+            self._aplicar_estilo()
+            for etiqueta in self.findChildren(QLabel):
+                if etiqueta.property("atenuada"):
+                    estilo.atenuar(etiqueta)
+            self._pintar_info_pdf(*self._ultima_info)
+            self._poner_estado(*self._ultimo_estado)
+
+    def _poner_estado(self, texto: str, tono: str = "atenuado") -> None:
+        """Línea de estado con un punto de color delante."""
+        self._ultimo_estado = (texto, tono)
+        color = estilo.atenuado(self) if tono == "atenuado" else estilo.color(tono, self)
+        self.estado.setText(
+            f'<span style="color:{color.name()}">●</span> '
+            f'<span style="color:{estilo.atenuado(self).name()}">{html.escape(texto)}</span>'
+        )
+
+    def _pintar_info_pdf(self, texto: str, tono: str) -> None:
+        """Datos del PDF elegido, con color según lo que haya que advertir."""
+        self._ultima_info = (texto, tono)
+        self.info_pdf.setText(texto)
+        if tono == "atenuado":
+            estilo.atenuar(self.info_pdf)
+        else:
+            estilo.pintar(self.info_pdf, estilo.color(tono, self))
+
+    _ultimo_estado: tuple[str, str] = ("Listo", "atenuado")
+    _ultima_info: tuple[str, str] = ("Ningún PDF elegido todavía.", "atenuado")
 
     # ╔═══════════════════════════════════════════════════════════════════════╗
     # ║ Menús                                                                ║
@@ -377,10 +616,49 @@ class Ventana(QMainWindow):
     # ║ Valores del formulario                                               ║
     # ╚═══════════════════════════════════════════════════════════════════════╝
 
+    def _conectar_autoguardado(self) -> None:
+        """
+        Guarda los parámetros en cuanto cambian, no solo al cerrar.
+
+        Si la app se cierra de malas maneras (o se fuerza la salida), lo último
+        que se tocó ya está guardado. El temporizador agrupa los cambios para
+        no escribir en disco con cada tecla.
+        """
+        for campo in (
+            self.campo_carpeta, self.campo_nombre, self.campo_paginas,
+            self.campo_idioma, self.campo_publico, self.campo_tono,
+        ):
+            campo.textChanged.connect(self._programar_guardado)
+        for combo in (self.combo_modelo, self.combo_effort, self.combo_plantilla):
+            combo.currentTextChanged.connect(self._programar_guardado)
+        self.combo_modo.currentIndexChanged.connect(self._programar_guardado)
+        for spin in (self.spin_tokens, self.spin_lote, self.spin_diapositivas):
+            spin.valueChanged.connect(self._programar_guardado)
+        for casilla in (
+            self.casilla_notas, self.casilla_indice, self.casilla_cierre,
+            self.casilla_figuras, self.casilla_guion, self.casilla_color,
+        ):
+            casilla.toggled.connect(self._programar_guardado)
+
+    def _programar_guardado(self, *_) -> None:
+        if not self._cargando:
+            self._guardado.start()
+
+    def _refrescar_vista_plantilla(self, *_) -> None:
+        """Dibuja la miniatura de la plantilla elegida."""
+        try:
+            plantilla = cargar_plantilla(self._plantilla_elegida())
+        except ErrorDeUso:
+            plantilla = None
+        self.vista_plantilla.mostrar(plantilla)
+        self.descripcion_plantilla.setText(plantilla.descripcion if plantilla else "")
+
     def _cargar_valores(self) -> None:
         """Rellena el formulario con lo guardado en las preferencias."""
+        self._cargando = True
         a = self.ajustes
         self.campo_carpeta.setText(str(a.carpeta("carpeta_salidas")))
+        self.campo_paginas.setText(str(a.obtener("paginas")))
         self.combo_modelo.setCurrentText(str(a.obtener("modelo")))
         self.combo_effort.setCurrentText(str(a.obtener("effort")))
         self.spin_tokens.setValue(int(a.obtener("max_tokens")))
@@ -396,6 +674,8 @@ class Ventana(QMainWindow):
         self.casilla_cierre.setChecked(bool(a.obtener("cierre")))
         self.casilla_figuras.setChecked(bool(a.obtener("figuras")))
         self.casilla_guion.setChecked(bool(a.obtener("guardar_guion")))
+        self._cargar_color(str(a.obtener("color")), bool(a.obtener("usar_color")))
+        self._cargando = False
 
     def _guardar_valores(self) -> None:
         """Recuerda los parámetros para la próxima vez."""
@@ -417,6 +697,9 @@ class Ventana(QMainWindow):
                 "figuras": self.casilla_figuras.isChecked(),
                 "guardar_guion": self.casilla_guion.isChecked(),
                 "plantilla": self._plantilla_elegida(),
+                "paginas": self.campo_paginas.text().strip(),
+                "usar_color": self.casilla_color.isChecked(),
+                "color": self.color_elegido,
             }
         )
 
@@ -438,7 +721,9 @@ class Ventana(QMainWindow):
     # ╚═══════════════════════════════════════════════════════════════════════╝
 
     def abrir_pdf(self) -> None:
-        ruta, _ = QFileDialog.getOpenFileName(self, "Elige un PDF", "", "Documentos PDF (*.pdf)")
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Elige un PDF", str(self.ajustes.obtener("ultima_carpeta_pdf")), "Documentos PDF (*.pdf)"
+        )
         if ruta:
             self.cargar_pdf(Path(ruta))
 
@@ -450,21 +735,29 @@ class Ventana(QMainWindow):
     def _al_cambiar_pdf(self) -> None:
         texto = self.campo_pdf.text().strip()
         if not texto:
-            self.info_pdf.setText("—")
+            self._pintar_info_pdf("Ningún PDF elegido todavía.", "atenuado")
             return
         ruta = Path(texto).expanduser()
+        if ruta.is_file():
+            # En macOS esto pone el icono del documento en la barra de título.
+            self.setWindowFilePath(str(ruta))
+            self.setWindowTitle(f"PDF a PPTX — {ruta.name}")
+            self.ajustes.fijar("ultima_carpeta_pdf", str(ruta.parent))
         if not self.campo_nombre.text().strip():
             self.campo_nombre.setText(ruta.with_suffix(".pptx").name)
         try:
             info = analizar_pdf(ruta, self.campo_contrasena.text() or None)
         except ErrorDeUso as exc:
-            self.info_pdf.setText(f"⚠ {exc}")
+            self._pintar_info_pdf(f"⚠ {exc}", "error")
             return
-        aviso = " · parece escaneado, se leerá como imagen" if info.parece_escaneado else ""
-        self.info_pdf.setText(
+        resumen = (
             f"{info.paginas} páginas · {info.megabytes:.1f} MB · "
-            f"~{info.caracteres_por_pagina:.0f} caracteres por página{aviso}"
+            f"~{info.caracteres_por_pagina:.0f} caracteres por página"
         )
+        if info.parece_escaneado:
+            self._pintar_info_pdf(resumen + " · parece escaneado, se leerá como imagen", "aviso")
+        else:
+            self._pintar_info_pdf(resumen, "exito")
         self.ajustes.anotar_reciente(ruta)
 
     def _elegir_carpeta_salida(self) -> None:
@@ -474,30 +767,49 @@ class Ventana(QMainWindow):
         if carpeta:
             self.campo_carpeta.setText(carpeta)
 
+    def _cargar_color(self, hexadecimal: str, activo: bool) -> None:
+        """Deja el selector de color en un estado coherente (y lo recuerda)."""
+        self.color_elegido = hexadecimal.lstrip("#").upper() if activo else ""
+        self.casilla_color.setChecked(activo)
+        self.boton_color.setEnabled(activo)
+        if self.color_elegido:
+            self.boton_color.setText(f"#{self.color_elegido}")
+            self.muestra_color.setStyleSheet(
+                f"background:#{self.color_elegido};"
+                f"border:1px solid {estilo.borde(self).name()}; border-radius:4px;"
+            )
+        else:
+            self.boton_color.setText("Elegir…")
+        self.muestra_color.setVisible(activo and bool(self.color_elegido))
+
     def _al_cambiar_casilla_color(self, activa: bool) -> None:
-        self.boton_color.setEnabled(activa)
-        if not activa:
-            self.color_elegido = ""
-            self.boton_color.setText("Elegir color…")
+        # Al desmarcar se olvida el color, y el botón vuelve a decir «Elegir…»
+        # en vez de quedarse con un hexadecimal que ya no se usa.
+        self._cargar_color(self.color_elegido, activa)
 
     def _elegir_color(self) -> None:
-        inicial = QColor(f"#{self.color_elegido}") if self.color_elegido else QColor("#1F3864")
+        inicial = QColor(f"#{self.color_elegido}") if self.color_elegido else estilo.color("acento", self)
         color = QColorDialog.getColor(inicial, self, "Color principal")
         if color.isValid():
-            self.color_elegido = color.name().lstrip("#").upper()
-            self.boton_color.setText(f"#{self.color_elegido}")
+            self._cargar_color(color.name(), True)
+            self._programar_guardado()
 
     def recargar_plantillas(self) -> None:
         """Vuelve a mirar la carpeta de plantillas y rehace el desplegable."""
         nucleo.DIR_PLANTILLAS = self.ajustes.carpeta("carpeta_plantillas")
         elegida = self._plantilla_elegida() or str(self.ajustes.obtener("plantilla"))
-        self.combo_plantilla.clear()
-        self.combo_plantilla.addItem(SIN_PLANTILLA)
-        for nombre in plantillas_disponibles():
-            self.combo_plantilla.addItem(nombre)
-        if elegida:
-            indice = self.combo_plantilla.findText(elegida)
-            self.combo_plantilla.setCurrentIndex(max(0, indice))
+        estaba_cargando, self._cargando = self._cargando, True
+        try:
+            self.combo_plantilla.clear()
+            self.combo_plantilla.addItem(SIN_PLANTILLA)
+            for nombre in plantillas_disponibles():
+                self.combo_plantilla.addItem(nombre)
+            if elegida:
+                indice = self.combo_plantilla.findText(elegida)
+                self.combo_plantilla.setCurrentIndex(max(0, indice))
+        finally:
+            self._cargando = estaba_cargando
+        self._refrescar_vista_plantilla()
 
     def abrir_carpeta_plantillas(self) -> None:
         carpeta = self.ajustes.carpeta("carpeta_plantillas")
@@ -547,14 +859,10 @@ class Ventana(QMainWindow):
 
     def copiar_orden(self) -> None:
         """Pone en el portapapeles la orden de terminal equivalente."""
-        from PySide6.QtWidgets import QApplication
-
         QApplication.clipboard().setText(self._orden_equivalente())
         self.statusBar().showMessage("Orden copiada al portapapeles", 4000)
 
     def copiar_registro(self) -> None:
-        from PySide6.QtWidgets import QApplication
-
         QApplication.clipboard().setText(self.registro.toPlainText())
         self.statusBar().showMessage("Registro copiado", 4000)
 
@@ -646,8 +954,6 @@ class Ventana(QMainWindow):
         texto = self.campo_paginas.text().strip()
         if not texto:
             return None
-        import re
-
         coincidencia = re.fullmatch(r"\s*(\d+)\s*(?:[-:]\s*(\d+))?\s*", texto)
         if not coincidencia:
             raise ErrorDeUso(f"El rango de páginas no se entiende: {texto!r}. Usa «8-30» o «7».")
@@ -738,8 +1044,10 @@ class Ventana(QMainWindow):
         self.boton_abrir.setEnabled(False)
         self.boton_finder.setEnabled(False)
         self._bloquear(True)
+        self.barra.setVisible(True)
         self.barra.setRange(0, 0)  # indeterminada hasta el primer paso
-        self.barra.setFormat(titulo)
+        self.barra.setFormat("")
+        self._poner_estado(f"{titulo}…", "acento")
         self.statusBar().showMessage(f"{titulo}…")
 
         self.hilo = QThread(self)
@@ -760,6 +1068,7 @@ class Ventana(QMainWindow):
         if self.trabajador is not None and self.hilo is not None and self.hilo.isRunning():
             self.trabajador.cancelar()
             self.boton_cancelar.setEnabled(False)
+            self._poner_estado("Cancelando… (termina la llamada en curso)", "aviso")
             self._al_registrar("■ Cancelando… (termina la llamada en curso)")
 
     def _bloquear(self, trabajando: bool) -> None:
@@ -769,9 +1078,33 @@ class Ventana(QMainWindow):
 
     # ── Señales del trabajador ──────────────────────────────────────────────
 
+    def _html_de_linea(self, linea: str) -> str:
+        """Colorea la línea del registro según lo que anuncie."""
+        desnudo = linea.strip()
+        tono, negrita = None, False
+        if desnudo.startswith("→"):
+            tono, negrita = "acento", True
+        elif desnudo.startswith("✓"):
+            tono, negrita = "exito", True
+        elif desnudo.startswith("✖"):
+            tono, negrita = "error", True
+        elif desnudo.startswith(("⚠", "■")):
+            tono, negrita = "aviso", True
+
+        sangria = len(linea) - len(linea.lstrip(" "))
+        texto = "&nbsp;" * sangria + html.escape(linea.strip())
+        if tono is None:
+            return f'<span style="white-space:pre">{texto}</span>'
+        peso = "600" if negrita else "400"
+        color = estilo.color(tono, self).name()
+        return f'<span style="color:{color};font-weight:{peso};white-space:pre">{texto}</span>'
+
     @Slot(str)
     def _al_registrar(self, linea: str) -> None:
-        self.registro.appendPlainText(linea)
+        if not linea.strip():
+            self.registro.appendPlainText("")
+        else:
+            self.registro.appendHtml(self._html_de_linea(linea))
         barra = self.registro.verticalScrollBar()
         barra.setValue(barra.maximum())
 
@@ -780,13 +1113,12 @@ class Ventana(QMainWindow):
         self.barra.setRange(0, max(total, hechos))
         self.barra.setValue(hechos)
         self.barra.setFormat(f"%p% · {descripcion}")
+        self._poner_estado(descripcion, "acento")
         self.statusBar().showMessage(descripcion)
 
     @Slot(dict)
     def _al_terminar(self, resultado: dict[str, Any]) -> None:
-        self.barra.setRange(0, 1)
-        self.barra.setValue(1)
-        self.barra.setFormat("terminado")
+        self.barra.setVisible(False)
         tarea = resultado.get("tarea")
 
         if tarea == "crear_plantilla":
@@ -794,14 +1126,19 @@ class Ventana(QMainWindow):
             indice = self.combo_plantilla.findText(str(resultado.get("plantilla", "")))
             if indice >= 0:
                 self.combo_plantilla.setCurrentIndex(indice)
+            self._poner_estado("Plantilla creada", "exito")
             self.statusBar().showMessage("Plantilla creada", 6000)
             return
 
         if tarea == "guion":
             guion = resultado.get("guion")
+            self._poner_estado(
+                f"Guion listo · {resultado.get('diapositivas', 0)} diapositivas", "exito"
+            )
             self.statusBar().showMessage(f"Guion con {resultado.get('diapositivas', 0)} diapositivas", 8000)
             if guion:
-                self._al_registrar(f"\n✓ Guion listo: {guion}")
+                self._al_registrar("")
+                self._al_registrar(f"✓ Guion listo: {guion}")
                 self._al_registrar("  Revísalo y usa Archivo → Construir desde un guion…")
             return
 
@@ -810,32 +1147,37 @@ class Ventana(QMainWindow):
             self.ultima_salida = salida
             self.boton_abrir.setEnabled(True)
             self.boton_finder.setEnabled(True)
+            self._al_registrar("")
             self._al_registrar(
-                f"\n✓ {salida.name} · {resultado.get('diapositivas', 0)} diapositivas · "
+                f"✓ {salida.name} · {resultado.get('diapositivas', 0)} diapositivas · "
                 f"plantilla «{resultado.get('plantilla', '')}» · {resultado.get('segundos', 0)} s"
             )
             self._al_registrar(f"  {salida.parent}")
             self._al_registrar(f"  {resultado.get('uso', '')}")
             self._al_registrar("  Revisa el resultado: lo ha redactado un modelo de lenguaje.")
+            self._poner_estado(
+                f"Listo · {resultado.get('diapositivas', 0)} diapositivas en {resultado.get('segundos', 0)} s",
+                "exito",
+            )
             self.statusBar().showMessage(f"Listo: {salida.name}", 10_000)
             if self.ajustes.obtener("abrir_al_terminar"):
                 self.abrir_resultado()
 
     @Slot(str)
     def _al_fallar(self, mensaje: str) -> None:
-        self.barra.setRange(0, 1)
-        self.barra.setValue(0)
-        self.barra.setFormat("con error")
-        self._al_registrar(f"\n✖ {mensaje}")
+        self.barra.setVisible(False)
+        self._al_registrar("")
+        self._al_registrar(f"✖ {mensaje}")
+        self._poner_estado("Ha fallado", "error")
         self.statusBar().showMessage("Ha fallado", 8000)
         QMessageBox.warning(self, "No he podido terminar", mensaje)
 
     @Slot()
     def _al_detener(self) -> None:
-        self.barra.setRange(0, 1)
-        self.barra.setValue(0)
-        self.barra.setFormat("cancelado")
-        self._al_registrar("\n■ Cancelado. No se ha escrito ninguna presentación.")
+        self.barra.setVisible(False)
+        self._al_registrar("")
+        self._al_registrar("■ Cancelado. No se ha escrito ninguna presentación.")
+        self._poner_estado("Cancelado", "aviso")
         self.statusBar().showMessage("Cancelado", 6000)
 
     @Slot()
@@ -847,15 +1189,39 @@ class Ventana(QMainWindow):
         self.trabajador = None
 
     # ╔═══════════════════════════════════════════════════════════════════════╗
-    # ║ Estado de la clave, arrastrar y soltar, cierre                       ║
+    # ║ Clave, geometría, arrastrar y soltar, cierre                         ║
     # ╚═══════════════════════════════════════════════════════════════════════╝
 
     def _actualizar_estado_clave(self) -> None:
         clave, origen = aj.origen_de_la_clave(self.carpeta_app)
         if clave:
-            self.statusBar().showMessage(f"Clave de API: {origen}", 6000)
+            self.etiqueta_clave.setText(f"Clave de API: {origen}")
+            estilo.atenuar(self.etiqueta_clave)
         else:
-            self.statusBar().showMessage("Sin clave de API · Archivo → Preferencias")
+            self.etiqueta_clave.setText("Sin clave de API · Archivo → Preferencias")
+            estilo.pintar(self.etiqueta_clave, estilo.color("aviso", self))
+
+    def _restaurar_geometria(self) -> None:
+        """
+        Tamaño inicial: el que quepa todo, o el que el usuario dejó la última vez.
+
+        El mínimo se calcula a partir de lo que de verdad ocupa el formulario,
+        así que la ventana nunca se abre cortando contenido.
+        """
+        aconsejado = self.sizeHint()
+        self.setMinimumSize(min(aconsejado.width(), 1040), min(aconsejado.height(), 700))
+        guardada = self.ajustes.leer_geometria()
+        if guardada and self.restoreGeometry(guardada):
+            pantalla = self.screen() or QApplication.primaryScreen()
+            if pantalla is not None and pantalla.availableGeometry().contains(self.frameGeometry()):
+                return  # cabe en la pantalla actual: se respeta
+        pantalla = QApplication.primaryScreen()
+        disponible = pantalla.availableGeometry() if pantalla is not None else None
+        ancho, alto = 1390, 820
+        if disponible is not None:
+            ancho = min(ancho, disponible.width() - 60)
+            alto = min(alto, disponible.height() - 60)
+        self.resize(max(ancho, self.minimumWidth()), max(alto, self.minimumHeight()))
 
     def dragEnterEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
         if evento.mimeData().hasUrls() and any(
@@ -863,8 +1229,14 @@ class Ventana(QMainWindow):
             for u in evento.mimeData().urls()
         ):
             evento.acceptProposedAction()
+            self._aplicar_estilo(arrastrando=True)
+
+    def dragLeaveEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
+        self._aplicar_estilo()
+        super().dragLeaveEvent(evento)
 
     def dropEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
+        self._aplicar_estilo()
         for url in evento.mimeData().urls():
             ruta = Path(url.toLocalFile())
             if ruta.suffix.lower() == ".pdf":
@@ -899,4 +1271,5 @@ class Ventana(QMainWindow):
             self.hilo.quit()
             self.hilo.wait(5000)
         self._guardar_valores()
+        self.ajustes.guardar_geometria(self.saveGeometry())
         evento.accept()

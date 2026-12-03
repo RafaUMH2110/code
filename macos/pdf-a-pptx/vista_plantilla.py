@@ -1,0 +1,184 @@
+"""
+Vista previa de una plantilla: una diapositiva en miniatura.
+
+Elegir plantilla por su nombre es adivinar. Esto pinta, con los colores, la
+tipografía y los detalles de maqueta que declara el JSON, cómo va a quedar una
+diapositiva de contenido, para verlo antes de gastar tokens.
+
+No se usa python-pptx ni se genera nada: es un dibujo con `QPainter` que imita
+lo que hace `ConstructorPptx`. Si cambia el constructor, esto solo deja de
+parecerse un poco; nunca rompe una conversión.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QSizePolicy, QWidget
+
+import estilo
+from motor import Plantilla
+
+PROPORCION = 9 / 16  # las diapositivas que genera el motor son 16:9
+
+
+class VistaPlantilla(QWidget):
+    """Miniatura de una diapositiva de contenido con la plantilla elegida."""
+
+    def __init__(self, alto: int = 168) -> None:
+        super().__init__()
+        self.plantilla: Plantilla | None = None
+        self.setFixedHeight(alto)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setToolTip("Así queda una diapositiva de contenido con esta plantilla")
+
+    def mostrar(self, plantilla: Plantilla | None) -> None:
+        self.plantilla = plantilla
+        if plantilla is not None and plantilla.descripcion:
+            self.setToolTip(plantilla.descripcion)
+        self.update()
+
+    # ── Dibujo ──────────────────────────────────────────────────────────────
+
+    def paintEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
+        pintor = QPainter(self)
+        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pintor.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+
+        marco = self._marco()
+        if self.plantilla is None:
+            self._pintar_vacio(pintor, marco)
+            return
+        self._pintar_diapositiva(pintor, marco, self.plantilla)
+
+    def _marco(self) -> QRectF:
+        """Rectángulo 16:9 centrado, con sitio para la sombra."""
+        alto = self.height() - 8
+        ancho = alto / PROPORCION
+        if ancho > self.width() - 8:
+            ancho = self.width() - 8
+            alto = ancho * PROPORCION
+        return QRectF((self.width() - ancho) / 2, (self.height() - alto) / 2, ancho, alto)
+
+    def _pintar_vacio(self, pintor: QPainter, marco: QRectF) -> None:
+        pintor.setPen(QPen(estilo.borde(self), 1, Qt.PenStyle.DashLine))
+        pintor.setBrush(Qt.BrushStyle.NoBrush)
+        pintor.drawRoundedRect(marco, 6, 6)
+        pintor.setPen(estilo.atenuado(self))
+        pintor.drawText(marco, Qt.AlignmentFlag.AlignCenter, "Sin vista previa")
+
+    def _pintar_diapositiva(self, pintor: QPainter, marco: QRectF, p: Plantilla) -> None:
+        def tono(clave: str) -> QColor:
+            return QColor(f"#{p.color(clave)}")
+
+        # La escala relaciona el tamaño real de la diapositiva con la miniatura,
+        # para que los cuerpos de letra guarden su proporción.
+        escala = marco.width() / (p.medida("ancho_pulgadas") * 72)
+        margen = p.medida("margen") * 72 * escala
+
+        def letra(familia: str, puntos: float, negrita: bool = False) -> QFont:
+            fuente = QFont(familia)
+            fuente.setPointSizeF(max(4.0, puntos * escala))
+            fuente.setBold(negrita)
+            return fuente
+
+        # Sombra y fondo, recortando todo al rectángulo de la diapositiva.
+        sombra = QPainterPath()
+        sombra.addRoundedRect(marco.translated(0, 1.5), 5, 5)
+        pintor.fillPath(sombra, QColor(0, 0, 0, 40))
+        recorte = QPainterPath()
+        recorte.addRoundedRect(marco, 5, 5)
+        pintor.save()
+        pintor.setClipPath(recorte)
+        pintor.fillRect(marco, tono("fondo"))
+
+        izquierda = marco.left() + margen
+        ancho_util = marco.width() - 2 * margen
+        y = marco.top() + margen * 0.8
+
+        # Etiqueta de sección («kicker»), si la plantilla la usa.
+        if p.estilo("kicker"):
+            fuente = letra(p.fuente("titulos"), p.tam("kicker"), negrita=True)
+            pintor.setFont(fuente)
+            pintor.setPen(tono("acento"))
+            alto = pintor.fontMetrics().height()
+            pintor.drawText(QRectF(izquierda, y, ancho_util, alto), Qt.AlignmentFlag.AlignLeft, "SECCIÓN")
+            y += alto + 2 * escala * 4
+
+        # Título.
+        fuente = letra(p.fuente("titulos"), p.tam("titulo"), negrita=True)
+        pintor.setFont(fuente)
+        pintor.setPen(tono("principal"))
+        alto_titulo = pintor.fontMetrics().height()
+        pintor.drawText(
+            QRectF(izquierda, y, ancho_util, alto_titulo),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            "Título de la diapositiva",
+        )
+        y += alto_titulo
+
+        # Filete bajo el título, si lo lleva.
+        if p.estilo("filete"):
+            pintor.setPen(QPen(tono("acento"), max(1.0, 3 * escala)))
+            pintor.drawLine(izquierda, y + 3, izquierda + ancho_util * 0.22, y + 3)
+            y += 7
+
+        # Subtítulo.
+        pintor.setFont(letra(p.fuente("cuerpo"), p.tam("subtitulo")))
+        pintor.setPen(tono("texto_suave"))
+        alto_sub = pintor.fontMetrics().height()
+        pintor.drawText(QRectF(izquierda, y, ancho_util, alto_sub), Qt.AlignmentFlag.AlignLeft, "Subtítulo de apoyo")
+        y += alto_sub + 4 * escala * 2
+
+        # Viñetas, con el carácter que declare la plantilla.
+        vinetas = p.estilo("vinetas") or ["•", "–", "·"]
+        pintor.setFont(letra(p.fuente("cuerpo"), p.tam("cuerpo")))
+        pintor.setPen(tono("texto"))
+        alto_linea = pintor.fontMetrics().height() * 1.35
+        for nivel, texto in ((0, "Idea principal del apartado"), (1, "Matiz que la desarrolla"), (0, "Segunda idea")):
+            if y + alto_linea > marco.bottom() - margen * 0.9:
+                break
+            sangria = izquierda + nivel * 14 * escala * 2
+            marca = str(vinetas[min(nivel, len(vinetas) - 1)])
+            pintor.drawText(
+                QRectF(sangria, y, ancho_util, alto_linea),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                f"{marca}  {texto}",
+            )
+            y += alto_linea
+
+        # El pie marca el suelo; la banda, si la hay, se apoya justo encima.
+        # (Se calcula en este orden a propósito: al revés se solapaban.)
+        pintor.setFont(letra(p.fuente("cuerpo"), p.tam("pie")))
+        alto_pie = pintor.fontMetrics().height()
+        fila_pie = QRectF(izquierda, marco.bottom() - margen * 0.5 - alto_pie, ancho_util, alto_pie)
+
+        if p.estilo("banda_remate"):
+            pintor.setFont(letra(p.fuente("cuerpo"), p.tam("banda"), negrita=True))
+            alto_banda = pintor.fontMetrics().height() * 1.5
+            arriba = fila_pie.top() - 4 - alto_banda
+            if arriba > y:
+                banda = QRectF(izquierda, arriba, ancho_util, alto_banda)
+                pintor.fillRect(banda, tono("banda"))
+                pintor.setPen(tono("principal"))
+                pintor.drawText(
+                    banda.adjusted(alto_banda * 0.4, 0, -alto_banda * 0.4, 0),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    "La frase que resume el apartado",
+                )
+
+        pintor.setFont(letra(p.fuente("cuerpo"), p.tam("pie")))
+        pintor.setPen(tono("texto_suave"))
+        pie = p.texto_pie("Presentación")
+        if p.estilo("numero_diapositiva"):
+            pintor.drawText(fila_pie, Qt.AlignmentFlag.AlignRight, "7")
+            # Se recorta el pie para que nunca llegue a pisar el número.
+            pie = pintor.fontMetrics().elidedText(
+                pie, Qt.TextElideMode.ElideRight, int(ancho_util - alto_pie * 2)
+            )
+        pintor.drawText(fila_pie, Qt.AlignmentFlag.AlignLeft, pie)
+
+        pintor.restore()
+        pintor.setPen(QPen(estilo.borde(self), 1))
+        pintor.setBrush(Qt.BrushStyle.NoBrush)
+        pintor.drawRoundedRect(marco, 5, 5)

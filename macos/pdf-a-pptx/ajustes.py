@@ -47,6 +47,10 @@ POR_DEFECTO: dict[str, Any] = {
     "cierre": True,
     "figuras": False,
     "guardar_guion": False,
+    "paginas": "",
+    "usar_color": False,
+    "color": "",
+    "ultima_carpeta_pdf": "",
     "autor_nombre": AUTORIA["nombre"],
     "autor_departamento": AUTORIA["departamento"],
     "autor_email": AUTORIA["email"],
@@ -99,6 +103,17 @@ class Ajustes:
 
     def carpeta(self, clave: str) -> Path:
         return Path(str(self.obtener(clave))).expanduser()
+
+    # ── Geometría de la ventana ─────────────────────────────────────────────
+    #
+    # Va aparte de POR_DEFECTO porque no es una preferencia que el usuario
+    # edite: es un QByteArray que guarda y restaura la propia Qt.
+
+    def guardar_geometria(self, datos: Any) -> None:
+        self._q.setValue("geometria", datos)
+
+    def leer_geometria(self) -> Any:
+        return self._q.value("geometria")
 
     # ── Lista de ficheros recientes ─────────────────────────────────────────
 

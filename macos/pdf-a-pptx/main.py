@@ -22,6 +22,25 @@ if str(CARPETA_APP) not in sys.path:
     sys.path.insert(0, str(CARPETA_APP))
 
 
+def _traducir_qt(aplicacion) -> None:
+    """
+    Pone en español los botones y menús que dibuja la propia Qt.
+
+    Sin esto, los diálogos estándar salen con «Save», «Cancel», «Yes»… aunque
+    todo lo demás de la app esté en español. Las traducciones vienen con
+    PySide6; si no estuvieran, la app sigue funcionando en inglés.
+    """
+    from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
+
+    carpeta = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    aplicacion.traductores = []  # hay que guardarlos: Qt no se queda con ellos
+    for familia in ("qtbase", "qt"):
+        traductor = QTranslator(aplicacion)
+        if traductor.load(QLocale("es"), familia, "_", carpeta):
+            aplicacion.installTranslator(traductor)
+            aplicacion.traductores.append(traductor)
+
+
 def main() -> int:
     try:
         from PySide6.QtCore import QCoreApplication, Qt
@@ -42,6 +61,7 @@ def main() -> int:
 
     aplicacion = QApplication(sys.argv)
     aplicacion.setApplicationDisplayName("PDF a PPTX")
+    _traducir_qt(aplicacion)
 
     icono = CARPETA_APP / "recursos" / "icono.icns"
     if icono.is_file():
