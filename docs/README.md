@@ -22,6 +22,7 @@ Reglas: nombres de fichero en minúsculas y con guiones, en Markdown, con la fec
 | [`scripts-traspaso.md`](scripts-traspaso.md) | Traspaso del trabajo sobre `scripts/` (instaladores, informe del colector por SSH, convenciones). Foto del 2026-11-08 |
 | [`publicar-apps-rpuertoumh.md`](publicar-apps-rpuertoumh.md) | Publicar apps en `RafaUMH2110/apps` desde tu terminal cuando una sesión de Claude no tiene push, y crear repos nuevos. Redactado el 2026-10-16 |
 | [`slurm/`](slurm/) | Material sobre SLURM: documento introductorio, documento técnico avanzado, fichas de referencia, presentación y código de ejemplo. Redactado el 2026-11-28 |
+| [`git-github/`](git-github/) | Material docente de Git y GitHub: manual (Markdown y Word), fichas y presentación (PDF). Redactado el 2026-12-03 |
 | [`parches-pendientes/`](parches-pendientes/) | Parches generados y **aún sin aplicar**, con sus instrucciones. Carpeta temporal: se borra al aplicarlos |
 
 ## Copias fuera del repo
