@@ -11,6 +11,10 @@ a dos columnas, citas destacadas, notas del ponente y cierre.
 El **aspecto** se elige con una plantilla (`--plantilla`), y una plantilla se puede sacar
 automáticamente de una presentación que ya tengas (`--crear-plantilla`).
 
+> **¿Prefieres una ventana?** En macOS, [`macos/pdf-a-pptx/`](../macos/pdf-a-pptx/) es una app
+> de escritorio (PySide6) con este mismo motor: menús, formulario con todos los parámetros,
+> arrastrar y soltar, registro en vivo, botón de cancelar y la clave guardada en el Llavero.
+
 ```
 PDF ──► lectura por lotes ──► modelo (salida JSON validada) ──► guion ──► .pptx
          (nativa o texto)         reintentos y control de truncado        python-pptx

@@ -1,0 +1,52 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Instalar dependencias",
+            "type": "shell",
+            "command": "pip3 install --break-system-packages -r requirements.txt",
+            "problemMatcher": []
+        },
+        {
+            "label": "Probar sin pantalla (QT_QPA_PLATFORM=offscreen)",
+            "type": "shell",
+            "command": "QT_QPA_PLATFORM=offscreen python3 main.py",
+            "problemMatcher": [],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            }
+        },
+        {
+            "label": "Ejecutar las pruebas (motor + app)",
+            "type": "shell",
+            "command": "python3 ../../../pruebas/probar.py && QT_QPA_PLATFORM=offscreen python3 ../../../pruebas/probar_app.py",
+            "problemMatcher": [],
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "Comprobar que el motor está al día",
+            "type": "shell",
+            "command": "diff -q motor/pdf_a_pptx.py ../../pdf-a-pptx/pdf_a_pptx.py && echo '✓ El motor coincide con pdf-a-pptx/pdf_a_pptx.py' || echo '⚠ El motor ha divergido: revisa las diferencias con -u'",
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always"
+            }
+        },
+        {
+            "label": "Construir la app (.app con PyInstaller)",
+            "type": "shell",
+            "command": "./construir_app.sh",
+            "problemMatcher": [],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        }
+    ]
+}
