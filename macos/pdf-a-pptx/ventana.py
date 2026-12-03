@@ -56,7 +56,12 @@ from PySide6.QtWidgets import (
 
 import ajustes as aj
 import estilo
-from dialogos import DialogoNuevaPlantilla, DialogoPreferencias, mostrar_acerca_de
+from dialogos import (
+    DialogoBloques,
+    DialogoNuevaPlantilla,
+    DialogoPreferencias,
+    mostrar_acerca_de,
+)
 from galeria import DialogoGaleria
 from repaso import DialogoRepaso
 from motor import MODELOS, ErrorDeUso, analizar_pdf, cargar_plantilla, plantillas_disponibles
@@ -118,6 +123,8 @@ class Ventana(QMainWindow):
         # al cambiar de PDF: son de ese documento, no del formulario.
         self.figuras_excluidas: set[int] = set()
         self.figuras_elegidas: dict[int, int] = {}
+        # Bloques temáticos fijados para este PDF; vacío = los decide el modelo.
+        self.bloques: list[str] = []
         self._info_pdf: Any = None  # InfoPdf del PDF cargado, para la previsión
 
         # Mientras se rellena el formulario desde las preferencias, los cambios
@@ -478,6 +485,21 @@ class Ventana(QMainWindow):
         formulario.addRow(
             "Perfil:", self._con_boton(self.combo_perfil, boton_guardar_perfil, boton_borrar_perfil)
         )
+
+        self.boton_bloques = QPushButton("Bloques…")
+        self.boton_bloques.setAutoDefault(False)
+        self.boton_bloques.setToolTip(
+            "Fija los bloques temáticos antes de generar, tomándolos del índice del\n"
+            "PDF o escribiéndolos. El modelo abrirá una sección por bloque y repartirá\n"
+            "el contenido entre ellos, en vez de decidirlo lote a lote."
+        )
+        self.boton_bloques.clicked.connect(self.elegir_bloques)
+        # De una sola línea a propósito: el formulario ya va justo de alto y la
+        # lista entera cabe en el tooltip, que es donde se consulta.
+        self.resumen_bloques = QLabel("Los decide el modelo")
+        self.resumen_bloques.setWordWrap(False)
+        estilo.atenuar(self.resumen_bloques)
+        formulario.addRow("Bloques:", self._con_boton(self.resumen_bloques, self.boton_bloques))
 
         self.casilla_notas = QCheckBox("Notas del ponente")
         self.casilla_indice = QCheckBox("Diapositiva de índice")
@@ -880,6 +902,8 @@ class Ventana(QMainWindow):
             # Las figuras descartadas eran de aquel documento, no de este.
             self.figuras_excluidas.clear()
             self.figuras_elegidas.clear()
+            self.bloques.clear()
+            self._actualizar_resumen_bloques()
             self._pdf_anterior = texto
         if not texto:
             self._info_pdf = None
@@ -946,6 +970,36 @@ class Ventana(QMainWindow):
         self.figuras_excluidas = dialogo.excluidas()
         self.figuras_elegidas = dialogo.elegidas()
         self._contar_figuras_elegidas()
+
+    def elegir_bloques(self) -> None:
+        """Abre el diálogo de bloques temáticos y guarda lo que se decida."""
+        texto = self.campo_pdf.text().strip()
+        dialogo = DialogoBloques(
+            self,
+            Path(texto).expanduser() if texto else None,
+            self.campo_contrasena.text() or None,
+            self.bloques,
+        )
+        if not dialogo.exec():
+            return
+        self.bloques = dialogo.bloques()
+        self._actualizar_resumen_bloques()
+        if self.bloques:
+            self._al_registrar(f"Bloques fijados ({len(self.bloques)}): " + " · ".join(self.bloques))
+        else:
+            self._al_registrar("Bloques: los decide el modelo.")
+
+    def _actualizar_resumen_bloques(self) -> None:
+        """La línea que resume, junto al botón, qué bloques hay fijados."""
+        if not self.bloques:
+            self.resumen_bloques.setText("Los decide el modelo")
+            return
+        primero = self.bloques[0]
+        if len(primero) > 28:
+            primero = primero[:27] + "…"
+        resto = f" (+{len(self.bloques) - 1})" if len(self.bloques) > 1 else ""
+        self.resumen_bloques.setText(f"{len(self.bloques)} · {primero}{resto}")
+        self.resumen_bloques.setToolTip("\n".join(f"· {b}" for b in self.bloques))
 
     def _contar_figuras_elegidas(self) -> None:
         """Deja constancia en el registro de lo que se ha decidido en la galería."""
@@ -1366,6 +1420,7 @@ class Ventana(QMainWindow):
             figuras=self.casilla_figuras.isChecked(),
             figuras_hueco=self.casilla_hueco.isChecked() and self.casilla_figuras.isChecked(),
             parar_en_guion=self.casilla_repaso.isChecked(),
+            bloques=list(self.bloques),
             figuras_excluidas=set(self.figuras_excluidas),
             figuras_elegidas=dict(self.figuras_elegidas),
             instrucciones=self.campo_instrucciones.toPlainText().strip(),
@@ -1623,12 +1678,18 @@ class Ventana(QMainWindow):
         if guion is None:
             return
         pdf_texto = self.campo_pdf.text().strip()
+        try:
+            base = self._peticion_base()
+            base.pdf = Path(pdf_texto).expanduser() if pdf_texto else None
+        except ErrorDeUso:
+            base = None
         dialogo = DialogoRepaso(
             self,
             guion,
             Path(pdf_texto).expanduser() if pdf_texto else None,
             self.casilla_figuras.isChecked() and not self.casilla_hueco.isChecked(),
             self.campo_contrasena.text() or None,
+            base,
         )
         if not dialogo.exec():
             self._al_registrar("■ Repaso cancelado. No se ha montado ninguna presentación.")

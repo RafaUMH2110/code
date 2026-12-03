@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QSpinBox,
     QTabWidget,
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import (
 import ajustes as aj
 import estilo
 from motor import MODELOS
+from motor import pdf_a_pptx as nucleo
 
 NIVELES_EFFORT = ["low", "medium", "high", "xhigh", "max"]
 
@@ -398,6 +400,93 @@ class DialogoNuevaPlantilla(QDialog):
 
     def datos(self) -> tuple[Path, str]:
         return Path(self.origen.text().strip()), self.nombre.text().strip()
+
+
+class DialogoBloques(QDialog):
+    """
+    Los bloques temáticos de la presentación, decididos antes de generar.
+
+    Sin esto, cada lote decide por su cuenta dónde empieza un tema, y en un
+    documento largo salen o diez bloques distintos o uno solo repetido en
+    todas las diapositivas. Fijándolos aquí, el modelo reparte el contenido
+    entre ellos y abre una sección por bloque, con el nombre tal cual.
+
+    La mejor fuente es el índice del propio PDF —los marcadores que enseña el
+    lector—, porque lo escribió quien hizo el documento. Si no los trae, se
+    escriben a mano: un bloque por línea.
+    """
+
+    def __init__(
+        self, padre, pdf: Path | None, contrasena: str | None, bloques: list[str] | None = None
+    ) -> None:
+        super().__init__(padre)
+        self.setWindowTitle("Bloques temáticos")
+        self.pdf = pdf
+        self.contrasena = contrasena
+
+        caja = QVBoxLayout(self)
+        explicacion = QLabel(
+            "Un bloque por línea, en el orden en que se exponen. El modelo abrirá una "
+            "diapositiva de sección por cada uno y repartirá el contenido entre ellos.\n"
+            "Déjalo vacío para que los decida él, como hasta ahora."
+        )
+        explicacion.setWordWrap(True)
+        caja.addWidget(explicacion)
+
+        self.campo = QPlainTextEdit("\n".join(bloques or ()))
+        self.campo.setPlaceholderText(
+            "Transporte neumático\nTransporte mecánico\nTrazabilidad y control"
+        )
+        caja.addWidget(self.campo, 1)
+
+        self.aviso = QLabel()
+        self.aviso.setWordWrap(True)
+        estilo.atenuar(self.aviso)
+        caja.addWidget(self.aviso)
+
+        fila = QHBoxLayout()
+        self.boton_indice = QPushButton("Tomarlos del índice del PDF")
+        self.boton_indice.setAutoDefault(False)
+        self.boton_indice.setEnabled(pdf is not None)
+        self.boton_indice.clicked.connect(self.desde_el_indice)
+        fila.addWidget(self.boton_indice)
+        boton_vaciar = QPushButton("Vaciar")
+        boton_vaciar.setAutoDefault(False)
+        boton_vaciar.clicked.connect(self.campo.clear)
+        fila.addWidget(boton_vaciar)
+        fila.addStretch(1)
+        caja.addLayout(fila)
+
+        botones = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        botones.accepted.connect(self.accept)
+        botones.rejected.connect(self.reject)
+        caja.addWidget(botones)
+        self.resize(560, 420)
+
+    def desde_el_indice(self) -> None:
+        """Rellena la lista con los marcadores de primer nivel del PDF."""
+        if self.pdf is None:
+            return
+        try:
+            encontrados = nucleo.bloques_del_pdf(self.pdf, self.contrasena)
+        except Exception as exc:  # noqa: BLE001 - un índice roto no es un fallo de la app
+            self.aviso.setText(f"No he podido leer el índice: {exc}")
+            return
+        if not encontrados:
+            self.aviso.setText(
+                "Este PDF no trae marcadores (el índice lateral del lector). "
+                "Escribe los bloques a mano, uno por línea."
+            )
+            return
+        self.campo.setPlainText("\n".join(titulo for titulo, _ in encontrados))
+        paginas = ", ".join(f"{titulo} (pág. {pagina})" for titulo, pagina in encontrados[:3])
+        self.aviso.setText(f"{len(encontrados)} del índice del PDF: {paginas}…")
+
+    def bloques(self) -> list[str]:
+        """Los bloques escritos, sin líneas vacías ni espacios de sobra."""
+        return [linea.strip() for linea in self.campo.toPlainText().splitlines() if linea.strip()]
 
 
 def mostrar_acerca_de(padre, version: str) -> None:

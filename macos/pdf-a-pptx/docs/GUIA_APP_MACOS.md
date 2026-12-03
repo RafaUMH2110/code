@@ -240,6 +240,42 @@ Dos cosas que conviene respetar:
 
 ---
 
+## 9 sexies. Rehacer una diapositiva: el tercer hilo, y por qué hay un `configuracion_de()`
+
+`Rehacedor` (en `trabajador.py`) es el tercer worker de la app, y el único que vive fuera
+de la ventana principal: lo lanza y lo recoge el propio `DialogoRepaso`, que es quien está
+esperando. Patrón de siempre, con una precaución propia: mientras se rehace, se desactivan
+la lista de diapositivas y el botón de montar, para que nadie cambie de fila o monte la
+presentación con una diapositiva en vuelo.
+
+La traducción de `Peticion` a `nucleo.Config` está extraída a la función de módulo
+**`configuracion_de()`** justo por esto. Si el `Rehacedor` construyera su propia Config, la
+diapositiva rehecha podría salir con otro público, otro idioma u otra plantilla que el
+resto del guion, y sería dificilísimo de ver. `Trabajador._configuracion()` llama a esa
+misma función y solo añade el `cancelado` de su botón.
+
+Lo que el panel decidió a mano no lo decide el modelo: `rehacer_diapositiva()` devuelve la
+diapositiva nueva con la página, el bloque, el `sin_figura` y la figura elegida de la
+vieja. Los avisos de la verificación sí se borran al sustituirla, porque describían un
+texto que ya no existe.
+
+---
+
+## 9 septies. Los bloques temáticos: una decisión del documento, no del formulario
+
+`DialogoBloques` (en `dialogos.py`) vive con los demás diálogos y no sabe nada de hilos:
+leer los marcadores de un PDF es instantáneo, porque no hay que rasterizar nada.
+
+Como las decisiones de la galería, los bloques son **de ese documento**: la ventana los
+olvida en `_al_cambiar_pdf`. Y como aquellas, no van a las preferencias: un bloque llamado
+«Transporte neumático» no tiene sentido en el PDF siguiente.
+
+En el formulario, la fila de bloques es deliberadamente **de una sola línea**, con la lista
+entera en el tooltip. El formulario ya va justo de alto —ver §7— y una etiqueta que crece
+con el número de bloques lo desbordaría en cuanto se usen cinco o seis.
+
+---
+
 ## 10. Pruebas
 
 No hay pruebas con `pytest` dentro de esta carpeta: se reutiliza el cliente de API simulado de `pruebas/probar.py` (en la raíz del repositorio de pruebas, fuera de este repositorio de código), que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales. La tarea **«Ejecutar las pruebas (motor + app)»** lo lanza.

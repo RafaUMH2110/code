@@ -18,8 +18,10 @@ El [README](README.md) es la referencia breve; este manual explica el día a dí
 8 bis. Varias claves de API
 9. Ajustar el contenido de la presentación
 9 bis. Llevar las figuras del PDF, verlas y elegirlas
+9 ter. Decidir los bloques temáticos antes de generar
 10. Los cinco tipos de diapositiva
 11. Editar el guion a mano
+11 bis. Rehacer una diapositiva que no convence
 12. Plantillas de diseño
 13. Crear una plantilla a partir de una presentación tuya
 14. Personalizar lo que no está en la plantilla
@@ -350,6 +352,34 @@ al cargar otro.
 
 ---
 
+## 9 ter. Decidir los bloques temáticos antes de generar
+
+Si no se dice nada, el modelo decide lote a lote dónde empieza un tema. En un documento
+largo eso sale mal de dos maneras: o aparecen diez bloques distintos, o todo queda en uno
+solo y la etiqueta de sección se repite en las veinte diapositivas sin informar de nada.
+
+Se arregla decidiéndolos antes. En la app, el botón **«Bloques…»** del apartado Contenido;
+en la línea de órdenes, `--bloques "Uno | Dos | Tres"`.
+
+La mejor fuente es el índice del propio PDF —los marcadores que enseña el lector por el
+lateral—, porque los escribió quien hizo el documento. El botón «Tomarlos del índice del
+PDF» los trae de ahí; `--listar-bloques` hace lo mismo en consola. Solo se cogen los de
+**primer nivel**: con los subapartados saldría una sección cada dos diapositivas.
+
+Si el PDF no trae marcadores —es lo normal en unas transparencias exportadas de
+PowerPoint—, se escriben a mano, uno por línea.
+
+Con los bloques fijados cambian tres cosas:
+
+1. El prompt los lista y prohíbe inventarse otros o cambiarles la redacción.
+2. A cada lote se le dicen solo los bloques que caen en sus páginas, no la lista entera.
+3. Al terminar, se avisa de las secciones con un título que no estaba en la lista y de los
+   bloques que no han llegado a abrirse.
+
+Los bloques son de ese documento: al cargar otro PDF, la app los olvida.
+
+---
+
 ## 10. Los cinco tipos de diapositiva
 
 El modelo elige el tipo según el contenido; no hay que pedirlo.
@@ -413,6 +443,42 @@ qué línea está.
 
 El campo `seccion` se rellena solo: cada diapositiva hereda el título de la última de tipo
 `seccion` que haya por encima. Si lo escribes a mano, se respeta.
+
+---
+
+## 11 bis. Rehacer una diapositiva que no convence
+
+Una diapositiva floja no obliga a repetir la conversión entera: en el panel de repaso,
+**«Rehacer esta…»** pide otra versión solo de esa.
+
+Primero se elige qué cambiar, de una lista de atajos:
+
+| Atajo | Qué pide |
+|---|---|
+| Más concreta | Datos, cifras y casos del documento en vez de generalidades |
+| Con menos texto | Menos puntos y más cortos; que se lea de un vistazo |
+| Más sencilla | Más fácil de entender, sin perder rigor |
+| Con más profundidad | El porqué, las condiciones y los límites |
+| Otro titular | Que afirme lo esencial, y los puntos ajustados |
+| Lleva demasiado | Quedarse con lo importante |
+
+o se escribe con tus palabras («que mencione la norma IEC 61131-3»).
+
+Es **una llamada corta**: solo viaja la página de la que salió la diapositiva, no el
+documento entero, así que cuesta una fracción de lo que costó generarla. Al modelo se le
+dan además las diapositivas de alrededor, porque sin ellas lo que vuelve repite lo de la
+anterior o cambia de tono.
+
+Lo que decidiste a mano no lo toca el modelo: su bloque, su página, si lleva figura y
+cuál. Los avisos de la verificación sí se borran, porque eran de la versión anterior.
+
+En la línea de órdenes, sobre un guion ya guardado:
+
+```bash
+python pdf_a_pptx.py apuntes.pdf --desde-guion apuntes.json --rehacer 7 --matiz concreta
+```
+
+El guion se reescribe en su sitio, con esa diapositiva cambiada y el resto intacto.
 
 ---
 
