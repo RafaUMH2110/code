@@ -16,6 +16,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 from pathlib import Path
 
 def _buscar_carpeta(candidatas: list[str]) -> Path:
@@ -1488,6 +1489,137 @@ _revisar_editor_y_lote()
 _revisar_limite_de_tokens()
 
 
+def _revisar_interfaz() -> None:
+    """Columnas equilibradas, tiempo estimado, avisos de coste, accesibilidad y atajos."""
+    print("\n24) Interfaz: columnas, tiempo restante, avisos de coste, accesibilidad, atajos")
+    import json as _json
+    from datetime import datetime as _dt
+
+    import ajustes as aj
+    from PySide6.QtGui import QKeySequence
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    from ventana import Ventana
+
+    ajustes = aj.Ajustes()
+    antes = {k: ajustes.obtener(k) for k in ("aviso_coste", "aviso_coste_mes")}
+    fichero = SALIDAS / "historial-interfaz.jsonl"
+    fichero.unlink(missing_ok=True)
+    ruta_original = nucleo.ruta_historial
+    nucleo.ruta_historial = lambda: fichero
+    pregunta_original = QMessageBox.question
+    try:
+        v = Ventana(ajustes, APP)
+        v.resize(1400, 900)
+        v.show()
+        QApplication.processEvents()
+
+        # a) Las dos columnas miden parecido (antes 888 frente a 677 px).
+        contenido = v.area_parametros.widget()
+        alturas = []
+        for i in range(contenido.layout().count()):
+            columna = contenido.layout().itemAt(i).layout()
+            alturas.append(sum(columna.itemAt(j).widget().height() for j in range(columna.count())
+                               if columna.itemAt(j).widget()))
+        comprobar(max(alturas) / min(alturas) < 1.10, f"columnas equilibradas ({alturas})")
+        titulos = [[contenido.layout().itemAt(i).layout().itemAt(j).widget().title()
+                    for j in range(contenido.layout().itemAt(i).layout().count())
+                    if contenido.layout().itemAt(i).layout().itemAt(j).widget()]
+                   for i in range(2)]
+        comprobar(titulos[0] == ["PDF de entrada", "Diseño", "Dónde se guarda"],
+                  f"«Dónde se guarda» va bajo «Diseño» ({titulos[0]})")
+
+        # b) Tiempo aproximado y restante.
+        comprobar(v._aproximado(3) == "~5 s" and v._aproximado(40) == "~40 s"
+                  and v._aproximado(120) == "~2 min" and v._aproximado(7200) == "~2 h 00 min",
+                  "el tiempo aproximado se redondea")
+        v._avance = None
+        comprobar(v._restante(30) == "", "sin ningún paso hecho no se estima")
+        v._avance = (0, 4)
+        comprobar(v._restante(30) == "", "con 0 de 4 pasos tampoco")
+        v._avance = (1, 4)
+        comprobar(v._restante(60) == "~3 min", f"1 de 4 en 60 s → quedan ~3 min ({v._restante(60)})")
+        v._avance = (4, 4)
+        comprobar(v._restante(60) == "", "al terminar no queda nada")
+        v._avance = (1, 4)
+        v._t_inicio = time.monotonic() - 60
+        v._poner_estado("Lote 1/4", "acento")
+        comprobar("quedan ~" in v.estado.text(), "el estado enseña lo que queda mientras corre")
+        v._parar_reloj()
+        comprobar(v._avance is None, "y al parar el reloj se olvida")
+        v._poner_estado("Listo", "exito")
+        comprobar("quedan" not in v.estado.text(), "sin conversión en marcha no hay estimación")
+
+        # c) Duración prevista con el historial.
+        comprobar(v._duracion_prevista(10, "m") == "", "sin historial no se inventa nada")
+        ahora = _dt.now().astimezone().isoformat()
+        base = {"fecha": ahora, "pdf": "a.pdf", "paginas": 10, "diapositivas": 8, "modelo": "m",
+                "modo": "texto", "plantilla": "", "salida": "", "entrada": 1, "salida_tokens": 1}
+        with fichero.open("w", encoding="utf-8") as f:
+            for seg, coste in ((60, 1.0), (100, 1.0), (80, 0.5)):
+                f.write(_json.dumps({**base, "segundos": seg, "coste": coste}) + "\n")
+        v._cache_historial = (-1.0, [])
+        comprobar(v._duracion_prevista(20, "m") == "~3 min",
+                  f"mediana de 6-10 s por página × 20 páginas ({v._duracion_prevista(20, 'm')})")
+        comprobar(v._duracion_prevista(20, "otro") == "~3 min", "sin el mismo modelo usa todos")
+
+        # d) Avisos de coste.
+        comprobar(v._calcular_avisos(5.0) == [], "con los avisos a cero no avisa")
+        comprobar(v._calcular_avisos(None) == [], "sin tarifa tampoco")
+        ajustes.fijar("aviso_coste", 1.0)
+        comprobar(len(v._calcular_avisos(0.5)) == 0, "por debajo del aviso, nada")
+        avisos = v._calcular_avisos(1.5)
+        comprobar(len(avisos) == 1 and "1,00 $" in avisos[0], f"por encima, avisa ({avisos})")
+        ajustes.fijar("aviso_coste", 0.0)
+        ajustes.fijar("aviso_coste_mes", 3.0)
+        comprobar(v._calcular_avisos(0.4) == [], "el mes (2,50 $) más 0,40 $ no pasa de 3 $")
+        avisos = v._calcular_avisos(1.0)
+        comprobar(len(avisos) == 1 and "2,50 $" in avisos[0] and "3,00 $" in avisos[0],
+                  f"el mes más la previsión sí ({avisos})")
+        preguntas = []
+        QMessageBox.question = staticmethod(
+            lambda *a, **k: preguntas.append(a[2]) or QMessageBox.StandardButton.No
+        )
+        v._avisos_coste = []
+        comprobar(v._confirmar_coste() and not preguntas, "sin avisos no pregunta")
+        v._avisos_coste = avisos
+        comprobar(not v._confirmar_coste() and len(preguntas) == 1, "con avisos pregunta y respeta el «No»")
+        QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
+        comprobar(v._confirmar_coste(), "y deja seguir con el «Sí»")
+        QMessageBox.question = pregunta_original
+
+        # e) Las preferencias guardan los avisos.
+        from dialogos import DialogoPreferencias
+
+        ajustes.fijar("aviso_coste", 2.5)
+        d = DialogoPreferencias(v, ajustes, APP)
+        comprobar(d.aviso_coste.value() == 2.5 and d.aviso_coste_mes.value() == 3.0,
+                  "el diálogo lee los avisos")
+        comprobar(d.aviso_coste.specialValueText() == "Sin aviso", "y el cero se lee «Sin aviso»")
+        d.aviso_coste.setValue(4.25)
+        d.guardar()
+        comprobar(ajustes.obtener("aviso_coste") == 4.25, "y los guarda con decimales")
+
+        # f) Accesibilidad y atajos.
+        for nombre in ("campo_pdf", "campo_carpeta", "spin_preguntas", "registro", "barra"):
+            comprobar(bool(getattr(v, nombre).accessibleName()), f"{nombre} tiene nombre accesible")
+        atajos = {a.text(): a.shortcut().toString() for a in v.findChildren(type(v.menuBar().actions()[0]))
+                  if a.text() and a.shortcut().toString()}
+        for texto, atajo in (("Limpiar el registro", "Ctrl+K"), ("Copiar el registro", "Ctrl+Shift+L"),
+                             ("Mostrar el resultado en el Finder", "Ctrl+Shift+J")):
+            comprobar(atajos.get(texto) == atajo, f"«{texto}» → {atajo}")
+        repetidos = [a for a in atajos.values() if list(atajos.values()).count(a) > 1]
+        comprobar(not repetidos, f"ningún atajo repetido ({repetidos})")
+        nativo = QKeySequence("Ctrl+R").toString(QKeySequence.SequenceFormat.NativeText)
+        comprobar(nativo in v.boton_convertir.toolTip(), "el botón Convertir dice su atajo")
+        comprobar(nativo != "" and "Cmd" not in v.boton_cancelar.toolTip(), "y Cancelar también")
+        v.close()
+    finally:
+        QMessageBox.question = pregunta_original
+        nucleo.ruta_historial = ruta_original
+        for clave, valor in antes.items():
+            ajustes.fijar(clave, valor)
+
+
 def _revisar_diagnostico() -> None:
     """«Ayuda ▸ Copiar diagnóstico»: versiones, sistema y registro, sin claves."""
     print("\n23) Copiar diagnóstico")
@@ -1779,6 +1911,7 @@ def _revisar_carpetas_opcionales() -> None:
 
 
 _revisar_diagnostico()
+_revisar_interfaz()
 _revisar_ayuda_y_carpetas()
 _revisar_carpetas_opcionales()
 
