@@ -46,6 +46,12 @@ def _traducir_qt(aplicacion) -> None:
 
 
 def main() -> int:
+    # Si Qt tumba el programa con un fallo de segmento, que al menos diga en qué
+    # línea de Python estaba (sin esto solo se ve «segmentation fault»).
+    import faulthandler
+
+    faulthandler.enable()
+
     try:
         from PySide6.QtCore import QCoreApplication, Qt  # noqa: F401 - se comprueba que Qt está instalado
         from PySide6.QtGui import QIcon
