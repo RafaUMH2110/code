@@ -100,8 +100,8 @@ def _fuente_monoespaciada(tamano: int) -> QFont:
 
 
 # Anchos mínimos de los campos, para que no se corte el texto que contienen.
-ANCHO_RUTA = 230
-ANCHO_TEXTO = 190
+ANCHO_RUTA = 300
+ANCHO_TEXTO = 230
 ANCHO_CORTO = 120
 
 
@@ -175,14 +175,7 @@ class Ventana(QMainWindow):
 
     def _formulario(self) -> QFormLayout:
         """Un QFormLayout con el mismo reparto de espacio en todos los grupos."""
-        formulario = QFormLayout()
-        formulario.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        formulario.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        formulario.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        formulario.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
-        formulario.setHorizontalSpacing(10)
-        formulario.setVerticalSpacing(9)
-        return formulario
+        return estilo.formulario()
 
     @staticmethod
     def _ajustar_alto(etiqueta: QLabel) -> QLabel:
@@ -207,6 +200,18 @@ class Ventana(QMainWindow):
         cls._ajustar_alto(etiqueta)
         estilo.atenuar(etiqueta)
         return etiqueta
+
+    @staticmethod
+    def _poner_ruta(campo: QLineEdit, texto: str) -> None:
+        """
+        Escribe una ruta en su campo y la deja leída desde el principio.
+
+        Sin esto, el cursor se queda al final y el campo se desplaza con él: una
+        ruta larga aparece cortada por la izquierda, con el primer carácter a
+        medias, que es justo lo que confunde al mirarla.
+        """
+        campo.setText(texto)
+        campo.setCursorPosition(0)
 
     @staticmethod
     def _con_boton(campo: QWidget, *botones: QWidget) -> QWidget:
@@ -439,6 +444,9 @@ class Ventana(QMainWindow):
         self.spin_diapositivas.setToolTip("Sin contar portada, índice ni cierre")
         formulario.addRow("Máx. diapositivas:", self.spin_diapositivas)
 
+        estilo.acortar(
+            self.combo_effort, self.spin_tokens, self.spin_lote, self.spin_diapositivas
+        )
         grupo.setLayout(formulario)
         return grupo
 
@@ -873,7 +881,7 @@ class Ventana(QMainWindow):
         """Rellena el formulario con lo guardado en las preferencias."""
         self._cargando = True
         a = self.ajustes
-        self.campo_carpeta.setText(str(a.carpeta("carpeta_salidas")))
+        self._poner_ruta(self.campo_carpeta, str(a.carpeta("carpeta_salidas")))
         self.campo_paginas.setText(str(a.obtener("paginas")))
         self.combo_modelo.setCurrentText(str(a.obtener("modelo")))
         self.combo_effort.setCurrentText(str(a.obtener("effort")))
@@ -964,7 +972,7 @@ class Ventana(QMainWindow):
 
     def cargar_pdf(self, ruta: Path) -> None:
         """Pone el PDF en el formulario y enseña sus datos."""
-        self.campo_pdf.setText(str(ruta))
+        self._poner_ruta(self.campo_pdf, str(ruta))
         self._al_cambiar_pdf()
 
     def _al_cambiar_pdf(self) -> None:
@@ -1218,7 +1226,7 @@ class Ventana(QMainWindow):
             self, "Dónde se guardan las presentaciones", self.campo_carpeta.text()
         )
         if carpeta:
-            self.campo_carpeta.setText(carpeta)
+            self._poner_ruta(self.campo_carpeta, carpeta)
 
     def _cargar_color(self, hexadecimal: str, activo: bool) -> None:
         """Deja el selector de color en un estado coherente (y lo recuerda)."""
@@ -1475,7 +1483,7 @@ class Ventana(QMainWindow):
     def preferencias(self) -> None:
         dialogo = DialogoPreferencias(self, self.ajustes, self.carpeta_app)
         if dialogo.exec():
-            self.campo_carpeta.setText(str(self.ajustes.carpeta("carpeta_salidas")))
+            self._poner_ruta(self.campo_carpeta, str(self.ajustes.carpeta("carpeta_salidas")))
             self.recargar_plantillas()
             self.recargar_claves()
 

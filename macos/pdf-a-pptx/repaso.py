@@ -193,9 +193,8 @@ class DialogoRepaso(QDialog):
         caja.setContentsMargins(0, 0, 0, 0)
 
         grupo = QGroupBox("Diapositiva")
-        formulario = QFormLayout(grupo)
-        formulario.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        formulario.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        formulario = estilo.formulario()
+        grupo.setLayout(formulario)
 
         self.combo_tipo = QComboBox()
         for valor, nombre in TIPOS:

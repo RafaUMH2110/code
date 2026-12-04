@@ -148,7 +148,8 @@ class DialogoPreferencias(QDialog):
         borrar.clicked.connect(self._borrar_clave)
 
         grupo = QGroupBox("Añadir o quitar claves del llavero")
-        formulario = QFormLayout(grupo)
+        formulario = estilo.formulario()
+        grupo.setLayout(formulario)
         formulario.addRow("Nombre:", self.campo_nombre_clave)
         formulario.addRow("Clave:", self.campo_clave)
         fila_guardar = QHBoxLayout()
@@ -183,7 +184,8 @@ class DialogoPreferencias(QDialog):
 
     def _pestana_carpetas(self) -> QWidget:
         pagina = QWidget()
-        formulario = QFormLayout(pagina)
+        formulario = estilo.formulario()
+        pagina.setLayout(formulario)
         self.carpeta_plantillas = CampoCarpeta(str(self.ajustes.carpeta("carpeta_plantillas")))
         self.carpeta_salidas = CampoCarpeta(str(self.ajustes.carpeta("carpeta_salidas")))
         formulario.addRow("Plantillas:", self.carpeta_plantillas)
@@ -199,7 +201,8 @@ class DialogoPreferencias(QDialog):
 
     def _pestana_autoria(self) -> QWidget:
         pagina = QWidget()
-        formulario = QFormLayout(pagina)
+        formulario = estilo.formulario()
+        pagina.setLayout(formulario)
         autoria = self.ajustes.autoria()
         self.autor_nombre = QLineEdit(autoria["nombre"])
         self.autor_departamento = QLineEdit(autoria["departamento"])
@@ -216,7 +219,8 @@ class DialogoPreferencias(QDialog):
 
     def _pestana_valores(self) -> QWidget:
         pagina = QWidget()
-        formulario = QFormLayout(pagina)
+        formulario = estilo.formulario()
+        pagina.setLayout(formulario)
 
         self.modelo = QComboBox()
         self.modelo.setEditable(True)
@@ -236,6 +240,7 @@ class DialogoPreferencias(QDialog):
         self.abrir_al_terminar = QCheckBox("Abrir la presentación al terminar")
         self.abrir_al_terminar.setChecked(bool(self.ajustes.obtener("abrir_al_terminar")))
 
+        estilo.acortar(self.effort, self.max_tokens)
         formulario.addRow("Modelo:", self.modelo)
         formulario.addRow("Esfuerzo:", self.effort)
         formulario.addRow("Máx. tokens por llamada:", self.max_tokens)
@@ -361,8 +366,9 @@ class DialogoNuevaPlantilla(QDialog):
         self.nombre = QLineEdit()
         self.nombre.setPlaceholderText("mi-estilo")
         self.nombre.setMinimumWidth(240)
+        self.nombre.setMaximumWidth(320)
 
-        formulario = QFormLayout()
+        formulario = estilo.formulario()
         formulario.addRow("Presentación:", fila)
         formulario.addRow("Nombre:", self.nombre)
         formulario.addRow(QLabel(f"Se guardará en {carpeta_destino}"))
