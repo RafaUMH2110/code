@@ -616,7 +616,7 @@ Lista las instaladas para elegir una, y **Editar la plantilla elegida…**
 
 ### Ayuda
 
-Este manual, la guía del código y el «Acerca de».
+Este manual, la guía del código, **Copiar diagnóstico** y el «Acerca de». *Copiar diagnóstico* pone en el portapapeles las versiones, el sistema, si las notas del orador funcionan en esa instalación y el registro de la sesión (sin claves de API ni tu carpeta personal): lo que hace falta para pedir ayuda.
 
 ---
 
@@ -745,8 +745,10 @@ antes no los lleva: reconstrúyela con `./construir_app.sh`.
 terminar; si dijiste que no, estás abriendo la de antes.
 
 **Algo va raro y no sé qué.**
-*Edición → Copiar el registro* y *Copiar la orden equivalente*: con esas dos
-cosas se puede reproducir el problema.
+*Ayuda → Copiar diagnóstico*: deja en el portapapeles las versiones, el sistema, si
+las notas del orador funcionan en esa instalación y el registro de la sesión (sin
+claves de API ni tu carpeta personal), listo para pegar en un correo. Con eso y
+*Edición → Copiar la orden equivalente* se puede reproducir el problema.
 
 ---
 

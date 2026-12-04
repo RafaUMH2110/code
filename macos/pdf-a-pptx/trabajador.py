@@ -22,6 +22,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal, Slot
 
+import diagnostico
 import motor
 from motor import pdf_a_pptx as nucleo
 
@@ -440,24 +441,8 @@ class Trabajador(QObject):
 
     @staticmethod
     def _entorno() -> str:
-        """
-        «Python 3.13.1 · .venv · python-pptx 1.0.2»: con qué se está ejecutando.
-
-        Cuando algo funciona en VS Code y no en la app empaquetada (o al revés)
-        lo primero es saber con qué intérprete y con qué versiones corre cada
-        una; esta línea lo deja en el registro.
-        """
-        import platform
-
-        import pptx
-
-        if getattr(sys, "frozen", False):
-            donde = "dentro de la app"
-        elif sys.prefix != getattr(sys, "base_prefix", sys.prefix):
-            donde = f"entorno virtual {Path(sys.prefix).name}"
-        else:
-            donde = "sin entorno virtual"
-        return f"Python {platform.python_version()} · {donde} · python-pptx {pptx.__version__}"
+        """«Python 3.13.1 · .venv · python-pptx 1.0.2»: con qué se está ejecutando."""
+        return diagnostico.entorno_breve()
 
     def _segundos(self) -> float:
         """Lo que ha durado el trabajo, si alguien apuntó cuándo empezó."""

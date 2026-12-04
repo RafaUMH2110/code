@@ -57,6 +57,7 @@ from PySide6.QtWidgets import (
 )
 
 import ajustes as aj
+import diagnostico
 import estilo
 import vocabulario as voc
 from dialogos import (
@@ -828,6 +829,8 @@ class Ventana(QMainWindow):
         )
         ayuda.addAction(self._accion("Guía del código", lambda: self._abrir_doc("docs/GUIA_APP_MACOS.md")))
         ayuda.addSeparator()
+        ayuda.addAction(self._accion("Copiar diagnóstico", self.copiar_diagnostico))
+        ayuda.addSeparator()
         ayuda.addAction(
             self._accion(
                 "Acerca de PDF a PPTX",
@@ -1597,6 +1600,14 @@ class Ventana(QMainWindow):
     def copiar_registro(self) -> None:
         QApplication.clipboard().setText(self.registro.toPlainText())
         self.statusBar().showMessage("Registro copiado", 4000)
+
+    def copiar_diagnostico(self) -> None:
+        """Versiones, sistema y registro, listos para pegar en un correo."""
+        texto = diagnostico.texto_diagnostico(
+            VERSION, self.registro.toPlainText(), nucleo.VERSION
+        )
+        QApplication.clipboard().setText(texto)
+        self.statusBar().showMessage("Diagnóstico copiado al portapapeles", 4000)
 
     def registro_limpiar(self) -> None:
         self.registro.clear()

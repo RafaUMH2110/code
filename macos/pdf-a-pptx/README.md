@@ -48,6 +48,8 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 - Guarda la clave de la API de Anthropic en el **Llavero de macOS** (nunca en las preferencias ni en disco en claro).
 - Se adapta al **modo claro y oscuro** del sistema, incluso si se cambia con la app abierta, con colores de contraste comprobado (mínimo 4,5:1).
 - Se puede cancelar una conversión en marcha en el siguiente punto de control del motor.
+- **Ayuda → Copiar diagnóstico** deja en el portapapeles versiones, sistema, estado de las notas del orador y registro (sin claves), para pedir ayuda sin teclear nada.
+- Las pruebas están en [`pruebas/`](pruebas/) y GitHub Actions las ejecuta en cada PR (`.github/workflows/pdf-a-pptx.yml`).
 
 ## Convención: app autocontenida
 
@@ -68,11 +70,13 @@ pdf-a-pptx/
 ├── ajustes.py                   ← QSettings + Llavero de macOS
 ├── estilo.py                     ← colores con contraste comprobado, claro y oscuro
 ├── vocabulario.py                 ← los textos de los desplegables, y qué valor envía cada uno
+├── diagnostico.py                 ← «Ayuda → Copiar diagnóstico»: versiones, sistema y registro, sin claves
 ├── motor/
 │   ├── pdf_a_pptx.py             ← copia del motor (ver convención arriba)
 │   ├── __init__.py                 ← reexporta lo que usa la app
 │   ├── plantillas_pptx/             ← copia de las plantillas XML de python-pptx (ver su LEEME)
 │   └── plantillas/                  ← plantillas incorporadas (clasica, umh-azul, esmeralda-moderna, terracota-editorial, grafito-tecnico, azul-pizarra, musgo-calido, lavanda-suave)
+├── pruebas/                        ← probar.py (motor) y probar_app.py (app), con cliente de API simulado
 ├── docs/GUIA_APP_MACOS.md
 ├── requirements.txt
 ├── construir_app.sh             ← PyInstaller + firma ad-hoc
