@@ -58,6 +58,7 @@ class Peticion:
     cierre: bool = True
     figuras: bool = False
     figuras_hueco: bool = False
+    figuras_vectoriales: bool = False
     extras: list[str] = field(default_factory=list)  # ver nucleo.EXTRAS
     preguntas: int = 0  # preguntas de repaso por bloque
     preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
@@ -152,6 +153,7 @@ def configuracion_de(p: Peticion) -> nucleo.Config:
         cierre=p.cierre,
         figuras=p.figuras,
         figuras_hueco=p.figuras_hueco,
+        figuras_vectoriales=p.figuras_vectoriales,
         figuras_excluidas=set(p.figuras_excluidas),
         figuras_elegidas=dict(p.figuras_elegidas),
         instrucciones=p.instrucciones,

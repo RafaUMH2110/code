@@ -507,8 +507,19 @@ class FormularioMixin:
         )
         self.casilla_hueco.setEnabled(False)
         self.casilla_figuras.toggled.connect(self.casilla_hueco.setEnabled)
+        self.casilla_svg = QCheckBox("Esquemas vectoriales también como SVG")
+        self.casilla_svg.setToolTip(
+            "Los esquemas dibujados con trazos (GRAFCET, diagramas de bloques,\n"
+            "gráficas…) se meten además como SVG: en PowerPoint se pueden ampliar sin\n"
+            "perder nitidez y, con «Convertir en forma», editar. La imagen sigue ahí\n"
+            "como alternativa para Keynote, Google Slides y versiones antiguas.\n\n"
+            "Necesita PyMuPDF. Con «hueco» no se usa."
+        )
+        self.casilla_svg.setEnabled(False)
+        self.casilla_figuras.toggled.connect(self._actualizar_casilla_svg)
+        self.casilla_hueco.toggled.connect(self._actualizar_casilla_svg)
 
-        for casilla in (self.casilla_notas, self.casilla_indice, self.casilla_cierre, self.casilla_figuras):
+        for casilla in (self.casilla_notas, self.casilla_indice, self.casilla_cierre):
             formulario.addRow(casilla)
         self.boton_galeria = QPushButton("Ver las figuras…")
         self.boton_galeria.setAutoDefault(False)
@@ -521,12 +532,19 @@ class FormularioMixin:
         self.boton_galeria.clicked.connect(self.ver_figuras)
         self.casilla_figuras.toggled.connect(self._actualizar_boton_galeria)
 
-        sangria = QHBoxLayout()
-        sangria.addSpacing(22)
+        fila_figuras = QHBoxLayout()
+        fila_figuras.addWidget(self.casilla_figuras)
+        fila_figuras.addStretch(1)
+        fila_figuras.addWidget(self.boton_galeria)
+        formulario.addRow(fila_figuras)
+        sangria = QVBoxLayout()
+        sangria.setSpacing(4)
         sangria.addWidget(self.casilla_hueco)
-        sangria.addStretch(1)
-        sangria.addWidget(self.boton_galeria)
-        formulario.addRow(sangria)
+        sangria.addWidget(self.casilla_svg)
+        sangria_fila = QHBoxLayout()
+        sangria_fila.addSpacing(22)
+        sangria_fila.addLayout(sangria)
+        formulario.addRow(sangria_fila)
 
         grupo.setLayout(formulario)
         return grupo

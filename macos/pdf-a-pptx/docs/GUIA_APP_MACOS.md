@@ -181,6 +181,15 @@ quedan fuera; avisa una vez por el registro, que la ventana enseña en su panel 
 Por eso la casilla lo dice en su tooltip y `requirements.txt` la lista como recomendada.
 No hay que detectar nada desde la interfaz: el motor ya avisa por donde mira el usuario.
 
+La casilla «Esquemas vectoriales también como SVG» (`casilla_svg`) viaja en
+`Peticion.figuras_vectoriales` → `Config.figuras_vectoriales`, se guarda en `Ajustes` como
+`figuras_vectoriales` y solo está activa con las figuras puestas y sin «hueco»
+(`_actualizar_casilla_svg`, en `ventana_acciones.py`). En el motor, `imagen_de_pagina(...,
+vectorial=True)` deja el SVG de la región en el registro `_SVG_DE_PNG`, con la huella sha1
+del PNG como clave: si la figura se recorta o se sustituye, el PNG cambia y el SVG ya no
+corresponde, así que se descarta solo. `_insertar_figura` lo engancha después con la
+extensión `asvg:svgBlip` de PowerPoint, dejando el PNG como `a:blip` principal.
+
 ---
 
 ## 9 ter. El repaso del guion: una parada, no un flujo aparte

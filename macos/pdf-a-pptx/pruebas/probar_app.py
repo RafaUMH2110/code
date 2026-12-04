@@ -498,6 +498,17 @@ def _revisar_extras() -> None:
             comprobar(v.casilla_hueco.isEnabled(), "y se activa al marcarlas")
             v.casilla_hueco.setChecked(True)
             comprobar(v._peticion_base().figuras_hueco, "la petición lleva el modo hueco")
+            comprobar(not v.casilla_svg.isEnabled(), "el SVG se apaga con «hueco»: no hay figura que vectorizar")
+            v.casilla_hueco.setChecked(False)
+            comprobar(v.casilla_svg.isEnabled(), "y se activa con figuras de verdad")
+            v.casilla_svg.setChecked(True)
+            comprobar(v._peticion_base().figuras_vectoriales, "la petición lleva el SVG")
+            comprobar("--figuras-vectoriales" in v._orden_equivalente(), "la orden equivalente lo refleja")
+            v.casilla_figuras.setChecked(False)
+            comprobar(not v._peticion_base().figuras_vectoriales, "sin figuras no hay SVG aunque la casilla siga marcada")
+            v.casilla_svg.setChecked(False)
+            v.casilla_figuras.setChecked(True)
+            v.casilla_hueco.setChecked(True)
 
             # c) Perfiles: guardar, recuperar y aplicar.
             v.campo_publico.setText("alumnos de primero, sin base previa")

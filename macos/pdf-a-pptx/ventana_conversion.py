@@ -76,6 +76,8 @@ class ConversionMixin:
                 partes.append(opcion)
         if self.casilla_figuras.isChecked():
             partes.append("--figuras-hueco" if self.casilla_hueco.isChecked() else "--figuras")
+            if self.casilla_svg.isChecked() and not self.casilla_hueco.isChecked():
+                partes.append("--figuras-vectoriales")
         encargo = self.campo_instrucciones.toPlainText().strip()
         if encargo:
             partes.append(f'--instrucciones "{encargo}"')
@@ -107,6 +109,8 @@ class ConversionMixin:
             cierre=self.casilla_cierre.isChecked(),
             figuras=self.casilla_figuras.isChecked(),
             figuras_hueco=self.casilla_hueco.isChecked() and self.casilla_figuras.isChecked(),
+            figuras_vectoriales=self.casilla_svg.isChecked() and self.casilla_figuras.isChecked()
+            and not self.casilla_hueco.isChecked(),
             parar_en_guion=self.casilla_repaso.isChecked(),
             bloques=list(self.bloques),
             extras=self._extras_elegidos(),

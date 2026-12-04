@@ -180,6 +180,13 @@ Y cuatro casillas:
   - **Dejar un hueco en vez de la imagen** (debajo, solo activa con la anterior)
     — marca dónde iría cada figura con un recuadro de su forma y la página de la
     que sale, para pegarla tú a mano. La maqueta queda igual.
+  - **Esquemas vectoriales también como SVG** (solo con figuras, y no con el
+    hueco) — los esquemas dibujados con trazos (GRAFCET, diagramas de bloques,
+    gráficas) se meten además como SVG: en PowerPoint se amplían sin perder
+    nitidez y se pueden editar con «Convertir en forma». La imagen sigue ahí como
+    alternativa para Keynote, Google Slides y versiones antiguas. Necesita
+    PyMuPDF; sin él, todo va como imagen y no hay error. Una figura recortada o
+    sustituida a mano va solo como imagen. El fichero crece unos 20 KB por figura.
   - **Ver las figuras…** — abre la galería (§7.1).
 
 ### 4.4 Modelo

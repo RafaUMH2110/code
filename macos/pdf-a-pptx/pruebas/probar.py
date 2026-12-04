@@ -2233,6 +2233,139 @@ def prueba_fallos_ignorados_dejan_rastro() -> None:
     comprobar(not mudos, f"ningún «except Exception» del motor se traga el fallo en silencio (líneas {mudos})")
 
 
+def prueba_figuras_vectoriales_en_svg() -> None:
+    """Las figuras vectoriales, además, como SVG dentro del .pptx (con el PNG de alternativa)."""
+    import re as _re
+    import zipfile
+
+    from lxml import etree
+    from pptx import Presentation
+
+    print("\n6 sexies) Figuras vectoriales como SVG")
+
+    def montar(nombre: str, **opciones) -> tuple[Path, app.ConstructorPptx, app.Guion]:
+        guion = app.Guion(titulo="Prueba de SVG", origen="apunte.pdf")
+        guion.diapositivas = [
+            app.Diapositiva(tipo="contenido", titulo=f"Página {pagina}", pagina=pagina,
+                            puntos=[app.Punto("Un punto", 0)])
+            for pagina in (1, 2)
+        ]
+        for d, recorte in zip(guion.diapositivas, opciones.pop("recortes", [(), ()]), strict=False):
+            d.recorte = list(recorte)
+        cfg = app.Config(pdf=ENTRADAS / "apunte.pdf", plantilla=app.Plantilla(), figuras=True,
+                         indice=False, cierre=False, **opciones)
+        constructor = app.ConstructorPptx(cfg)
+        constructor.construir(guion)
+        return constructor.guardar(SALIDAS / nombre), constructor, guion
+
+    def contar(ruta: Path) -> tuple[int, int, list[str]]:
+        with zipfile.ZipFile(ruta) as z:
+            svgs = [n for n in z.namelist() if n.endswith(".svg")]
+            imagenes = [n for n in z.namelist() if n.startswith("ppt/media/") and n.endswith(".png")]
+            return len(svgs), len(imagenes), svgs
+
+    app._SVG_DE_PNG.clear()
+    ruta, constructor, _ = montar("sin-svg.pptx")
+    n_svg, n_png, _ = contar(ruta)
+    comprobar(n_svg == 0 and n_png >= 1, f"sin la opción no se mete ningún SVG ({n_svg} SVG, {n_png} PNG)")
+
+    ruta, constructor, _ = montar("con-svg.pptx", figuras_vectoriales=True)
+    n_svg2, n_png2, svgs = contar(ruta)
+    comprobar(n_svg2 >= 1, f"con la opción, las figuras vectoriales llevan su SVG ({n_svg2})")
+    comprobar(n_png2 == n_png, f"y el PNG de alternativa sigue ahí ({n_png2} = {n_png})")
+    comprobar(constructor.figuras_svg == n_svg2, f"el recuento cuadra ({constructor.figuras_svg})")
+
+    with zipfile.ZipFile(ruta) as z:
+        tipos = z.read("[Content_Types].xml").decode()
+        comprobar("image/svg+xml" in tipos, "[Content_Types].xml declara el tipo del SVG")
+        tamano_max = 0
+        for nombre in svgs:
+            contenido = z.read(nombre)
+            tamano_max = max(tamano_max, len(contenido))
+            raiz = etree.fromstring(contenido)
+            comprobar(raiz.tag.endswith("}svg") and raiz.get("viewBox") is not None,
+                      f"{nombre} es un SVG válido con viewBox")
+            comprobar(b"<text" not in contenido, f"{nombre} lleva el texto como trazos (sin <text>)")
+        comprobar(tamano_max < 60_000, f"cada SVG pesa poco, no la página entera ({tamano_max} bytes)")
+
+        # Cada diapositiva con SVG lo enlaza bien: svgBlip → relación → fichero.
+        enlazados = 0
+        for nombre in [n for n in z.namelist() if _re.fullmatch(r"ppt/slides/slide\d+\.xml", n)]:
+            xml = z.read(nombre).decode()
+            if "svgBlip" not in xml:
+                continue
+            rels = z.read(nombre.replace("slides/", "slides/_rels/") + ".rels").decode()
+            for rid in _re.findall(r'svgBlip[^>]*r:embed="(rId\d+)"', xml):
+                destino = _re.search(rf'Id="{rid}"[^>]*Target="([^"]+)"', rels) or _re.search(
+                    rf'Target="([^"]+)"[^>]*Id="{rid}"', rels)
+                if destino and destino.group(1).endswith(".svg"):
+                    enlazados += 1
+            comprobar("{96DAC541-7B7A-43D3-8B79-37D633B846F1}" in xml, "con el uri de extensión que usa PowerPoint")
+        comprobar(enlazados == n_svg2, f"cada svgBlip apunta a su fichero SVG ({enlazados})")
+
+    presentacion = Presentation(str(ruta))
+    comprobar(sum(1 for s in presentacion.slides for f in s.shapes if f.shape_type == 13) == n_png2,
+              "python-pptx reabre el fichero y ve las mismas imágenes")
+
+    # El SVG se ve igual que la figura: se renderiza con PyMuPDF y se compara con el PNG.
+    import io as _io
+
+    from PIL import Image, ImageChops
+
+    app._SVG_DE_PNG.clear()
+    png = app.imagen_de_pagina(ENTRADAS / "apunte.pdf", 1, vectorial=True)
+    svg = app.svg_de_figura(png) if png else None
+    comprobar(svg is not None, "imagen_de_pagina deja el SVG a mano cuando se pide")
+    if png and svg:
+        import pymupdf
+
+        referencia = Image.open(_io.BytesIO(png)).convert("L")
+        dibujo = pymupdf.open("svg", svg)[0]
+        escala = referencia.width / dibujo.rect.width
+        vista = Image.open(_io.BytesIO(dibujo.get_pixmap(matrix=pymupdf.Matrix(escala, escala),
+                                                         alpha=False).tobytes("png"))).convert("L")
+        vista = vista.resize(referencia.size)
+        medio = sum(ImageChops.difference(referencia, vista).tobytes()) / (referencia.width * referencia.height)
+        comprobar(medio < 12, f"el SVG se ve como el PNG (diferencia media {medio:.1f} de 255)")
+    app._SVG_DE_PNG.clear()
+    png = app.imagen_de_pagina(ENTRADAS / "apunte.pdf", 1)
+    comprobar(png is not None and app.svg_de_figura(png) is None, "sin pedirlo no se genera SVG")
+    png = app.imagen_de_pagina(ENTRADAS / "apunte.pdf", 1, recorte=(0.0, 0.0, 0.5, 0.5), vectorial=True)
+    comprobar(png is not None and app.svg_de_figura(png) is None, "una figura recortada va solo como PNG")
+
+    # Con hueco no hay figura, así que tampoco SVG.
+    ruta, constructor, _ = montar("hueco-svg.pptx", figuras_vectoriales=True, figuras_hueco=True)
+    comprobar(contar(ruta)[0] == 0, "con «hueco» no se mete ningún SVG")
+
+    # Un PDF sin PyMuPDF disponible: sigue yendo como PNG, sin error.
+    original = app._pymupdf
+    app._pymupdf = lambda: None  # type: ignore[assignment]
+    app._documentos.clear()
+    try:
+        app._SVG_DE_PNG.clear()
+        ruta, constructor, _ = montar("sin-pymupdf.pptx", figuras_vectoriales=True)
+        comprobar(contar(ruta)[0] == 0 and constructor.figuras_svg == 0, "sin PyMuPDF no hay SVG ni fallo")
+    finally:
+        app._pymupdf = original  # type: ignore[assignment]
+        app._documentos.clear()
+    app._lectores.clear()
+
+    # Por la línea de órdenes: --figuras-vectoriales implica --figuras.
+    salida = SALIDAS / "cli-svg.pptx"
+    salida.unlink(missing_ok=True)
+    # Sin diapositivas de sección: la primera de cada página se queda la figura y la
+    # sección no la dibuja.
+    libreto = []
+    for n, rango in ((1, (1, 2)), (3, (3, 4)), (5, None)):
+        bloque = lote(n, rango)
+        bloque["diapositivas"] = [d for d in bloque["diapositivas"] if d["tipo"] != "seccion"]
+        libreto.append(bloque)
+    codigo = ejecutar([str(ENTRADAS / "apunte.pdf"), "-o", str(salida), "--figuras-vectoriales"],
+                      libreto=libreto)
+    comprobar(codigo == 0 and salida.exists() and contar(salida)[0] >= 1,
+              "la opción --figuras-vectoriales funciona de punta a punta")
+
+
 def prueba_notas_que_fallan() -> None:
     """Si las notas del ponente no se pueden escribir, no se pierde el .pptx."""
     print("\n6 novodecies) Notas del ponente que no se pueden escribir")
@@ -2680,6 +2813,7 @@ if __name__ == "__main__":
     prueba_revision_del_guion()
     prueba_coste_limites_y_perfiles()
     prueba_huecos_de_figura()
+    prueba_figuras_vectoriales_en_svg()
     prueba_repesca_de_paginas()
     prueba_verificacion_contra_origen()
     prueba_modo_lote()
