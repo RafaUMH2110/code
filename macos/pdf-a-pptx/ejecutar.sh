@@ -39,6 +39,7 @@ print("Intérprete:", sys.executable)
 print("Python:", sys.version.split()[0], "· python-pptx", pptx.__version__)
 print("Entorno correcto: todas las dependencias están en .venv")
 PY
+    "$PYTHON" "$AQUI/dependencias.py" comprobar || true
     exit 0
 fi
 

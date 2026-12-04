@@ -15,7 +15,7 @@ import json
 import os
 import shutil
 import sys
-import threading
+import time
 from pathlib import Path
 
 def _buscar_carpeta(candidatas: list[str]) -> Path:
@@ -27,9 +27,9 @@ def _buscar_carpeta(candidatas: list[str]) -> Path:
     hermanas), probando los nombres en orden desde esta carpeta hacia arriba.
     """
     aqui = Path(__file__).resolve().parent
-    for base in (aqui, *aqui.parents):
+    for carpeta_base in (aqui, *aqui.parents):
         for relativa in candidatas:
-            candidata = base / relativa
+            candidata = carpeta_base / relativa
             if candidata.is_dir():
                 return candidata
     raise SystemExit(f"No encuentro ninguna de estas carpetas: {', '.join(candidatas)}")
@@ -48,7 +48,6 @@ import probar as base  # noqa: E402  (trae ClienteFalso, lote(), marco(), ENTRAD
 
 anthropic.Anthropic = base.ClienteFalso  # type: ignore[assignment]
 
-import motor  # noqa: E402
 from motor import pdf_a_pptx as nucleo  # noqa: E402
 from trabajador import Peticion, Trabajador  # noqa: E402
 import vocabulario as voc  # noqa: E402
@@ -499,6 +498,17 @@ def _revisar_extras() -> None:
             comprobar(v.casilla_hueco.isEnabled(), "y se activa al marcarlas")
             v.casilla_hueco.setChecked(True)
             comprobar(v._peticion_base().figuras_hueco, "la petición lleva el modo hueco")
+            comprobar(not v.casilla_svg.isEnabled(), "el SVG se apaga con «hueco»: no hay figura que vectorizar")
+            v.casilla_hueco.setChecked(False)
+            comprobar(v.casilla_svg.isEnabled(), "y se activa con figuras de verdad")
+            v.casilla_svg.setChecked(True)
+            comprobar(v._peticion_base().figuras_vectoriales, "la petición lleva el SVG")
+            comprobar("--figuras-vectoriales" in v._orden_equivalente(), "la orden equivalente lo refleja")
+            v.casilla_figuras.setChecked(False)
+            comprobar(not v._peticion_base().figuras_vectoriales, "sin figuras no hay SVG aunque la casilla siga marcada")
+            v.casilla_svg.setChecked(False)
+            v.casilla_figuras.setChecked(True)
+            v.casilla_hueco.setChecked(True)
 
             # c) Perfiles: guardar, recuperar y aplicar.
             v.campo_publico.setText("alumnos de primero, sin base previa")
@@ -1004,7 +1014,7 @@ def _revisar_figura_propia_y_salidas() -> None:
     """Imagen propia, recorte a mano y documentos extra."""
     print("\n17) Figura propia, recorte y salidas extra")
     import ajustes as aj
-    from galeria import DialogoRecorte, LienzoRecorte
+    from galeria import DialogoRecorte
     from repaso import DialogoRepaso
     from trabajador import configuracion_de
     from ventana import Ventana
@@ -1488,6 +1498,258 @@ _revisar_editor_y_lote()
 _revisar_limite_de_tokens()
 
 
+def _revisar_interfaz() -> None:
+    """Columnas equilibradas, tiempo estimado, avisos de coste, accesibilidad y atajos."""
+    print("\n24) Interfaz: columnas, tiempo restante, avisos de coste, accesibilidad, atajos")
+    import json as _json
+    from datetime import datetime as _dt
+
+    import ajustes as aj
+    from PySide6.QtGui import QKeySequence
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    from ventana import Ventana
+
+    ajustes = aj.Ajustes()
+    antes = {k: ajustes.obtener(k) for k in ("aviso_coste", "aviso_coste_mes")}
+    fichero = SALIDAS / "historial-interfaz.jsonl"
+    fichero.unlink(missing_ok=True)
+    ruta_original = nucleo.ruta_historial
+    nucleo.ruta_historial = lambda: fichero
+    pregunta_original = QMessageBox.question
+    try:
+        v = Ventana(ajustes, APP)
+        v.resize(1400, 900)
+        v.show()
+        QApplication.processEvents()
+
+        # a) Las dos columnas miden parecido (antes 888 frente a 677 px).
+        contenido = v.area_parametros.widget()
+        alturas = []
+        for i in range(contenido.layout().count()):
+            columna = contenido.layout().itemAt(i).layout()
+            alturas.append(sum(columna.itemAt(j).widget().height() for j in range(columna.count())
+                               if columna.itemAt(j).widget()))
+        comprobar(max(alturas) / min(alturas) < 1.10, f"columnas equilibradas ({alturas})")
+        titulos = [[contenido.layout().itemAt(i).layout().itemAt(j).widget().title()
+                    for j in range(contenido.layout().itemAt(i).layout().count())
+                    if contenido.layout().itemAt(i).layout().itemAt(j).widget()]
+                   for i in range(2)]
+        comprobar(titulos[0] == ["PDF de entrada", "Diseño", "Dónde se guarda"],
+                  f"«Dónde se guarda» va bajo «Diseño» ({titulos[0]})")
+
+        # b) Tiempo aproximado y restante.
+        comprobar(v._aproximado(3) == "~5 s" and v._aproximado(40) == "~40 s"
+                  and v._aproximado(120) == "~2 min" and v._aproximado(7200) == "~2 h 00 min",
+                  "el tiempo aproximado se redondea")
+        v._avance = None
+        comprobar(v._restante(30) == "", "sin ningún paso hecho no se estima")
+        v._avance = (0, 4)
+        comprobar(v._restante(30) == "", "con 0 de 4 pasos tampoco")
+        v._avance = (1, 4)
+        comprobar(v._restante(60) == "~3 min", f"1 de 4 en 60 s → quedan ~3 min ({v._restante(60)})")
+        v._avance = (4, 4)
+        comprobar(v._restante(60) == "", "al terminar no queda nada")
+        v._avance = (1, 4)
+        v._t_inicio = time.monotonic() - 60
+        v._poner_estado("Lote 1/4", "acento")
+        comprobar("quedan ~" in v.estado.text(), "el estado enseña lo que queda mientras corre")
+        v._parar_reloj()
+        comprobar(v._avance is None, "y al parar el reloj se olvida")
+        v._poner_estado("Listo", "exito")
+        comprobar("quedan" not in v.estado.text(), "sin conversión en marcha no hay estimación")
+
+        # c) Duración prevista con el historial.
+        comprobar(v._duracion_prevista(10, "m") == "", "sin historial no se inventa nada")
+        ahora = _dt.now().astimezone().isoformat()
+        base = {"fecha": ahora, "pdf": "a.pdf", "paginas": 10, "diapositivas": 8, "modelo": "m",
+                "modo": "texto", "plantilla": "", "salida": "", "entrada": 1, "salida_tokens": 1}
+        with fichero.open("w", encoding="utf-8") as f:
+            for seg, coste in ((60, 1.0), (100, 1.0), (80, 0.5)):
+                f.write(_json.dumps({**base, "segundos": seg, "coste": coste}) + "\n")
+        v._cache_historial = (-1.0, [])
+        comprobar(v._duracion_prevista(20, "m") == "~3 min",
+                  f"mediana de 6-10 s por página × 20 páginas ({v._duracion_prevista(20, 'm')})")
+        comprobar(v._duracion_prevista(20, "otro") == "~3 min", "sin el mismo modelo usa todos")
+
+        # d) Avisos de coste.
+        comprobar(v._calcular_avisos(5.0) == [], "con los avisos a cero no avisa")
+        comprobar(v._calcular_avisos(None) == [], "sin tarifa tampoco")
+        ajustes.fijar("aviso_coste", 1.0)
+        comprobar(len(v._calcular_avisos(0.5)) == 0, "por debajo del aviso, nada")
+        avisos = v._calcular_avisos(1.5)
+        comprobar(len(avisos) == 1 and "1,00 $" in avisos[0], f"por encima, avisa ({avisos})")
+        ajustes.fijar("aviso_coste", 0.0)
+        ajustes.fijar("aviso_coste_mes", 3.0)
+        comprobar(v._calcular_avisos(0.4) == [], "el mes (2,50 $) más 0,40 $ no pasa de 3 $")
+        avisos = v._calcular_avisos(1.0)
+        comprobar(len(avisos) == 1 and "2,50 $" in avisos[0] and "3,00 $" in avisos[0],
+                  f"el mes más la previsión sí ({avisos})")
+        preguntas = []
+        QMessageBox.question = staticmethod(
+            lambda *a, **k: preguntas.append(a[2]) or QMessageBox.StandardButton.No
+        )
+        v._avisos_coste = []
+        comprobar(v._confirmar_coste() and not preguntas, "sin avisos no pregunta")
+        v._avisos_coste = avisos
+        comprobar(not v._confirmar_coste() and len(preguntas) == 1, "con avisos pregunta y respeta el «No»")
+        QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes)
+        comprobar(v._confirmar_coste(), "y deja seguir con el «Sí»")
+        QMessageBox.question = pregunta_original
+
+        # e) Las preferencias guardan los avisos.
+        from dialogos import DialogoPreferencias
+
+        ajustes.fijar("aviso_coste", 2.5)
+        d = DialogoPreferencias(v, ajustes, APP)
+        comprobar(d.aviso_coste.value() == 2.5 and d.aviso_coste_mes.value() == 3.0,
+                  "el diálogo lee los avisos")
+        comprobar(d.aviso_coste.specialValueText() == "Sin aviso", "y el cero se lee «Sin aviso»")
+        d.aviso_coste.setValue(4.25)
+        d.guardar()
+        comprobar(ajustes.obtener("aviso_coste") == 4.25, "y los guarda con decimales")
+
+        # f) Accesibilidad y atajos.
+        for nombre in ("campo_pdf", "campo_carpeta", "spin_preguntas", "registro", "barra"):
+            comprobar(bool(getattr(v, nombre).accessibleName()), f"{nombre} tiene nombre accesible")
+        atajos = {a.text(): a.shortcut().toString() for a in v.findChildren(type(v.menuBar().actions()[0]))
+                  if a.text() and a.shortcut().toString()}
+        for texto, atajo in (("Limpiar el registro", "Ctrl+K"), ("Copiar el registro", "Ctrl+Shift+L"),
+                             ("Mostrar el resultado en el Finder", "Ctrl+Shift+J")):
+            comprobar(atajos.get(texto) == atajo, f"«{texto}» → {atajo}")
+        repetidos = [a for a in atajos.values() if list(atajos.values()).count(a) > 1]
+        comprobar(not repetidos, f"ningún atajo repetido ({repetidos})")
+        nativo = QKeySequence("Ctrl+R").toString(QKeySequence.SequenceFormat.NativeText)
+        comprobar(nativo in v.boton_convertir.toolTip(), "el botón Convertir dice su atajo")
+        comprobar(nativo != "" and "Cmd" not in v.boton_cancelar.toolTip(), "y Cancelar también")
+        v.close()
+    finally:
+        QMessageBox.question = pregunta_original
+        nucleo.ruta_historial = ruta_original
+        for clave, valor in antes.items():
+            ajustes.fijar(clave, valor)
+
+
+def _revisar_dependencias_e_idioma() -> None:
+    """requirements.lock (versiones fijadas) y la etiqueta de idioma visible."""
+    print("\n25) Dependencias fijadas e idioma visible")
+    import re as _re
+    import tempfile
+
+    import ajustes as aj
+    import dependencias as dep
+    from PySide6.QtWidgets import QApplication
+    from ventana import Ventana
+
+    # a) requirements.txt: todo con tope de versión mayor.
+    lineas = [l.split("#", 1)[0].strip() for l in (APP / "requirements.txt").read_text().splitlines()]
+    lineas = [l for l in lineas if l and not l.startswith("-")]
+    comprobar(len(lineas) >= 6, f"requirements.txt tiene sus paquetes ({len(lineas)})")
+    sin_tope = [l for l in lineas if "<" not in l]
+    comprobar(not sin_tope, f"todos llevan tope de versión mayor ({sin_tope})")
+    comprobar(dep.normalizar("PySide6_Essentials") == "pyside6-essentials", "los nombres se normalizan")
+    pedidos = dep.nombres_pedidos()
+    comprobar("anthropic" in pedidos and "python-pptx" in pedidos and "pyside6-essentials" in pedidos,
+              f"se leen los nombres pedidos ({pedidos})")
+
+    # b) El cierre trae lo directo y lo transitivo, con versiones reales.
+    fijadas = dep.cierre(pedidos)
+    comprobar(all(_re.fullmatch(r"\d[\w.+-]*", v) for v in fijadas.values()), "todas con versión")
+    comprobar("anthropic" in fijadas and "python-pptx" in fijadas, "incluye las directas")
+    comprobar("lxml" in fijadas, "y las que arrastran (lxml, de python-pptx)")
+    comprobar("no-existe-xyz" not in dep.cierre(["no-existe-xyz"]), "lo no instalado se salta")
+
+    # c) Ida y vuelta del fichero, y detección de diferencias.
+    with tempfile.TemporaryDirectory() as carpeta:
+        ruta = Path(carpeta) / "requirements.lock"
+        ruta.write_text(dep.texto_del_bloqueo(pedidos), encoding="utf-8")
+        leidas = dep.leer_bloqueo(ruta)
+        comprobar(leidas["anthropic"] == fijadas["anthropic"], "el .lock se escribe y se lee igual")
+        comprobar(dep.diferencias(ruta) == [], "el entorno coincide con su propio .lock")
+        comprobar(dep.resumen(ruta).startswith("coinciden"), f"y lo dice ({dep.resumen(ruta)})")
+        ruta.write_text("anthropic==0.0.1\npaquete-que-no-esta==9.9\n", encoding="utf-8")
+        problemas = dep.diferencias(ruta)
+        comprobar(len(problemas) == 2 and "0.0.1" in problemas[0] and "falta" in problemas[1],
+                  f"detecta versión distinta y paquete que falta ({problemas})")
+        comprobar(dep.resumen(ruta).startswith("DIFIEREN"), "y el resumen avisa")
+        comprobar(dep.resumen(Path(carpeta) / "no-hay.lock").startswith("sin requirements.lock"),
+                  "sin .lock no se queja")
+
+    # d) Los scripts y el diagnóstico lo usan.
+    construir = (APP / "construir_app.sh").read_text(encoding="utf-8")
+    comprobar("requirements.lock" in construir and "pip install --quiet -r requirements.lock" in construir,
+              "construir_app.sh instala desde el .lock si existe")
+    comprobar("dependencias.py fijar" in construir, "y explica cómo fijarlas")
+    comprobar("dependencias.py" in (APP / "ejecutar.sh").read_text(encoding="utf-8"),
+              "ejecutar.sh --comprobar compara con el .lock")
+    import diagnostico as diag
+
+    comprobar("Dependencias: " in diag.texto_diagnostico("1"), "el diagnóstico las incluye")
+
+    # e) La etiqueta de idioma, al momento.
+    v = Ventana(aj.Ajustes(), APP)
+    v.show()
+    QApplication.processEvents()
+    for escrito, esperado in (("Español", "es-ES"), ("fr", "fr-FR"), ("Francés (Canadá)", "fr-CA")):
+        v.combo_idioma.setCurrentText(escrito)
+        comprobar(esperado in v.etiqueta_idioma.text(), f"«{escrito}» → {esperado}")
+    v.combo_idioma.setCurrentText("klingon")
+    texto = v.etiqueta_idioma.text()
+    comprobar("No reconozco «klingon»" in texto and "fr-FR" in texto, "un idioma raro se avisa al escribirlo")
+    aviso = v.etiqueta_idioma.palette().color(v.etiqueta_idioma.foregroundRole())
+    v.combo_idioma.setCurrentText("")
+    comprobar("Sin idioma" in v.etiqueta_idioma.text(), "vacío también se explica")
+    v.combo_idioma.setCurrentText("Español")
+    comprobar("es-ES" in v.etiqueta_idioma.text(), "y se recupera al volver a uno conocido")
+    comprobar(aviso != v.etiqueta_idioma.palette().color(v.etiqueta_idioma.foregroundRole()),
+              "el aviso lleva otro color que el texto normal")
+    # Lo que se lee es lo que escribirá el motor.
+    comprobar(nucleo.etiqueta_de_idioma("Francés (Canadá)") == "fr-CA", "es la misma función del motor")
+    v.close()
+
+
+def _revisar_estructura_de_la_ventana() -> None:
+    """`Ventana` troceada en mezclas: nada duplicado, nada sin dueño, ventana pequeña."""
+    print("\n26) Estructura de la ventana")
+    import ast
+
+    carpeta = APP
+    ficheros = sorted(carpeta.glob("ventana_*.py"))
+    nombres = {f.stem for f in ficheros}
+    comprobar(
+        nombres >= {"ventana_formulario", "ventana_menus", "ventana_valores", "ventana_perfiles",
+                    "ventana_acciones", "ventana_prevision", "ventana_conversion", "ventana_estado",
+                    "ventana_comun"},
+        f"están todas las mezclas ({sorted(nombres)})",
+    )
+    duenos: dict[str, list[str]] = {}
+    for f in ficheros:
+        if f.stem == "ventana_comun":
+            continue
+        for nodo in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(nodo, ast.ClassDef):
+                for m in nodo.body:
+                    if isinstance(m, ast.FunctionDef):
+                        duenos.setdefault(m.name, []).append(f.stem)
+    repetidos = {k: v for k, v in duenos.items() if len(v) > 1}
+    comprobar(not repetidos, f"ningún método está en dos mezclas ({repetidos})")
+
+    from ventana import Ventana
+
+    propios = {m.name for nodo in ast.walk(ast.parse((carpeta / "ventana.py").read_text(encoding="utf-8")))
+               if isinstance(nodo, ast.ClassDef) for m in nodo.body if isinstance(m, ast.FunctionDef)}
+    tapados = propios & set(duenos)
+    comprobar(not tapados, f"ventana.py no repite métodos de las mezclas ({tapados})")
+    largo = len((carpeta / "ventana.py").read_text(encoding="utf-8").splitlines())
+    comprobar(largo < 400, f"ventana.py sigue siendo pequeña ({largo} líneas)")
+    for f in ficheros:
+        n = len(f.read_text(encoding="utf-8").splitlines())
+        comprobar(n < 900, f"{f.name} no pasa de 900 líneas ({n})")
+    for nombre in duenos:
+        comprobar(hasattr(Ventana, nombre), f"Ventana tiene «{nombre}»") if nombre in (
+            "convertir", "cancelar", "copiar_diagnostico", "_peticion_base", "_poner_estado",
+            "_actualizar_prevision", "recargar_perfiles", "_crear_menus", "_grupo_entrada") else None
+
+
 def _revisar_diagnostico() -> None:
     """«Ayuda ▸ Copiar diagnóstico»: versiones, sistema y registro, sin claves."""
     print("\n23) Copiar diagnóstico")
@@ -1778,9 +2040,52 @@ def _revisar_carpetas_opcionales() -> None:
     v2.close()
 
 
+def _revisar_ranuras_en_hilo_principal() -> None:
+    """Lo que emite el hilo de trabajo se ejecuta en el hilo principal (no toca widgets desde fuera)."""
+    import threading
+
+    from PySide6.QtCore import QObject, QThread, Signal
+
+    from ventana_comun import en_hilo_principal
+
+    print("\n27) Las señales del hilo de trabajo llegan al hilo principal")
+
+    class Emisor(QObject):
+        senal = Signal(str)
+
+        def emitir(self) -> None:
+            self.senal.emit("hola")
+
+    hilos: list[object] = []
+    recibido: list[str] = []
+
+    def al_recibir(texto: str) -> None:
+        hilos.append(threading.current_thread())
+        recibido.append(texto)
+
+    hilo = QThread()
+    emisor = Emisor()
+    emisor.moveToThread(hilo)
+    en_hilo_principal(emisor.senal, al_recibir)
+    hilo.started.connect(emisor.emitir)
+    hilo.start()
+    limite = time.time() + 5
+    while not recibido and time.time() < limite:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    hilo.quit()
+    hilo.wait()
+    comprobar(recibido == ["hola"], "la señal llega")
+    comprobar(bool(hilos) and hilos[0] is threading.main_thread(), "y se atiende en el hilo principal")
+
+
 _revisar_diagnostico()
+_revisar_interfaz()
+_revisar_dependencias_e_idioma()
+_revisar_estructura_de_la_ventana()
 _revisar_ayuda_y_carpetas()
 _revisar_carpetas_opcionales()
+_revisar_ranuras_en_hilo_principal()
 
 
 print()

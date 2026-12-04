@@ -46,8 +46,14 @@ def _traducir_qt(aplicacion) -> None:
 
 
 def main() -> int:
+    # Si Qt tumba el programa con un fallo de segmento, que al menos diga en qué
+    # línea de Python estaba (sin esto solo se ve «segmentation fault»).
+    import faulthandler
+
+    faulthandler.enable()
+
     try:
-        from PySide6.QtCore import QCoreApplication, Qt
+        from PySide6.QtCore import QCoreApplication, Qt  # noqa: F401 - se comprueba que Qt está instalado
         from PySide6.QtGui import QIcon
         from PySide6.QtWidgets import QApplication
     except ImportError:
@@ -62,6 +68,14 @@ def main() -> int:
     QCoreApplication.setOrganizationName("UMH · Ingeniería de Sistemas y Automática")
     QCoreApplication.setOrganizationDomain("es.umh.isa")
     QCoreApplication.setApplicationName("pdf-a-pptx")
+
+    # El SDK de Anthropic importa OpenTelemetry la primera vez que llama a la API,
+    # y lo haría desde el hilo de trabajo mientras Qt anima la ventana. Se carga
+    # aquí, en el hilo principal y antes de que haya ventana.
+    try:
+        import opentelemetry.propagate  # noqa: F401
+    except Exception:  # noqa: BLE001 - es opcional: sin él, el SDK sigue funcionando
+        pass
 
     aplicacion = QApplication(sys.argv)
     aplicacion.setApplicationDisplayName("PDF a PPTX")

@@ -97,6 +97,7 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--tono` | `docente, claro y concreto` | Cómo se redacta |
 | `--sin-notas` / `--sin-indice` / `--sin-cierre` | — | Quitan esas partes |
 | `--figuras` | no | Lleva la figura de la página de origen a la diapositiva (ver §4 bis) |
+| `--figuras-vectoriales` | no | Implica `--figuras`. Los esquemas vectoriales van además como SVG (con la imagen de alternativa); necesita PyMuPDF |
 | `--figuras-hueco` | no | En vez de la imagen, deja un marco con su forma para pegarla a mano |
 | `--perfil` | — | Perfil de redacción guardado (público, tono, encargo) |
 | `--instrucciones` | — | Encargo libre que se añade al final del prompt |

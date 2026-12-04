@@ -9,7 +9,16 @@ cd "$(dirname "$0")"
 [ -d .venv ] || python3 -m venv .venv
 source .venv/bin/activate
 pip install --quiet --upgrade pip
-pip install --quiet -r requirements.txt pyinstaller
+if [ -f requirements.lock ]; then
+  # Versiones exactas: la app sale igual que la última vez que funcionó.
+  pip install --quiet -r requirements.lock
+  grep -qi '^pyinstaller==' requirements.lock || pip install --quiet pyinstaller
+  echo "Dependencias: las de requirements.lock"
+else
+  pip install --quiet -r requirements.txt pyinstaller
+  echo "Sin requirements.lock: se han instalado las últimas versiones compatibles."
+  echo "Cuando la app funcione, fíjalas:  .venv/bin/python3 dependencias.py fijar"
+fi
 
 # recursos/icono.icns ya incluido; si faltara, se genera desde icono.png
 if [ ! -f recursos/icono.icns ] && [ -f recursos/icono.png ]; then

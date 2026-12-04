@@ -24,14 +24,13 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QSize, Qt, QThread, Slot
-from PySide6.QtGui import QFont, QImage, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
-    QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -158,7 +157,7 @@ class DialogoRepaso(QDialog):
         caja.addWidget(botones)
 
         # Guardar los cambios de la diapositiva actual antes de cerrar con teclado.
-        QShortcut(QKeySequence("Ctrl+Return"), self, activated=self._aceptar)
+        QShortcut(QKeySequence("Ctrl+Return"), self).activated.connect(self._aceptar)
 
     def _panel_lista(self) -> QWidget:
         panel = QWidget()

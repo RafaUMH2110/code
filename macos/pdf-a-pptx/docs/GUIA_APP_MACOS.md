@@ -7,7 +7,7 @@ Documento para quien vaya a modificar la app, no para usarla (eso es [`MANUAL_VS
 La app es una envoltura fina de Qt sobre el motor de línea de órdenes. La regla de oro: **la lógica de conversión vive en `motor/pdf_a_pptx.py`, nunca en la interfaz**. `ventana.py` solo recoge parámetros y pinta resultados; `trabajador.py` es el único puente entre los dos mundos.
 
 ```
-ventana.py (Qt, hilo de interfaz)
+ventana.py + ventana_*.py (Qt, hilo de interfaz)
     │  crea una Peticion y la pasa a…
     ▼
 trabajador.py: Trabajador (QObject, se mueve a un QThread)
@@ -117,6 +117,28 @@ datos del PDF (verde si está bien, ámbar si parece escaneado, rojo si falla),
 barra de progreso y, sobre todo, el registro: los pasos `→` en el color de
 acento, los `✓` en verde, los `⚠`/`■` en ámbar y los `✖` en rojo.
 
+## 6 bis. `Ventana` está troceada en mezclas
+
+`ventana.py` solo arranca, coloca y cierra la ventana (226 líneas); el resto vive en
+ocho mezclas (`ventana_formulario`, `_menus`, `_valores`, `_perfiles`, `_acciones`,
+`_prevision`, `_conversion`, `_estado`) más `ventana_comun` (versión, nombres fijos y
+anchos). Cada una agrupa los métodos de UNA responsabilidad y se mezcla en
+`class Ventana(FormularioMixin, …, QMainWindow)`.
+
+Son **mezclas y no paneles con estado propio** a propósito. Los widgets siguen
+colgando de la ventana (`self.campo_pdf`, `self.combo_modelo`…), así que un método
+de `ventana_conversion` lee los campos igual que antes y ningún método ni prueba
+necesita saber en qué fichero vive lo que usa. Convertir cada panel en un widget con
+sus propias señales sería más limpio, pero obliga a reescribir cómo se leen y se
+guardan todos los valores (`_cargar_valores`, `_guardar_valores`, `_peticion_base`) a
+la vez; con las pruebas actuales se puede hacer panel a panel, no de golpe.
+
+Dos reglas para no estropearlo: un método va en la mezcla de su responsabilidad (y la
+prueba 26 comprueba que **ningún nombre se repite entre mezclas**, porque con
+herencia múltiple el segundo taparía al primero sin avisar); y lo que usen varias
+mezclas (constantes, `_fuente_monoespaciada`) va en `ventana_comun.py`, no en
+`ventana.py`, para no crear importaciones circulares.
+
 ## 7. El formulario cabe entero en la ventana inicial
 
 Los parámetros van en **dos columnas de grupos** (`_panel_parametros`), cada
@@ -158,6 +180,15 @@ el motor se repliega a las imágenes incrustadas (pypdf) y los esquemas vectoria
 quedan fuera; avisa una vez por el registro, que la ventana enseña en su panel derecho.
 Por eso la casilla lo dice en su tooltip y `requirements.txt` la lista como recomendada.
 No hay que detectar nada desde la interfaz: el motor ya avisa por donde mira el usuario.
+
+La casilla «Esquemas vectoriales también como SVG» (`casilla_svg`) viaja en
+`Peticion.figuras_vectoriales` → `Config.figuras_vectoriales`, se guarda en `Ajustes` como
+`figuras_vectoriales` y solo está activa con las figuras puestas y sin «hueco»
+(`_actualizar_casilla_svg`, en `ventana_acciones.py`). En el motor, `imagen_de_pagina(...,
+vectorial=True)` deja el SVG de la región en el registro `_SVG_DE_PNG`, con la huella sha1
+del PNG como clave: si la figura se recorta o se sustituye, el PNG cambia y el SVG ya no
+corresponde, así que se descarta solo. `_insertar_figura` lo engancha después con la
+extensión `asvg:svgBlip` de PowerPoint, dejando el PNG como `a:blip` principal.
 
 ---
 
@@ -443,7 +474,9 @@ el nombre de dentro y `cargar_perfil()` acepta los dos, así que la lista, la l�
 
 ## 10. Pruebas
 
-Las pruebas viven en [`pruebas/`](../pruebas/) (no usan `pytest`: son dos guiones, `probar.py` para el motor y `probar_app.py` para la app). Comparten un cliente de API simulado que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales ni gasto. `crear_pdfs.py` genera los PDF de ejemplo la primera vez (`pruebas/entradas/` y `pruebas/salidas/` no se versionan; hace falta `reportlab`). La tarea **«Ejecutar las pruebas (motor + app)»** las lanza, y en GitHub las ejecuta el flujo `.github/workflows/pdf-a-pptx.yml` en cada PR que toque `pdf-a-pptx/` o `macos/pdf-a-pptx/`: pruebas, `bash -n` de los scripts, que el motor y su copia sean idénticos y la auditoría del repositorio.
+Las pruebas viven en [`pruebas/`](../pruebas/) (no usan `pytest`: son dos guiones, `probar.py` para el motor y `probar_app.py` para la app). Comparten un cliente de API simulado que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales ni gasto. `crear_pdfs.py` genera los PDF de ejemplo la primera vez (`pruebas/entradas/` y `pruebas/salidas/` no se versionan; hace falta `reportlab`). La tarea **«Ejecutar las pruebas (motor + app)»** las lanza, y en GitHub las ejecuta el flujo `.github/workflows/pdf-a-pptx.yml` en cada PR que toque `pdf-a-pptx/` o `macos/pdf-a-pptx/`: `ruff`, `mypy`, pruebas, `bash -n` de los scripts, que el motor y su copia sean idénticos y la auditoría del repositorio.
+
+**`except Exception`.** El motor tiene unos 45; casi todos son deliberados (una página rota de un PDF no debe tumbar la conversión). La regla es que **ninguno se traga el fallo en silencio**: o relanza, o informa, o deja un `log.debug(..., exc_info=True)`, que con `--verbose` enseña el traceback entero. Así un `TypeError` de verdad (un error de programación) no se confunde con «página ilegible». La prueba 28 de `probar.py` lo vigila: recorre el código y falla si aparece un `except Exception` mudo.
 
 Para probar la interfaz sin un Mac ni pantalla, usa `QT_QPA_PLATFORM=offscreen` (ya configurado en la tarea y en el `launch.json` correspondiente). Dos cosas no se pueden probar así:
 

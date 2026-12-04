@@ -307,7 +307,9 @@ class DialogoCola(QDialog):
         for fila, ruta in enumerate(self.rutas):
             if ruta.name == nombre:
                 self.tabla.setItem(fila, 1, QTableWidgetItem("convirtiendo…"))
-                self.tabla.scrollToItem(self.tabla.item(fila, 0))
+                primero = self.tabla.item(fila, 0)
+                if primero is not None:
+                    self.tabla.scrollToItem(primero)
                 break
 
     @Slot(object)

@@ -20,7 +20,7 @@ botón de parar. La ventana se puede cerrar mientras busca.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, QThread, Signal, Slot
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
@@ -359,7 +359,7 @@ class DialogoElegirFigura(QDialog):
                 boton.setChecked(
                     nucleo.misma_figura(figura.huella, actual) if actual else posicion == 0
                 )
-                ficha.layout().addWidget(boton)
+                cast(QVBoxLayout, ficha.layout()).addWidget(boton)
                 self.botones.append(boton)
                 rejilla.addWidget(ficha, posicion // 2, posicion % 2)
             area = QScrollArea()
@@ -376,7 +376,7 @@ class DialogoElegirFigura(QDialog):
         self.resize(760, 560 if self.figuras else 160)
 
     def _aceptar(self) -> None:
-        for boton, figura in zip(getattr(self, "botones", []), self.figuras):
+        for boton, figura in zip(getattr(self, "botones", []), self.figuras, strict=False):
             if boton.isChecked():
                 self.elegida = figura.huella
                 break
@@ -433,22 +433,24 @@ class LienzoRecorte(QLabel):
         if marco is None:
             return
         pintor = QPainter(self)
-        # Lo de fuera, velado: se ve de un vistazo qué se queda y qué se va.
-        velo = QColor(0, 0, 0, 110)
-        for trozo in (
-            QRect(0, 0, self.width(), marco.top()),
-            QRect(0, marco.bottom() + 1, self.width(), self.height() - marco.bottom()),
-            QRect(0, marco.top(), marco.left(), marco.height()),
-            QRect(marco.right() + 1, marco.top(), self.width() - marco.right(), marco.height()),
-        ):
-            pintor.fillRect(trozo, velo)
-        # Doble línea, clara sobre oscura: un borde de un solo color desaparece
-        # contra una figura blanca o contra el velo, según dónde caiga.
-        pintor.setPen(QPen(QColor(0, 0, 0, 200), 3))
-        pintor.drawRect(marco)
-        pintor.setPen(QPen(QColor(255, 255, 255), 1))
-        pintor.drawRect(marco)
-        pintor.end()
+        try:
+            # Lo de fuera, velado: se ve de un vistazo qué se queda y qué se va.
+            velo = QColor(0, 0, 0, 110)
+            for trozo in (
+                QRect(0, 0, self.width(), marco.top()),
+                QRect(0, marco.bottom() + 1, self.width(), self.height() - marco.bottom()),
+                QRect(0, marco.top(), marco.left(), marco.height()),
+                QRect(marco.right() + 1, marco.top(), self.width() - marco.right(), marco.height()),
+            ):
+                pintor.fillRect(trozo, velo)
+            # Doble línea, clara sobre oscura: un borde de un solo color desaparece
+            # contra una figura blanca o contra el velo, según dónde caiga.
+            pintor.setPen(QPen(QColor(0, 0, 0, 200), 3))
+            pintor.drawRect(marco)
+            pintor.setPen(QPen(QColor(255, 255, 255), 1))
+            pintor.drawRect(marco)
+        finally:
+            pintor.end()
 
     def _marco(self) -> QRect | None:
         if self._desde is None or self._hasta is None:

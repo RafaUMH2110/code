@@ -66,12 +66,15 @@ POR_DEFECTO: dict[str, Any] = {
     "autor_email": AUTORIA["email"],
     "autor_leyenda": AUTORIA["leyenda"],
     "figuras_hueco": False,  # dejar un marco vacío en vez de la imagen
+    "figuras_vectoriales": False,  # los esquemas vectoriales, además, como SVG
     "instrucciones": "",  # encargo libre que se añade al prompt
     "perfil": "",  # perfil de redacción elegido
     "clave": "",  # nombre de la clave de API elegida; "" = la preferida
     "claves_llavero": [],  # nombres de las claves guardadas en el llavero
     "recientes": [],
     "abrir_al_terminar": True,
+    "aviso_coste": 0.0,  # avisar si una conversión prevé pasar de X $ (0 = nunca)
+    "aviso_coste_mes": 0.0,  # avisar si el mes pasaría de X $ (0 = nunca)
 }
 
 
@@ -90,9 +93,14 @@ class Ajustes:
         if isinstance(defecto, bool):
             # QSettings puede devolver "true"/"false" como texto.
             return valor if isinstance(valor, bool) else str(valor).lower() in {"true", "1", "sí", "si"}
+        if isinstance(defecto, float):
+            try:
+                return float(str(valor).replace(",", "."))
+            except (TypeError, ValueError):
+                return defecto
         if isinstance(defecto, int):
             try:
-                return int(valor)
+                return int(str(valor))
             except (TypeError, ValueError):
                 return defecto
         if isinstance(defecto, list):

@@ -55,7 +55,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Callable, Final, Iterable, Sequence
+from typing import Any, Callable, Final, Iterable, Sequence, cast
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Dependencias de terceros. Se importan con un mensaje claro si falta alguna,
@@ -69,7 +69,9 @@ try:
     from pptx.enum.dml import MSO_LINE
     from pptx.enum.shapes import MSO_SHAPE
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+    from lxml import etree
     from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.opc.package import Part
     from pptx.oxml.ns import qn
     from pptx.oxml.xmlchemy import OxmlElement
     from pptx.util import Emu, Inches, Pt
@@ -576,6 +578,7 @@ class Config:
     cierre: bool = INCLUIR_CIERRE
     figuras: bool = INCLUIR_FIGURAS
     figuras_hueco: bool = False  # dejar un marco vacío en vez de la imagen
+    figuras_vectoriales: bool = False  # las figuras vectoriales, además, como SVG editable
     # Figuras descartadas a mano en la galería, por su huella. No se usan nunca.
     figuras_excluidas: set[int] = field(default_factory=set)
     # Figura elegida a mano para una página: {página: huella}. Manda sobre la
@@ -674,7 +677,7 @@ def cargar_env(directorio: Path) -> None:
         return
     _ENV_CARGADOS.update(nombres_de_env(directorio))
     try:
-        from dotenv import load_dotenv  # type: ignore[import-not-found]
+        from dotenv import load_dotenv
 
         load_dotenv(ruta)
         log.debug("Variables cargadas de %s (python-dotenv)", ruta)
@@ -908,7 +911,7 @@ def max_tokens_del_modelo(modelo: str, clave: str = "", preguntar: bool = True) 
                 log.debug("Tope de %s según la API: %d tokens", modelo, _limites[modelo])
                 return _limites[modelo]
         except Exception as exc:  # noqa: BLE001 - sin red o sin clave: tabla local
-            log.debug("No he podido preguntar los límites a la API: %s", exc)
+            log.debug("No he podido preguntar los límites a la API: %s", exc, exc_info=True)
 
     tope = MAX_TOKENS_MODELO.get(modelo, MAX_TOKENS_RESPALDO)
     if modelo not in MAX_TOKENS_MODELO:
@@ -963,6 +966,7 @@ def _carpetas_con_plantillas_pptx() -> list[Path]:
 
         candidatas.append(Path(pptx.__file__).resolve().parent / "templates")
     except Exception:  # noqa: BLE001 - sin python-pptx no hay nada que montar
+        log.debug("Se ignora un fallo (sin python-pptx no hay nada que montar)", exc_info=True)
         pass
 
     # Nuestra copia, que viaja junto al motor por el mismo camino que
@@ -1002,10 +1006,11 @@ def _plantillas_incrustadas() -> dict[str, bytes]:
         return dict(PLANTILLAS)
     except Exception:  # noqa: BLE001 - el script suelto puede no llevarlas
         try:
-            from motor.plantillas_pptx_incrustadas import PLANTILLAS  # noqa: PLC0415
+            from motor.plantillas_pptx_incrustadas import PLANTILLAS as DE_LA_APP  # noqa: PLC0415
 
-            return dict(PLANTILLAS)
+            return dict(DE_LA_APP)
         except Exception:  # noqa: BLE001
+            log.debug("Se ignora un fallo (fallo inesperado)", exc_info=True)
             return {}
 
 
@@ -1038,7 +1043,7 @@ def instalar_respaldo_pptx() -> bool:
         import pptx.oxml.slide as oxml_slide  # noqa: PLC0415
         import pptx.oxml.theme as oxml_tema  # noqa: PLC0415
     except Exception as exc:  # noqa: BLE001
-        log.debug("No he podido preparar el respaldo de python-pptx: %s", exc)
+        log.debug("No he podido preparar el respaldo de python-pptx: %s", exc, exc_info=True)
         return False
 
     if getattr(oxml.parse_from_template, "_respaldo_pptx", False):
@@ -1069,7 +1074,7 @@ def instalar_respaldo_pptx() -> bool:
     # cambiar solo `oxml.parse_from_template` no les llegaría.
     for modulo in (oxml, oxml_slide, oxml_tema):
         if getattr(modulo, "parse_from_template", None) is original:
-            modulo.parse_from_template = desde_donde_sea
+            modulo.parse_from_template = desde_donde_sea  # type: ignore[attr-defined]  # python-pptx no lo declara
     log.debug("Respaldo de las plantillas de python-pptx instalado")
     return True
 
@@ -1091,7 +1096,7 @@ def aviso_notas(cfg: Config) -> str:
         if _carpeta_de_plantillas_pptx() is not None or _plantillas_incrustadas():
             return ""
     except Exception as exc:  # noqa: BLE001 - informativo, nunca debe abortar
-        log.debug("No he podido comprobar la plantilla de notas: %s", exc)
+        log.debug("No he podido comprobar la plantilla de notas: %s", exc, exc_info=True)
         return ""
     miradas = "\n".join(f"     · {c}" for c in _carpetas_con_plantillas_pptx())
     return (
@@ -1136,6 +1141,7 @@ def comprobar_clave(clave: str) -> tuple[bool, str]:
     except anthropic.APIConnectionError:
         return False, f"{elegida.nombre}: no he podido conectar con la API (¿sin red?)."
     except Exception as exc:  # noqa: BLE001 - cualquier otro fallo, explicado
+        log.debug("Se ignora un fallo (cualquier otro fallo, explicado)", exc_info=True)
         return False, f"{elegida.nombre}: {type(exc).__name__}: {exc}"
     cuantos = len(getattr(modelos, "data", []) or [])
     detalle = "y ve modelos disponibles" if cuantos else "aunque no ha devuelto modelos"
@@ -1608,6 +1614,7 @@ def listar_plantillas() -> int:
         try:
             descripcion = json.loads(ruta.read_text(encoding="utf-8")).get("descripcion", "")
         except Exception:  # noqa: BLE001 - el JSON roto se avisa al usarla
+            log.debug("Se ignora un fallo (el JSON roto se avisa al usarla)", exc_info=True)
             descripcion = "(no se ha podido leer)"
         print(f"  {nombre:20} {descripcion}")
     print(
@@ -1638,7 +1645,7 @@ class RasgosPptx:
     tamano_mayor: int = 0
 
 
-def _rasgos_de_presentacion(presentacion: Presentation) -> RasgosPptx:
+def _rasgos_de_presentacion(presentacion: Any) -> RasgosPptx:  # Any: `Presentation` de python-pptx es una función, no un tipo
     """Recorre el .pptx y recoge colores, tamaños, tipografías y textos fijos."""
     r = RasgosPptx()
     for slide in presentacion.slides:
@@ -1646,12 +1653,14 @@ def _rasgos_de_presentacion(presentacion: Presentation) -> RasgosPptx:
             if slide.background.fill.type == 1:
                 r.fondos[str(slide.background.fill.fore_color.rgb)] += 1
         except Exception:  # noqa: BLE001 - el fondo puede heredarse del patrón
+            log.debug("Se ignora un fallo (el fondo puede heredarse del patrón)", exc_info=True)
             pass
         for forma in slide.shapes:
             try:
                 if forma.fill.type == 1:
                     r.relleno[str(forma.fill.fore_color.rgb)] += 1
             except Exception:  # noqa: BLE001 - degradados, imágenes, herencia
+                log.debug("Se ignora un fallo (degradados, imágenes, herencia)", exc_info=True)
                 pass
             if not forma.has_text_frame:
                 continue
@@ -1670,6 +1679,7 @@ def _rasgos_de_presentacion(presentacion: Presentation) -> RasgosPptx:
                 try:
                     color = str(fuente.color.rgb)
                 except Exception:  # noqa: BLE001 - colores de tema, sin RGB directo
+                    log.debug("Se ignora un fallo (colores de tema, sin RGB directo)", exc_info=True)
                     continue
                 r.texto[color] += 1
                 if puntos > r.tamano_mayor:
@@ -1760,6 +1770,7 @@ def crear_plantilla_desde_pptx(origen: Path, nombre: str | None, destino: Path |
     try:  # ¿la primera diapositiva tiene fondo oscuro?
         portada_oscura = luminancia(str(presentacion.slides[0].background.fill.fore_color.rgb)) < 0.35
     except Exception:  # noqa: BLE001 - fondo heredado del patrón
+        log.debug("Se ignora un fallo (fondo heredado del patrón)", exc_info=True)
         portada_oscura = bool(fondos_oscuros)
 
     nombre_final = nombre or re.sub(r"[^a-z0-9]+", "-", origen.stem.lower()).strip("-") or "plantilla"
@@ -1767,8 +1778,8 @@ def crear_plantilla_desde_pptx(origen: Path, nombre: str | None, destino: Path |
         "nombre": nombre_final,
         "descripcion": f"Deducida de {origen.name} el {date.today():%d/%m/%Y}",
         "diapositiva": {
-            "ancho_pulgadas": round(presentacion.slide_width / 914400, 3),
-            "alto_pulgadas": round(presentacion.slide_height / 914400, 3),
+            "ancho_pulgadas": round((presentacion.slide_width or 0) / 914400, 3),
+            "alto_pulgadas": round((presentacion.slide_height or 0) / 914400, 3),
             "margen": 0.6,
         },
         "colores": {
@@ -1813,7 +1824,8 @@ def crear_plantilla_desde_pptx(origen: Path, nombre: str | None, destino: Path |
         "base_pptx": None,
     }
 
-    carpeta = destino or (DIR_PLANTILLAS.expanduser() if DIR_PLANTILLAS.expanduser().is_dir() else DIR_PLANTILLAS_LOCAL)
+    propia = DIR_PLANTILLAS.expanduser() if DIR_PLANTILLAS else None
+    carpeta = destino or (propia if propia is not None and propia.is_dir() else DIR_PLANTILLAS_LOCAL)
     try:
         carpeta.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -1890,6 +1902,7 @@ def abrir_pdf(ruta: Path, contrasena: str | None = None) -> PdfReader:
                 if lector.decrypt(intento):
                     break
             except Exception:  # noqa: BLE001 - da igual el motivo, probamos la siguiente
+                log.debug("Se ignora un fallo (da igual el motivo, probamos la siguiente)", exc_info=True)
                 continue
         else:
             raise ErrorDeUso(
@@ -1908,7 +1921,7 @@ def texto_de_pagina(lector: PdfReader, indice: int) -> str:
     try:
         return (lector.pages[indice].extract_text() or "").strip()
     except Exception as exc:  # noqa: BLE001 - una página rota no debe abortar todo
-        log.debug("Página %d sin texto extraíble: %s", indice + 1, exc)
+        log.debug("Página %d sin texto extraíble: %s", indice + 1, exc, exc_info=True)
         return ""
 
 
@@ -1923,8 +1936,9 @@ def analizar_pdf(ruta: Path, contrasena: str | None = None) -> InfoPdf:
     caracteres = round(muestra * total / max(len(indices), 1))
     titulo = ""
     try:
-        titulo = normalizar_texto((lector.metadata or {}).get("/Title", ""))
+        titulo = normalizar_texto(str(getattr(lector.metadata, "title", None) or ""))
     except Exception:  # noqa: BLE001 - metadatos corruptos
+        log.debug("Se ignora un fallo (metadatos corruptos)", exc_info=True)
         pass
     return InfoPdf(
         ruta=ruta,
@@ -1988,6 +2002,7 @@ def bloques_del_pdf(ruta: Path, contrasena: str | None = None) -> list[tuple[str
     try:
         indice = lector.outline
     except Exception:  # noqa: BLE001 - marcadores corruptos o ausentes
+        log.debug("Se ignora un fallo (marcadores corruptos o ausentes)", exc_info=True)
         return []
 
     bloques: list[tuple[str, int]] = []
@@ -1998,8 +2013,12 @@ def bloques_del_pdf(ruta: Path, contrasena: str | None = None) -> list[tuple[str
         if not titulo:
             continue
         try:
-            pagina = lector.get_destination_page_number(entrada) + 1
+            destino_pagina = lector.get_destination_page_number(entrada)
+            if destino_pagina is None:
+                continue
+            pagina = destino_pagina + 1
         except Exception:  # noqa: BLE001 - destino roto
+            log.debug("Se ignora un fallo (destino roto)", exc_info=True)
             pagina = 0
         bloques.append((titulo, pagina))
     return bloques
@@ -2087,6 +2106,7 @@ class Figura:
     puntuacion: float
     huella: int  # huella visual (dHash de 64 bits)
     rotulo: str = ""  # «Figura 3: …», si la lleva
+    caja: Caja | None = None  # la región que ocupa en la página, ya sin el blanco de alrededor
 
 
 Caja = tuple[float, float, float, float]  # (x0, y0, x1, y1) en puntos
@@ -2099,7 +2119,7 @@ PATRON_ROTULO: Final[re.Pattern[str]] = re.compile(
 _aviso_pymupdf = False
 _documentos: dict[tuple[str, str | None], Any] = {}
 _figuras_pagina: dict[tuple[str, str | None, int], list[Figura]] = {}
-_huellas_repetidas: dict[tuple[str, str | None], list[int]] = {}
+_huellas_repetidas: dict[tuple[str, str | None], tuple[list[int], list[Caja]]] = {}
 
 
 def _pymupdf() -> Any:
@@ -2133,7 +2153,7 @@ def _documento(ruta: Path, contrasena: str | None) -> Any:
                 log.debug("PyMuPDF no ha podido descifrar «%s».", ruta.name)
                 return None
         except Exception as exc:  # noqa: BLE001 - PyMuPDF lanza excepciones variadas
-            log.debug("PyMuPDF no ha podido abrir «%s»: %s", ruta.name, exc)
+            log.debug("PyMuPDF no ha podido abrir «%s»: %s", ruta.name, exc, exc_info=True)
             return None
         _documentos[clave] = doc
     return _documentos[clave]
@@ -2208,15 +2228,15 @@ def _trozos_graficos(pagina: Any) -> list[tuple[Caja, str]]:
 
     try:
         for imagen in pagina.get_image_info():
-            caja = tuple(float(v) for v in imagen["bbox"])
+            caja = cast(Caja, tuple(float(v) for v in imagen["bbox"]))
             if 4.0 < _area(caja) < area_pagina * 1.02:
-                trozos.append((caja, "imagen"))  # type: ignore[arg-type]
+                trozos.append((caja, "imagen"))
     except Exception as exc:  # noqa: BLE001 - alguna página rara no lo admite
-        log.debug("Sin información de imágenes en una página: %s", exc)
+        log.debug("Sin información de imágenes en una página: %s", exc, exc_info=True)
 
     try:
         for dibujo in pagina.get_drawings():
-            caja = tuple(float(v) for v in dibujo["rect"])
+            caja = cast(Caja, tuple(float(v) for v in dibujo["rect"]))
             ancho, alto = caja[2] - caja[0], caja[3] - caja[1]
             # Por el largo, no por el área: una línea recta mide cero de ancho
             # y es justo lo que une las etapas de un GRAFCET o las celdas de
@@ -2225,9 +2245,9 @@ def _trozos_graficos(pagina: Any) -> list[tuple[Caja, str]]:
                 continue
             if ancho * alto > area_pagina * 0.85:  # el fondo de la página
                 continue
-            trozos.append((caja, "vectorial"))  # type: ignore[arg-type]
+            trozos.append((caja, "vectorial"))
     except Exception as exc:  # noqa: BLE001 - idem
-        log.debug("Sin dibujos vectoriales en una página: %s", exc)
+        log.debug("Sin dibujos vectoriales en una página: %s", exc, exc_info=True)
 
     return trozos
 
@@ -2241,7 +2261,7 @@ def _bloques_de_texto(pagina: Any) -> list[tuple[Caja, str]]:
             if len(b) > 6 and b[6] == 0 and str(b[4]).strip()
         ]
     except Exception as exc:  # noqa: BLE001 - página sin texto extraíble
-        log.debug("Sin bloques de texto en una página: %s", exc)
+        log.debug("Sin bloques de texto en una página: %s", exc, exc_info=True)
         return []
 
 
@@ -2399,11 +2419,19 @@ def _rasterizar(pagina: Any, region: Caja, dpi: int) -> bytes | None:
         mapa = pagina.get_pixmap(clip=region, dpi=dpi, alpha=False)
         return bytes(mapa.tobytes("png"))
     except Exception as exc:  # noqa: BLE001 - alguna página no se deja rasterizar
-        log.debug("No he podido rasterizar una región: %s", exc)
+        log.debug("No he podido rasterizar una región: %s", exc, exc_info=True)
         return None
 
 
 def _limpiar(datos: bytes, ancho_maximo: int = FIGURA_ANCHO_MAXIMO_PX) -> tuple[bytes, int, int] | None:
+    """Como `_limpiar_con_marco`, sin decir qué trozo se ha conservado."""
+    resultado = _limpiar_con_marco(datos, ancho_maximo)
+    return None if resultado is None else resultado[:3]
+
+
+def _limpiar_con_marco(
+    datos: bytes, ancho_maximo: int = FIGURA_ANCHO_MAXIMO_PX
+) -> tuple[bytes, int, int, tuple[int, int, int, int]] | None:
     """
     Recorta el blanco de alrededor, reduce si es enorme y descarta lo vacío.
 
@@ -2427,23 +2455,22 @@ def _limpiar(datos: bytes, ancho_maximo: int = FIGURA_ANCHO_MAXIMO_PX) -> tuple[
                 return None
 
             margen = max(2, min(img.width, img.height) // 120)
-            img = img.crop(
-                (
-                    max(0, marco[0] - margen),
-                    max(0, marco[1] - margen),
-                    min(img.width, marco[2] + margen),
-                    min(img.height, marco[3] + margen),
-                )
+            conservado = (
+                max(0, marco[0] - margen),
+                max(0, marco[1] - margen),
+                min(img.width, marco[2] + margen),
+                min(img.height, marco[3] + margen),
             )
+            img = img.crop(conservado)
             if img.width > ancho_maximo:
                 alto = max(1, round(img.height * ancho_maximo / img.width))
                 img = img.resize((ancho_maximo, alto), Image.Resampling.LANCZOS)
 
             memoria = io.BytesIO()
             img.save(memoria, format="PNG", optimize=True)
-            return memoria.getvalue(), img.width, img.height
+            return memoria.getvalue(), img.width, img.height, conservado
     except Exception as exc:  # noqa: BLE001 - imagen que Pillow no sabe tratar
-        log.debug("No he podido limpiar una figura: %s", exc)
+        log.debug("No he podido limpiar una figura: %s", exc, exc_info=True)
         return None
 
 
@@ -2464,6 +2491,7 @@ def _huella(datos: bytes) -> int:
         # valores de los píxeles, fila a fila, que es justo lo que hace falta.
         pixeles = list(gris.tobytes())
     except Exception:  # noqa: BLE001 - sin huella, se tratará como única
+        log.debug("Se ignora un fallo (sin huella, se tratará como única)", exc_info=True)
         return 0
     bits = 0
     for fila in range(8):
@@ -2536,6 +2564,7 @@ def _repetidas(ruta: Path, contrasena: str | None) -> tuple[list[int], list[Caja
             try:
                 pagina = doc.load_page(indice)
             except Exception:  # noqa: BLE001 - página ilegible
+                log.debug("Se ignora un fallo (página ilegible)", exc_info=True)
                 continue
             caja_pagina: Caja = tuple(float(v) for v in pagina.rect)  # type: ignore[assignment]
             area_pagina = _area(caja_pagina) or 1.0
@@ -2549,7 +2578,7 @@ def _repetidas(ruta: Path, contrasena: str | None) -> tuple[list[int], list[Caja
                     continue
                 huella = _huella(limpia[0])
                 area = _area(region)
-                rasgos = {
+                rasgos: dict[str, Any] = {
                     "huella": huella,
                     "marco": _normalizar(region, caja_pagina),
                     "veces": 1,
@@ -2596,7 +2625,7 @@ def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Fi
     try:
         pagina = doc.load_page(numero - 1)
     except Exception as exc:  # noqa: BLE001 - página ilegible
-        log.debug("No he podido abrir la página %d: %s", numero, exc)
+        log.debug("No he podido abrir la página %d: %s", numero, exc, exc_info=True)
         return []
 
     caja_pagina: Caja = tuple(float(v) for v in pagina.rect)  # type: ignore[assignment]
@@ -2607,10 +2636,18 @@ def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Fi
         if any(_misma_posicion(_normalizar(region, caja_pagina), marco) for marco in marcos):
             continue
         datos = _rasterizar(pagina, region, dpi=FIGURA_DPI)
-        limpia = _limpiar(datos) if datos else None
+        limpia = _limpiar_con_marco(datos) if datos else None
         if limpia is None:
             continue
-        png, ancho, alto = limpia
+        png, ancho, alto, conservado = limpia
+        # Lo conservado está en píxeles de la región a FIGURA_DPI: de vuelta a puntos.
+        punto = 72.0 / FIGURA_DPI
+        caja_figura: Caja = (
+            region[0] + conservado[0] * punto,
+            region[1] + conservado[1] * punto,
+            region[0] + conservado[2] * punto,
+            region[1] + conservado[3] * punto,
+        )
         huella = _huella(png)
         if any(_parecidas(huella, membrete, tolerancia=4) for membrete in membretes):
             continue  # el logotipo de la cabecera, otra vez
@@ -2624,6 +2661,7 @@ def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Fi
                 puntuacion=_puntuar(region, tipo, rotulo, caja_pagina),
                 huella=huella,
                 rotulo=rotulo,
+                caja=caja_figura,
             )
         )
     figuras.sort(key=lambda f: f.puntuacion, reverse=True)
@@ -2645,6 +2683,7 @@ def _figuras_pypdf(ruta: Path, numero: int, contrasena: str | None) -> list[Figu
                 with Image.open(io.BytesIO(imagen.data)) as img:
                     ancho, alto = img.size
             except Exception:  # noqa: BLE001 - formato que Pillow no abre
+                log.debug("Se ignora un fallo (formato que Pillow no abre)", exc_info=True)
                 continue
             if ancho < 200 or alto < 150 or not 0.12 < ancho / alto < 9:
                 continue
@@ -2666,7 +2705,7 @@ def _figuras_pypdf(ruta: Path, numero: int, contrasena: str | None) -> list[Figu
         figuras.sort(key=lambda f: f.puntuacion, reverse=True)
         return figuras
     except Exception as exc:  # noqa: BLE001 - la extracción de imágenes es frágil
-        log.debug("Sin figura utilizable en la página %d: %s", numero, exc)
+        log.debug("Sin figura utilizable en la página %d: %s", numero, exc, exc_info=True)
         return []
 
 
@@ -2679,6 +2718,7 @@ def _proporcion(datos: bytes) -> float:
         with Image.open(io.BytesIO(datos)) as img:
             return img.height / img.width if img.width else 0.75
     except Exception:  # noqa: BLE001 - imagen que Pillow no abre
+        log.debug("Se ignora un fallo (imagen que Pillow no abre)", exc_info=True)
         return 0.75
 
 
@@ -2821,8 +2861,70 @@ def recortar_imagen(datos: bytes, recorte: Sequence[float]) -> bytes:
             img.save(memoria, format="PNG", optimize=True)
             return memoria.getvalue()
     except Exception as exc:  # noqa: BLE001 - el recorte nunca debe tumbar el montaje
-        log.debug("No he podido recortar la figura: %s", exc)
+        log.debug("No he podido recortar la figura: %s", exc, exc_info=True)
         return datos
+
+
+# El SVG de cada figura que se ha entregado como PNG, por la huella SHA-1 de ese PNG.
+# `imagen_de_pagina` devuelve solo bytes (lo que consume el montaje); el SVG viaja
+# aparte y el montaje lo recoge con `svg_de_figura` si la figura sigue siendo la
+# misma. Si la figura se ha recortado o sustituido, los bytes cambian y el SVG ya
+# no se encuentra: justo lo que se quiere, porque ya no sería la misma imagen.
+_SVG_DE_PNG: dict[str, bytes] = {}
+
+
+def _clave_png(datos: bytes) -> str:
+    return hashlib.sha1(datos).hexdigest()
+
+
+def svg_de_figura(png: bytes) -> bytes | None:
+    """El SVG de esa figura, si se generó al elegirla; None si no hay."""
+    return _SVG_DE_PNG.get(_clave_png(png))
+
+
+def svg_de_region(ruta: Path, numero: int, caja: Caja, contrasena: str | None = None) -> bytes | None:
+    """
+    La región de una página como SVG, con el texto convertido en trazos.
+
+    MuPDF escribe el SVG de la página entera aunque se recorte con la caja de
+    página (83 KB por figura en un apunte sencillo), así que antes de exportar
+    se borra todo lo que queda fuera de la región, en una copia de la página
+    en memoria. Queda en una quinta parte y se ve igual. El texto va como
+    trazos para que no dependa de las fuentes del equipo donde se abra.
+
+    Devuelve None si PyMuPDF falla (la figura seguirá yendo como PNG).
+    """
+    doc = _documento(ruta, contrasena)
+    if doc is None or not 1 <= numero <= doc.page_count:
+        return None
+    try:
+        pymupdf = _pymupdf()  # existe: `_documento` ya lo comprobó
+        copia = pymupdf.open()
+        copia.insert_pdf(doc, from_page=numero - 1, to_page=numero - 1)
+        pagina = copia[0]
+        region = pymupdf.Rect(*caja)
+        pagina_rect = pagina.rect
+        # Un pequeño margen para que el borrado no roce los trazos del borde.
+        conservar = pymupdf.Rect(region.x0 - 3, region.y0 - 3, region.x1 + 3, region.y1 + 3) & pagina_rect
+        for fuera in (
+            pymupdf.Rect(pagina_rect.x0, pagina_rect.y0, pagina_rect.x1, conservar.y0),
+            pymupdf.Rect(pagina_rect.x0, conservar.y1, pagina_rect.x1, pagina_rect.y1),
+            pymupdf.Rect(pagina_rect.x0, conservar.y0, conservar.x0, conservar.y1),
+            pymupdf.Rect(conservar.x1, conservar.y0, pagina_rect.x1, conservar.y1),
+        ):
+            if fuera.width > 0 and fuera.height > 0:
+                pagina.add_redact_annot(fuera)
+        pagina.apply_redactions(
+            images=pymupdf.PDF_REDACT_IMAGE_REMOVE,
+            graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
+            text=pymupdf.PDF_REDACT_TEXT_REMOVE,
+        )
+        pagina.set_cropbox(region)
+        svg = str(pagina.get_svg_image(text_as_path=True))
+    except Exception as exc:  # noqa: BLE001 - la figura seguirá yendo como PNG
+        log.debug("No he podido exportar la figura como SVG: %s", exc, exc_info=True)
+        return None
+    return svg.encode("utf-8") if "<svg" in svg else None
 
 
 def imagen_de_pagina(
@@ -2834,6 +2936,7 @@ def imagen_de_pagina(
     preferida: int | None = None,
     propia: str = "",
     recorte: Sequence[float] = (),
+    vectorial: bool = False,
 ) -> bytes | None:
     """
     Mejor figura de una página, en PNG, o None si no hay ninguna aprovechable.
@@ -2849,6 +2952,9 @@ def imagen_de_pagina(
     `propia` es la ruta de una imagen del disco que sustituye a la del PDF: si
     está, no se mira el documento siquiera. `recorte` recorta lo que salga, en
     proporciones de 0 a 1.
+
+    Con `vectorial`, la figura elegida que sea un dibujo vectorial (y no se
+    recorte) deja además su SVG a mano para el montaje: ver `svg_de_figura`.
     """
     if propia:
         datos = cargar_figura_propia(propia)
@@ -2874,6 +2980,10 @@ def imagen_de_pagina(
             figura.alto,
             f" · {figura.rotulo}" if figura.rotulo else "",
         )
+        if vectorial and not recorte and figura.caja and figura.tipo in ("vectorial", "mixta"):
+            svg = svg_de_region(ruta, figura.pagina, figura.caja, contrasena)
+            if svg:
+                _SVG_DE_PNG[_clave_png(figura.datos)] = svg
         return recortar_imagen(figura.datos, recorte) if recorte else figura.datos
     return None
 
@@ -3759,7 +3869,7 @@ def llamar_modelo(
             log.debug("[%s] intento %d, max_tokens=%d", etiqueta, intento, max_tokens)
             respuesta = cliente.messages.create(
                 system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
-                messages=[{"role": "user", "content": contenido}],
+                messages=[{"role": "user", "content": cast(Any, contenido)}],
                 **parametros,
             )
         except anthropic.BadRequestError as exc:
@@ -3813,7 +3923,7 @@ def llamar_modelo(
                 "Reduce --paginas-por-lote o --max-diapositivas."
             )
 
-        texto = next((b.text for b in respuesta.content if getattr(b, "type", "") == "text"), "")
+        texto = next((getattr(b, "text", "") for b in respuesta.content if getattr(b, "type", "") == "text"), "")
         if not texto.strip():
             raise ErrorDeUso(f"El modelo no ha devuelto contenido en {etiqueta}.")
         try:
@@ -4121,11 +4231,12 @@ def verificar_contra_origen(guion: Guion, cfg: Config) -> int:
 
     total = doc.page_count if doc is not None else len(lector.pages)  # type: ignore[union-attr]
 
-    def texto(numero: int) -> str:
+    def leer_pagina(numero: int) -> str:
         if doc is not None:
             try:
                 return str(doc.load_page(numero - 1).get_text()).strip()
             except Exception:  # noqa: BLE001 - página ilegible: se da por vacía
+                log.debug("Se ignora un fallo (página ilegible: se da por vacía)", exc_info=True)
                 return ""
         return texto_de_pagina(lector, numero - 1)  # type: ignore[arg-type]
 
@@ -4133,7 +4244,7 @@ def verificar_contra_origen(guion: Guion, cfg: Config) -> int:
     # distinguir «esto no está en el PDF» de «está, pero en otra página», que
     # es un desliz mucho menor y merece otro aviso.
     paginas: dict[int, str] = {
-        numero: texto(numero) for numero in range(1, min(total, MAX_PAGINAS_VERIFICADAS) + 1)
+        numero: leer_pagina(numero) for numero in range(1, min(total, MAX_PAGINAS_VERIFICADAS) + 1)
     }
     if not any(paginas.values()):
         log.info(
@@ -4322,7 +4433,7 @@ def enviar_ronda(
             f"{MAX_PETICIONES_ENVIO}. Convierte la carpeta por partes."
         )
 
-    envio = cliente.messages.batches.create(requests=peticiones)
+    envio = cliente.messages.batches.create(requests=cast(Any, peticiones))  # dicts con la forma de «Request»
     log.info("→ %s · %d petición(es) enviadas (%s)", etiqueta, len(peticiones), envio.id)
     if progreso is not None:
         progreso(f"{etiqueta}: {len(peticiones)} enviadas, esperando…")
@@ -4340,13 +4451,13 @@ def enviar_ronda(
             problemas += 1
             log.warning("   ⚠ %s: %s", fila.custom_id, tipo or "sin resultado")
             continue
-        mensaje = salida.message
+        mensaje = cast(Any, salida).message  # ya se comprobó arriba que es «succeeded»
         cfg.contador.sumar(mensaje.usage)
         if getattr(mensaje, "stop_reason", "") == "max_tokens":
             problemas += 1
             log.warning("   ⚠ %s: respuesta truncada (sube --max-tokens)", fila.custom_id)
             continue
-        texto = next((b.text for b in mensaje.content if getattr(b, "type", "") == "text"), "")
+        texto = next((getattr(b, "text", "") for b in mensaje.content if getattr(b, "type", "") == "text"), "")
         try:
             resultados[fila.custom_id] = json.loads(texto)
         except json.JSONDecodeError:
@@ -4393,7 +4504,7 @@ def _esperar_envio(
                 try:
                     cliente.messages.batches.cancel(identificador)
                 except Exception as exc:  # noqa: BLE001 - puede haber terminado ya
-                    log.debug("No he podido cancelar el envío: %s", exc)
+                    log.debug("No he podido cancelar el envío: %s", exc, exc_info=True)
                 return None
             time.sleep(0.25)
             esperado += 0.25
@@ -5170,6 +5281,7 @@ class ConstructorPptx:
 
         self.numero: int = 0  # número visible de diapositiva
         self.figuras_puestas: int = 0  # figuras que han acabado en una diapositiva
+        self.figuras_svg: int = 0  # …y de ellas, las que llevan también su SVG
         self.titulo_presentacion: str = ""  # para el pie; se fija en construir()
 
     # ── Primitivas de dibujo ────────────────────────────────────────────────
@@ -5192,7 +5304,7 @@ class ConstructorPptx:
                 slide.background.fill.solid()
                 slide.background.fill.fore_color.rgb = rgb(color)
             except Exception as exc:  # noqa: BLE001 - algún patrón no lo admite
-                log.debug("No he podido fijar el fondo: %s", exc)
+                log.debug("No he podido fijar el fondo: %s", exc, exc_info=True)
         return slide
 
     def _rectangulo(self, slide, x: float, y: float, ancho: float, alto: float, color: str) -> None:
@@ -5772,14 +5884,49 @@ class ConstructorPptx:
             self._hueco_de_figura(slide, izquierda, arriba, ancho_final, alto_final, pagina)
             return
         try:
-            slide.shapes.add_picture(
+            imagen = slide.shapes.add_picture(
                 io.BytesIO(datos),
                 Inches(izquierda),
                 Inches(arriba),
                 width=Inches(ancho_final),
             )
         except Exception as exc:  # noqa: BLE001 - imagen que python-pptx no acepta
-            log.debug("No he podido insertar una figura: %s", exc)
+            log.debug("No he podido insertar una figura: %s", exc, exc_info=True)
+            return
+        svg = svg_de_figura(datos) if self.cfg.figuras_vectoriales else None
+        if svg:
+            self._adjuntar_svg(slide, imagen, svg)
+
+    def _adjuntar_svg(self, slide, imagen, svg: bytes) -> None:
+        """
+        Añade a una imagen su versión vectorial (SVG), conservando el PNG.
+
+        PowerPoint 2019/365 guarda así los SVG: la imagen es un PNG normal (la
+        alternativa que ven las versiones antiguas, Keynote o LibreOffice) y
+        dentro de `a:blip` una extensión `asvg:svgBlip` apunta al fichero SVG.
+        Con «Convertir en forma» el dibujo se puede editar trazo a trazo.
+        Si algo falla, la figura se queda como PNG, que es lo que había.
+        """
+        try:
+            paquete = slide.part.package
+            nombre = paquete.next_partname("/ppt/media/svg%d.svg")
+            parte = Part(nombre, "image/svg+xml", paquete, svg)
+            relacion = slide.part.relate_to(parte, RT.IMAGE)
+            blip = imagen._element.blipFill.find(qn("a:blip"))
+            lista = OxmlElement("a:extLst")
+            extension = OxmlElement("a:ext")
+            extension.set("uri", "{96DAC541-7B7A-43D3-8B79-37D633B846F1}")
+            svg_blip = etree.SubElement(
+                extension,
+                "{http://schemas.microsoft.com/office/drawing/2016/SVG/main}svgBlip",
+                nsmap={"asvg": "http://schemas.microsoft.com/office/drawing/2016/SVG/main"},
+            )
+            svg_blip.set(qn("r:embed"), relacion)
+            lista.append(extension)
+            blip.append(lista)
+            self.figuras_svg += 1
+        except Exception as exc:  # noqa: BLE001 - la figura se queda como PNG
+            log.debug("No he podido adjuntar el SVG de una figura: %s", exc, exc_info=True)
 
     def _hueco_de_figura(
         self, slide, x: float, y: float, ancho: float, alto: float, pagina: int
@@ -5840,6 +5987,7 @@ class ConstructorPptx:
                     diapositiva.figura_propia
                     or self.cfg.figuras_propias.get(diapositiva.pagina, ""),
                     diapositiva.recorte,
+                    vectorial=self.cfg.figuras_vectoriales and not self.cfg.figuras_hueco,
                 )
             if diapositiva.tipo == "seccion":
                 orden_seccion += 1
@@ -5857,7 +6005,8 @@ class ConstructorPptx:
         if self.cfg.figuras:
             que = "hueco(s) de figura" if self.cfg.figuras_hueco else "figura(s) del PDF"
             if self.figuras_puestas:
-                log.info("   %d %s en las diapositivas", self.figuras_puestas, que)
+                vectoriales = f" ({self.figuras_svg} también como SVG)" if self.figuras_svg else ""
+                log.info("   %d %s en las diapositivas%s", self.figuras_puestas, que, vectoriales)
             elif usadas:
                 log.info(
                     "   Se han encontrado %d figura(s), pero ninguna diapositiva de contenido "
@@ -6357,6 +6506,12 @@ def construir_parser() -> argparse.ArgumentParser:
         help="en vez de la imagen, deja un marco vacío con su forma para pegarla a mano",
     )
     g.add_argument(
+        "--figuras-vectoriales",
+        action="store_true",
+        help="las figuras que son dibujos vectoriales (GRAFCET, diagramas, gráficas) van además "
+        "como SVG editable en PowerPoint, con el PNG como alternativa; implica --figuras",
+    )
+    g.add_argument(
         "--modo-lote",
         action="store_true",
         help="manda el trabajo por la Batch API: la mitad de precio, pero sin respuesta inmediata",
@@ -6509,8 +6664,9 @@ def configurar(args: argparse.Namespace) -> Config:
         notas=not args.sin_notas,
         indice=not args.sin_indice,
         cierre=not args.sin_cierre,
-        figuras=args.figuras or args.figuras_hueco,
+        figuras=args.figuras or args.figuras_hueco or args.figuras_vectoriales,
         figuras_hueco=args.figuras_hueco,
+        figuras_vectoriales=args.figuras_vectoriales,
         repesca=not args.sin_repesca,
         verificar=not args.sin_verificar,
         instrucciones=args.instrucciones,

@@ -27,6 +27,15 @@
             }
         },
         {
+            "label": "Revisar el código (ruff + mypy)",
+            "type": "shell",
+            "command": "ruff check . && mypy && (cd ../../pdf-a-pptx && ruff check . && mypy)",
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always"
+            }
+        },
+        {
             "label": "Comprobar que el motor está al día",
             "type": "shell",
             "command": "diff -q motor/pdf_a_pptx.py ../../pdf-a-pptx/pdf_a_pptx.py && echo '✓ El motor coincide con pdf-a-pptx/pdf_a_pptx.py' || echo '⚠ El motor ha divergido: revisa las diferencias con -u'",

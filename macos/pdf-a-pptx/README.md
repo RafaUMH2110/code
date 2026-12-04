@@ -7,7 +7,7 @@ Aplicación de escritorio en **PySide6/Qt 6** que envuelve el motor de [`pdf-a-p
 | | |
 |---|---|
 | Motor | copia propia en `motor/pdf_a_pptx.py` (ver [convenciones](#convención-app-autocontenida)) |
-| Interfaz | `ventana.py` (ventana y menús) + `dialogos.py` (preferencias, nueva plantilla, bloques, historial, acerca de) + `repaso.py` (repaso del guion) + `galeria.py` (figuras del PDF) + `cola.py` (convertir una carpeta) + `editor_plantilla.py` (editor de plantillas) |
+| Interfaz | `ventana.py` (ventana) y sus mezclas `ventana_*.py` (formulario, menús, valores, perfiles, acciones, previsión, conversión, estado) + `dialogos.py` (preferencias, nueva plantilla, bloques, historial, acerca de) + `repaso.py` (repaso del guion) + `galeria.py` (figuras del PDF) + `cola.py` (convertir una carpeta) + `editor_plantilla.py` (editor de plantillas) |
 | Trabajo en segundo plano | `trabajador.py` (`QThread`, cancelable; también el rehacer de una diapositiva) |
 | Preferencias y clave de API | `ajustes.py` (`QSettings` + Llavero de macOS) |
 | Colores y tema | `estilo.py` (derivados de la paleta del sistema: claro y oscuro) |
@@ -32,7 +32,7 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 - «Ver las figuras…» abre la galería: todas las figuras detectadas con su miniatura, página y puntuación, para descartar las que no sirvan y elegir la buena cuando una página tiene varias. La búsqueda va en su propio hilo, con barra de progreso y botón de parar.
 - Los perfiles de redacción guardan juntos público, tono y encargo, para no reescribirlos en cada clase.
 - «Bloques…» fija los bloques temáticos antes de generar, tomándolos del índice del PDF o escribiéndolos: el modelo abre una sección por bloque y reparte el contenido entre ellos, en vez de decidirlo lote a lote.
-- Con la casilla «llevar las figuras» busca en cada página de origen esquemas, gráficas, tablas y fotos —incluidos los **dibujos vectoriales**, si está instalado PyMuPDF— y descarta logotipos y cabeceras; o deja un hueco con su forma, si prefieres pegarlas tú.
+- Con la casilla «llevar las figuras» busca en cada página de origen esquemas, gráficas, tablas y fotos —incluidos los **dibujos vectoriales**, si está instalado PyMuPDF— y descarta logotipos y cabeceras; o deja un hueco con su forma, si prefieres pegarlas tú. «Esquemas vectoriales también como SVG» añade el dibujo como SVG (nítido al ampliar y editable en PowerPoint) con la imagen de alternativa.
 - Con «Repasar el guion antes de montar», en cuanto el modelo termina se abre el guion diapositiva a diapositiva: editar título, subtítulo, puntos (con su nivel), remate y notas, cambiar el tipo, reordenar, duplicar, borrar o decidir que una no lleve figura. Lo que salga de ahí se monta **sin volver a llamar a la API**.
 - Las cifras y siglas que no aparecen en la página de origen salen marcadas con ⚠ en ese panel, junto a la diapositiva donde mirarlas, y las páginas que el modelo se haya saltado se vuelven a pedir solas.
 - «Rehacer esta…» pide otra versión de una diapositiva suelta, diciendo qué cambiar (más concreta, con menos texto, otro titular… o con tus palabras). Es una llamada corta: solo viaja su página, no el documento entero.
@@ -48,8 +48,9 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 - Guarda la clave de la API de Anthropic en el **Llavero de macOS** (nunca en las preferencias ni en disco en claro).
 - Se adapta al **modo claro y oscuro** del sistema, incluso si se cambia con la app abierta, con colores de contraste comprobado (mínimo 4,5:1).
 - Se puede cancelar una conversión en marcha en el siguiente punto de control del motor.
+- La previsión añade el **tiempo estimado** con tu historial, durante la conversión dice cuánto **queda**, y dos **avisos de coste** (por conversión y por mes) piden confirmación antes de gastar si se superan.
 - **Ayuda → Copiar diagnóstico** deja en el portapapeles versiones, sistema, estado de las notas del orador y registro (sin claves), para pedir ayuda sin teclear nada.
-- Las pruebas están en [`pruebas/`](pruebas/) y GitHub Actions las ejecuta en cada PR (`.github/workflows/pdf-a-pptx.yml`).
+- Las pruebas están en [`pruebas/`](pruebas/) y GitHub Actions las ejecuta en cada PR (`.github/workflows/pdf-a-pptx.yml`), junto con `ruff` y `mypy` (configuración en `ruff.toml` y `mypy.ini`).
 
 ## Convención: app autocontenida
 
@@ -60,7 +61,16 @@ Esta carpeta lleva **su propia copia** del motor (`motor/pdf_a_pptx.py`), igual 
 ```
 pdf-a-pptx/
 ├── main.py                  ← punto de entrada (F5 en VS Code)
-├── ventana.py                ← ventana principal, menús, formulario de parámetros
+├── ventana.py                ← ventana principal: arranque, geometría, arrastrar y soltar (226 líneas)
+├── ventana_formulario.py    ← construye los paneles del formulario y la columna de trabajo
+├── ventana_menus.py          ← la barra de menús
+├── ventana_valores.py       ← guardar y cargar el formulario, color, plantillas
+├── ventana_perfiles.py       ← perfiles de redacción, claves de API, idioma
+├── ventana_acciones.py       ← abrir, copiar, carpetas y diálogos
+├── ventana_prevision.py     ← previsión de coste y tiempo, avisos de coste
+├── ventana_conversion.py   ← lanzar la conversión y seguirla por señales
+├── ventana_estado.py          ← tema, línea de estado y reloj
+├── ventana_comun.py          ← versión, nombres fijos y anchos de campo
 ├── dialogos.py                ← preferencias · nueva plantilla · acerca de
 ├── repaso.py                   ← panel para corregir el guion antes de montarlo
 ├── galeria.py                   ← galería de figuras del PDF: descartar, elegir y recortar
@@ -70,6 +80,7 @@ pdf-a-pptx/
 ├── ajustes.py                   ← QSettings + Llavero de macOS
 ├── estilo.py                     ← colores con contraste comprobado, claro y oscuro
 ├── vocabulario.py                 ← los textos de los desplegables, y qué valor envía cada uno
+├── dependencias.py                ← versiones fijadas: requirements.lock (fijar / comprobar)
 ├── diagnostico.py                 ← «Ayuda → Copiar diagnóstico»: versiones, sistema y registro, sin claves
 ├── motor/
 │   ├── pdf_a_pptx.py             ← copia del motor (ver convención arriba)
