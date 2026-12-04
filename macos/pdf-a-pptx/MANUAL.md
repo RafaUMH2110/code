@@ -719,8 +719,9 @@ pagada. Si te pasa con una app vieja, el guion en JSON está guardado;
 *Archivo → Construir desde un guion…* monta la presentación sin volver a pagar.
 
 **Quiero pasarle la app a otro profesor.**
-Al construirla queda también un `dist/PDF a PPTX.zip` listo para copiar, y
-dentro van **todas las plantillas y perfiles que tengas ahora**, no solo los
+Al construirla quedan también un `dist/PDF a PPTX.zip` listo para copiar y un
+`dist/PDF a PPTX.dmg` para instalarla arrastrándola a *Aplicaciones* (§11 bis de
+`MANUAL_VSCODE.md`). Dentro de la app van **todas las plantillas y perfiles que tengas ahora**, no solo los
 que vienen con el programa: en el otro Mac tu carpeta de plantillas no existe,
 así que la app usa las que lleva dentro. En ese Mac, la primera vez hay que
 abrirla con **clic derecho → Abrir** y confirmar: macOS bloquea con doble clic
