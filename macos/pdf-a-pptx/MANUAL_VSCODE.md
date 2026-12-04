@@ -28,6 +28,17 @@ pip install -r requirements.txt
 
 O con la tarea: `Cmd+Shift+P` → *Tasks: Run Task* → **Instalar dependencias**.
 
+### 1.4 Fijar las versiones (cuando todo funciona)
+
+`requirements.txt` solo dice «con tope de versión mayor» (`anthropic>=2.13,<3`). Para que la app salga siempre con las mismas versiones —importa con un Python tan nuevo como el 3.15 y con PyInstaller, que empaqueta lo que ve en el entorno— fíjalas una vez que lo tengas funcionando:
+
+```bash
+.venv/bin/python3 dependencias.py fijar       # escribe requirements.lock (súbelo al repositorio)
+.venv/bin/python3 dependencias.py comprobar   # ¿el entorno coincide con el .lock?
+```
+
+`construir_app.sh` instala desde `requirements.lock` si existe (y, si no, lo avisa). `./ejecutar.sh --comprobar` y *Ayuda → Copiar diagnóstico* dicen si las versiones instaladas coinciden con el .lock. Para actualizar una dependencia: `pip install -U paquete`, probar, y volver a ejecutar `fijar`.
+
 Luego selecciona el intérprete: `Cmd+Shift+P` → *Python: Select Interpreter* → `./.venv/bin/python` (ya es el valor por defecto en `settings.json`).
 
 ### 1.4 La clave de la API de Anthropic
@@ -55,7 +66,7 @@ Desde la propia app: *Archivo → Preferencias… → Clave de API → Guardar e
 
 **Dónde está cada cosa** (ver también [`docs/GUIA_APP_MACOS.md`](docs/GUIA_APP_MACOS.md)):
 
-- **Añadir un parámetro nuevo al formulario:** el widget va en `ventana.py` (método `_panel_parametros`), su valor por defecto en `ajustes.POR_DEFECTO`, su lectura/escritura en `_cargar_valores`/`_guardar_valores`, y su paso al motor en `Peticion` (`trabajador.py`) y en `Trabajador._configuracion`.
+- **Añadir un parámetro nuevo al formulario:** el widget va en `ventana_formulario.py` (el método `_grupo_…` del panel que toque), su valor por defecto en `ajustes.POR_DEFECTO`, su lectura/escritura en `_cargar_valores`/`_guardar_valores` (`ventana_valores.py`), y su paso al motor en `Peticion` (`trabajador.py`) y en `Trabajador._configuracion`.
 - **Cambiar el comportamiento de la conversión:** eso vive en el motor (`motor/pdf_a_pptx.py`), no en la interfaz. Cámbialo primero en [`pdf-a-pptx/pdf_a_pptx.py`](../../pdf-a-pptx/pdf_a_pptx.py) (la versión de línea de órdenes) y luego cópialo aquí — ver la tarea del §4.
 - **Añadir un diálogo:** `dialogos.py`.
 - **Plantillas incorporadas:** `motor/plantillas/*.json`. Se cargan también las de la carpeta configurada en Preferencias (por defecto, `/Users/rafa/Programas/tmp/plantillas_pptx`).
@@ -80,7 +91,7 @@ VS Code con la app empaquetada.
 
 **Atajos de depuración:** `F5` iniciar/continuar · `Ctrl+F5` ejecutar sin depurar · `F9` punto de interrupción · `F10`/`F11` paso por encima/al interior · `Shift+F5` detener.
 
-**Flujo típico:** pon un punto de interrupción en `Trabajador._convertir` o en el manejador de una señal en `ventana.py`, pulsa `F5`, arrastra un PDF a la ventana y usa la app con normalidad; VS Code se detiene al llegar a esa línea.
+**Flujo típico:** pon un punto de interrupción en `Trabajador._convertir` o en el manejador de una señal en `ventana_conversion.py`, pulsa `F5`, arrastra un PDF a la ventana y usa la app con normalidad; VS Code se detiene al llegar a esa línea.
 
 ---
 
@@ -102,7 +113,7 @@ VS Code con la app empaquetada.
 ./construir_app.sh
 ```
 
-Esto crea un `.venv` propio, instala `pyinstaller`, genera `recursos/icono.icns` a partir de `recursos/icono.png` (si existe), construye `dist/PDF a PPTX.app` con PyInstaller (identificador `es.umh.isa.pdf-a-pptx`, el mismo dominio que usa `ajustes.py` para `QSettings`) y lo firma con firma *ad-hoc* — suficiente para abrirlo en el Mac donde se construyó. Para repartirlo a otros Macs hace falta una cuenta de desarrollador de Apple y notarización (ver `docs/GUIA_APP_MACOS.md`).
+Esto crea un `.venv` propio, instala las dependencias (las de `requirements.lock` si existe, §1.4) y `pyinstaller`, genera `recursos/icono.icns` a partir de `recursos/icono.png` (si existe), construye `dist/PDF a PPTX.app` con PyInstaller (identificador `es.umh.isa.pdf-a-pptx`, el mismo dominio que usa `ajustes.py` para `QSettings`) y lo firma con firma *ad-hoc* — suficiente para abrirlo en el Mac donde se construyó. Para repartirlo a otros Macs hace falta una cuenta de desarrollador de Apple y notarización (ver `docs/GUIA_APP_MACOS.md`).
 
 Las plantillas incorporadas (`motor/plantillas/*.json`) se empaquetan dentro del `.app`; si no encuentra la carpeta configurada en Preferencias, la app sigue funcionando con ellas.
 

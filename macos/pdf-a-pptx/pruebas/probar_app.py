@@ -1620,6 +1620,128 @@ def _revisar_interfaz() -> None:
             ajustes.fijar(clave, valor)
 
 
+def _revisar_dependencias_e_idioma() -> None:
+    """requirements.lock (versiones fijadas) y la etiqueta de idioma visible."""
+    print("\n25) Dependencias fijadas e idioma visible")
+    import re as _re
+    import tempfile
+
+    import ajustes as aj
+    import dependencias as dep
+    from PySide6.QtWidgets import QApplication
+    from ventana import Ventana
+
+    # a) requirements.txt: todo con tope de versión mayor.
+    lineas = [l.split("#", 1)[0].strip() for l in (APP / "requirements.txt").read_text().splitlines()]
+    lineas = [l for l in lineas if l and not l.startswith("-")]
+    comprobar(len(lineas) >= 6, f"requirements.txt tiene sus paquetes ({len(lineas)})")
+    sin_tope = [l for l in lineas if "<" not in l]
+    comprobar(not sin_tope, f"todos llevan tope de versión mayor ({sin_tope})")
+    comprobar(dep.normalizar("PySide6_Essentials") == "pyside6-essentials", "los nombres se normalizan")
+    pedidos = dep.nombres_pedidos()
+    comprobar("anthropic" in pedidos and "python-pptx" in pedidos and "pyside6-essentials" in pedidos,
+              f"se leen los nombres pedidos ({pedidos})")
+
+    # b) El cierre trae lo directo y lo transitivo, con versiones reales.
+    fijadas = dep.cierre(pedidos)
+    comprobar(all(_re.fullmatch(r"\d[\w.+-]*", v) for v in fijadas.values()), "todas con versión")
+    comprobar("anthropic" in fijadas and "python-pptx" in fijadas, "incluye las directas")
+    comprobar("lxml" in fijadas, "y las que arrastran (lxml, de python-pptx)")
+    comprobar("no-existe-xyz" not in dep.cierre(["no-existe-xyz"]), "lo no instalado se salta")
+
+    # c) Ida y vuelta del fichero, y detección de diferencias.
+    with tempfile.TemporaryDirectory() as carpeta:
+        ruta = Path(carpeta) / "requirements.lock"
+        ruta.write_text(dep.texto_del_bloqueo(pedidos), encoding="utf-8")
+        leidas = dep.leer_bloqueo(ruta)
+        comprobar(leidas["anthropic"] == fijadas["anthropic"], "el .lock se escribe y se lee igual")
+        comprobar(dep.diferencias(ruta) == [], "el entorno coincide con su propio .lock")
+        comprobar(dep.resumen(ruta).startswith("coinciden"), f"y lo dice ({dep.resumen(ruta)})")
+        ruta.write_text("anthropic==0.0.1\npaquete-que-no-esta==9.9\n", encoding="utf-8")
+        problemas = dep.diferencias(ruta)
+        comprobar(len(problemas) == 2 and "0.0.1" in problemas[0] and "falta" in problemas[1],
+                  f"detecta versión distinta y paquete que falta ({problemas})")
+        comprobar(dep.resumen(ruta).startswith("DIFIEREN"), "y el resumen avisa")
+        comprobar(dep.resumen(Path(carpeta) / "no-hay.lock").startswith("sin requirements.lock"),
+                  "sin .lock no se queja")
+
+    # d) Los scripts y el diagnóstico lo usan.
+    construir = (APP / "construir_app.sh").read_text(encoding="utf-8")
+    comprobar("requirements.lock" in construir and "pip install --quiet -r requirements.lock" in construir,
+              "construir_app.sh instala desde el .lock si existe")
+    comprobar("dependencias.py fijar" in construir, "y explica cómo fijarlas")
+    comprobar("dependencias.py" in (APP / "ejecutar.sh").read_text(encoding="utf-8"),
+              "ejecutar.sh --comprobar compara con el .lock")
+    import diagnostico as diag
+
+    comprobar("Dependencias: " in diag.texto_diagnostico("1"), "el diagnóstico las incluye")
+
+    # e) La etiqueta de idioma, al momento.
+    v = Ventana(aj.Ajustes(), APP)
+    v.show()
+    QApplication.processEvents()
+    for escrito, esperado in (("Español", "es-ES"), ("fr", "fr-FR"), ("Francés (Canadá)", "fr-CA")):
+        v.combo_idioma.setCurrentText(escrito)
+        comprobar(esperado in v.etiqueta_idioma.text(), f"«{escrito}» → {esperado}")
+    v.combo_idioma.setCurrentText("klingon")
+    texto = v.etiqueta_idioma.text()
+    comprobar("No reconozco «klingon»" in texto and "fr-FR" in texto, "un idioma raro se avisa al escribirlo")
+    aviso = v.etiqueta_idioma.palette().color(v.etiqueta_idioma.foregroundRole())
+    normal = v.etiqueta_idioma.palette().color(v.menuBar().foregroundRole())
+    v.combo_idioma.setCurrentText("")
+    comprobar("Sin idioma" in v.etiqueta_idioma.text(), "vacío también se explica")
+    v.combo_idioma.setCurrentText("Español")
+    comprobar("es-ES" in v.etiqueta_idioma.text(), "y se recupera al volver a uno conocido")
+    comprobar(aviso != v.etiqueta_idioma.palette().color(v.etiqueta_idioma.foregroundRole()),
+              "el aviso lleva otro color que el texto normal")
+    # Lo que se lee es lo que escribirá el motor.
+    comprobar(nucleo.etiqueta_de_idioma("Francés (Canadá)") == "fr-CA", "es la misma función del motor")
+    v.close()
+
+
+def _revisar_estructura_de_la_ventana() -> None:
+    """`Ventana` troceada en mezclas: nada duplicado, nada sin dueño, ventana pequeña."""
+    print("\n26) Estructura de la ventana")
+    import ast
+
+    carpeta = APP
+    ficheros = sorted(carpeta.glob("ventana_*.py"))
+    nombres = {f.stem for f in ficheros}
+    comprobar(
+        nombres >= {"ventana_formulario", "ventana_menus", "ventana_valores", "ventana_perfiles",
+                    "ventana_acciones", "ventana_prevision", "ventana_conversion", "ventana_estado",
+                    "ventana_comun"},
+        f"están todas las mezclas ({sorted(nombres)})",
+    )
+    duenos: dict[str, list[str]] = {}
+    for f in ficheros:
+        if f.stem == "ventana_comun":
+            continue
+        for nodo in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(nodo, ast.ClassDef):
+                for m in nodo.body:
+                    if isinstance(m, ast.FunctionDef):
+                        duenos.setdefault(m.name, []).append(f.stem)
+    repetidos = {k: v for k, v in duenos.items() if len(v) > 1}
+    comprobar(not repetidos, f"ningún método está en dos mezclas ({repetidos})")
+
+    from ventana import Ventana
+
+    propios = {m.name for nodo in ast.walk(ast.parse((carpeta / "ventana.py").read_text(encoding="utf-8")))
+               if isinstance(nodo, ast.ClassDef) for m in nodo.body if isinstance(m, ast.FunctionDef)}
+    tapados = propios & set(duenos)
+    comprobar(not tapados, f"ventana.py no repite métodos de las mezclas ({tapados})")
+    largo = len((carpeta / "ventana.py").read_text(encoding="utf-8").splitlines())
+    comprobar(largo < 400, f"ventana.py sigue siendo pequeña ({largo} líneas)")
+    for f in ficheros:
+        n = len(f.read_text(encoding="utf-8").splitlines())
+        comprobar(n < 900, f"{f.name} no pasa de 900 líneas ({n})")
+    for nombre in duenos:
+        comprobar(hasattr(Ventana, nombre), f"Ventana tiene «{nombre}»") if nombre in (
+            "convertir", "cancelar", "copiar_diagnostico", "_peticion_base", "_poner_estado",
+            "_actualizar_prevision", "recargar_perfiles", "_crear_menus", "_grupo_entrada") else None
+
+
 def _revisar_diagnostico() -> None:
     """«Ayuda ▸ Copiar diagnóstico»: versiones, sistema y registro, sin claves."""
     print("\n23) Copiar diagnóstico")
@@ -1912,6 +2034,8 @@ def _revisar_carpetas_opcionales() -> None:
 
 _revisar_diagnostico()
 _revisar_interfaz()
+_revisar_dependencias_e_idioma()
+_revisar_estructura_de_la_ventana()
 _revisar_ayuda_y_carpetas()
 _revisar_carpetas_opcionales()
 

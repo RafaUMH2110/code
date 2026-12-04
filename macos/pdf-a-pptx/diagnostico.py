@@ -65,6 +65,18 @@ def entorno_breve() -> str:
     return f"Python {platform.python_version()} · {donde_corre()} · python-pptx {version_pptx}"
 
 
+def _dependencias() -> str:
+    """Si las versiones instaladas son las de requirements.lock."""
+    if getattr(sys, "frozen", False):
+        return "las que lleva dentro la app empaquetada"
+    try:
+        import dependencias
+
+        return dependencias.resumen()
+    except Exception as exc:  # noqa: BLE001 - el diagnóstico no debe romperse por esto
+        return f"no se pudo comprobar ({type(exc).__name__}: {exc})"
+
+
 def probar_notas() -> str:
     """
     Comprueba que aquí se pueden escribir notas del orador.
@@ -101,6 +113,7 @@ def texto_diagnostico(version_app: str, registro: str = "", version_motor: str =
         if version is None:
             version = "NO INSTALADO" if obligatorio else "no instalado (opcional)"
         lineas.append(f"  {nombre}: {version}")
+    lineas += ["", f"Dependencias: {_dependencias()}"]
     lineas += ["", f"Notas del orador: {probar_notas()}"]
     if registro.strip():
         lineas += ["", "Registro de la sesión:", registro.rstrip()]

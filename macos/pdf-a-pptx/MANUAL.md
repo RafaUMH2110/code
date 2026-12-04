@@ -158,7 +158,7 @@ resultado dependerá de lo legible que esté.
 
 | Campo | Qué hace |
 |---|---|
-| **Idioma** | En el que se redacta; puede no ser el del PDF. Desplegable con *Español* e *Inglés*; con **Otro…** se escribe cualquier otro. |
+| **Idioma** | En el que se redacta; puede no ser el del PDF. Desplegable con *Español* e *Inglés*; con **Otro…** se escribe cualquier otro. Debajo se lee la **etiqueta de idioma** que llevarán los textos del `.pptx` (`es-ES`, `fr-CA`…, la que usa PowerPoint para el corrector); si el idioma escrito no se reconoce, avisa al momento con un ⚠ en vez de esperar al registro. |
 | **Público** | Cambia el nivel de detalle y el vocabulario: «alumnado de primero», «profesionales del sector», «jurado de un TFG». |
 | **Tono** | «docente, claro y concreto», «divulgativo», «técnico y seco». |
 | **Encargo** | Instrucción libre para *esta* presentación: «define cada término la primera vez», «no uses ejemplos de automoción». Se añade al final del prompt, donde más pesa, y manda sobre el resto si algo se contradice. |
