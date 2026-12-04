@@ -1,0 +1,682 @@
+# Manual de «PDF a PPTX»
+
+App de escritorio para macOS que convierte un PDF —apuntes, un artículo, unas
+transparencias— en una presentación de PowerPoint redactada, maquetada y con
+notas del ponente.
+
+Este manual cubre **la aplicación**. Si lo que buscas es usar el mismo motor
+desde la terminal, está en [`../../pdf-a-pptx/MANUAL.md`](../../pdf-a-pptx/MANUAL.md).
+Si lo que quieres es programarla o construir el `.app`, en
+[`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Y si quieres entender cómo está hecha
+por dentro, en [`docs/GUIA_APP_MACOS.md`](docs/GUIA_APP_MACOS.md).
+
+---
+
+## Índice
+
+1. [Qué hace, en una página](#1-qué-hace-en-una-página)
+2. [Antes de empezar](#2-antes-de-empezar)
+3. [La ventana de un vistazo](#3-la-ventana-de-un-vistazo)
+4. [El formulario, panel a panel](#4-el-formulario-panel-a-panel)
+5. [El panel de trabajo](#5-el-panel-de-trabajo)
+6. [Una conversión, de principio a fin](#6-una-conversión-de-principio-a-fin)
+7. [Las herramientas](#7-las-herramientas)
+8. [Las plantillas](#8-las-plantillas)
+9. [Los tipos de diapositiva](#9-los-tipos-de-diapositiva)
+10. [Preferencias](#10-preferencias)
+11. [Los menús](#11-los-menús)
+12. [Atajos de teclado](#12-atajos-de-teclado)
+13. [Qué revisar antes de usar la presentación](#13-qué-revisar-antes-de-usar-la-presentación)
+14. [Problemas frecuentes](#14-problemas-frecuentes)
+15. [Dónde está cada cosa](#15-dónde-está-cada-cosa)
+
+---
+
+## 1. Qué hace, en una página
+
+Le das un PDF y te devuelve un `.pptx`. Por el camino:
+
+1. **Mira el PDF**: cuántas páginas tiene, cuánto texto extraíble, si parece
+   escaneado. Con eso decide si le manda al modelo el documento entero —que así
+   *ve* las figuras— o solo su texto, que es más barato.
+2. **Lo trocea en lotes** de páginas y pide a Claude un guion para cada uno,
+   diciéndole en cada llamada qué diapositivas lleva ya generadas para que no
+   se repita.
+3. **Repasa lo que ha salido**: si se ha saltado páginas, las vuelve a pedir; y
+   contrasta las cifras y siglas del guion con el texto de su página de origen,
+   para marcar lo que no cuadre.
+4. **Pide la portada, el índice y el cierre** con todo el contenido ya a la
+   vista, que es cuando se puede titular bien.
+5. **Monta el `.pptx`**: aplica la plantilla, reparte los puntos, mete las
+   figuras que haya encontrado en el PDF y escribe las notas del ponente.
+
+Nada de esto es obligatorio: puedes parar en el guion y corregirlo antes de
+montar, pedir solo el guion, quitar las figuras, añadir preguntas de repaso o
+convertir una carpeta entera de golpe.
+
+**Lo único que hay que tener claro**: el texto lo redacta un modelo de lenguaje.
+Acierta mucho, pero la responsabilidad de lo que proyectes en clase es tuya. El
+§13 dice qué revisar siempre.
+
+---
+
+## 2. Antes de empezar
+
+### 2.1 Qué hace falta
+
+- **macOS** con el `.app` construido, o Python 3.11+ si la ejecutas desde el
+  código (ver [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md)).
+- **Una clave de API de Anthropic.** Es lo que paga las llamadas al modelo.
+- **Pillow**, para las figuras. Viene con la app.
+- **PyMuPDF**, opcional pero muy recomendable: sin él solo se reconocen las
+  imágenes incrustadas; con él se reconocen además los **esquemas vectoriales**
+  —GRAFCET, diagramas de bloques, gráficas dibujadas—, que en material técnico
+  son justamente las figuras que importan.
+
+### 2.2 La clave de la API
+
+La app busca la clave en tres sitios, y puede usar **varias a la vez**:
+
+| Dónde | Cómo se pone |
+|---|---|
+| **El llavero de macOS** | Preferencias → *Clave de API*. Es el sitio recomendado: la clave no queda en ningún fichero. |
+| **El entorno** | Cualquier variable que se llame `ANTHROPIC_API_KEY`, o `ANTHROPIC_*_KEY` (por ejemplo `ANTHROPIC_UMH_KEY`). |
+| **Un fichero `.env`** | Junto a la app, con `ANTHROPIC_API_KEY=sk-ant-…`. Está excluido del control de versiones. |
+
+Si hay **más de una**, aparece una fila **Clave** en el panel *Modelo* para
+elegir cuál paga cada conversión; con una sola, esa fila se oculta porque solo
+estorbaría. El botón **Probar** pregunta a la API si la clave sirve, y no gasta
+tokens.
+
+La clave **nunca se enseña entera**: ni en pantalla, ni en el registro, ni en la
+orden que copia *Edición → Copiar la orden equivalente*. Solo se ve su nombre y
+sus cuatro últimos caracteres.
+
+### 2.3 Arrancarla
+
+Doble clic en el `.app`, o desde VS Code con la tarea de ejecución. La primera
+vez conviene pasar por **Preferencias** (`Cmd+,`) y poner:
+
+- la **clave**, si no está ya en el entorno;
+- la **carpeta de salidas**, donde quieres que aparezcan las presentaciones;
+- tus datos de **autoría**, que van al pie de las diapositivas.
+
+---
+
+## 3. La ventana de un vistazo
+
+La ventana tiene dos columnas:
+
+- **Izquierda, el formulario**: cinco paneles —*PDF de entrada*, *Dónde se
+  guarda*, *Contenido*, *Modelo*, *Diseño*— con todo lo que se puede ajustar. Se
+  desplaza si no cabe.
+- **Derecha, el trabajo**: los botones, la previsión de coste, el estado, la
+  barra de progreso y el registro de lo que va pasando.
+
+Puedes mover la división entre las dos arrastrándola.
+
+**Todo lo que pongas se guarda solo.** Al cerrar y volver a abrir, el formulario
+está como lo dejaste. *Edición → Restablecer los parámetros* lo devuelve a los
+valores de fábrica.
+
+**Arrastrar y soltar**: suelta un `.pdf` en cualquier parte de la ventana y se
+carga; un `.json` lo abre como guion; un `.pptx` lo usa para crear una plantilla.
+La ventana se ilumina mientras arrastras para avisarte de que lo va a aceptar.
+
+**Tema claro u oscuro**: sigue al del sistema y cambia en caliente si cambias el
+del Mac.
+
+---
+
+## 4. El formulario, panel a panel
+
+### 4.1 PDF de entrada
+
+| Campo | Qué hace |
+|---|---|
+| **Fichero** | El PDF a convertir. Arrastra uno, escribe la ruta o pulsa *Elegir…* |
+| *(línea de datos)* | En cuanto cargas un PDF: páginas, tamaño, caracteres por página y un aviso si parece escaneado. |
+| **Páginas** | Un tramo, como `8-30`. Vacío = todas. Útil para probar con las diez primeras antes de lanzar un documento entero. |
+| **Contraseña** | Solo si el PDF está protegido. No se guarda. |
+
+Si la línea de datos dice **«parece escaneado»**, el PDF no tiene texto
+extraíble: habrá que leerlo en modo *documento*, que cuesta más, y aun así el
+resultado dependerá de lo legible que esté.
+
+### 4.2 Dónde se guarda
+
+| Campo | Qué hace |
+|---|---|
+| **Carpeta** | Dónde van las presentaciones. *Abrir* la enseña en el Finder. |
+| **Nombre** | El del `.pptx`. Vacío = el del PDF. |
+| **Guardar también el guion en JSON** | Deja el guion junto a la presentación, para revisarlo o volver a montarlo después sin gastar tokens. |
+| **Repasar el guion antes de montar** | Abre el panel de repaso (§7.2) en cuanto el guion está listo. |
+
+**Nunca se sobrescribe nada.** Si el nombre ya existe, se añade `-1`, `-2`…
+
+### 4.3 Contenido
+
+| Campo | Qué hace |
+|---|---|
+| **Idioma** | En el que se redacta. Puede no ser el del PDF. |
+| **Público** | Cambia el nivel de detalle y el vocabulario: «alumnado de primero», «profesionales del sector», «jurado de un TFG». |
+| **Tono** | «docente, claro y concreto», «divulgativo», «técnico y seco». |
+| **Encargo** | Instrucción libre para *esta* presentación: «define cada término la primera vez», «no uses ejemplos de automoción». Se añade al final del prompt, donde más pesa, y manda sobre el resto si algo se contradice. |
+| **Perfil** | Público, tono y encargo guardados juntos (§7.12). |
+| **Bloques** | Bloques temáticos fijados de antemano (§7.3). |
+| **Repaso** | Preguntas de repaso (§7.4). |
+| **Además** | Guion de clase y resumen en Markdown (§7.5). |
+
+Y cuatro casillas:
+
+- **Notas del ponente** — lo que se dice y no se proyecta. Déjala puesta: es
+  donde acaba la mitad del valor de la conversión.
+- **Diapositiva de índice** — tras la portada.
+- **Diapositiva de cierre** — las ideas para recordar.
+- **Llevar las figuras del PDF a las diapositivas** — busca esquemas, gráficas,
+  tablas y fotos en la página de origen de cada diapositiva y lleva la mejor.
+  Descarta logotipos, cabeceras y párrafos enmarcados, y no repite la misma
+  figura dos veces.
+  - **Dejar un hueco en vez de la imagen** (debajo, solo activa con la anterior)
+    — marca dónde iría cada figura con un recuadro de su forma y la página de la
+    que sale, para pegarla tú a mano. La maqueta queda igual.
+  - **Ver las figuras…** — abre la galería (§7.1).
+
+### 4.4 Modelo
+
+| Campo | Qué hace |
+|---|---|
+| **Clave** | Qué cuenta paga esto. Solo aparece si tienes más de una (§2.2). |
+| **Modelo** | Cuál de los cinco. El desplegable dice para qué va bien cada uno; se puede escribir otro a mano. |
+| **Esfuerzo** | Cuánto piensa antes de responder: `low`…`max`. En los modelos 5.x sustituye a `temperature`, que la API eliminó. |
+| **Máx. tokens** | Tope de salida por llamada. Debajo se dice cuánto admite el modelo elegido y lo que cuesta; si te pasas, se ajusta solo. |
+| **Lectura** | `auto` (decide el programa), `documento` (el modelo ve las figuras y las explica) o `texto` (solo el texto, más barato). |
+| **Páginas por lote** | Cuántas van en cada llamada. Menos páginas = más detalle y más llamadas. |
+| **Máx. diapositivas** | Sin contar portada, índice ni cierre. |
+
+Los cinco modelos, de más capaz a más económico:
+
+| Modelo | Para qué |
+|---|---|
+| `claude-opus-5-5` | El más capaz; PDF densos o con mucha figura |
+| `claude-opus-5` | Muy capaz; buen criterio de síntesis |
+| `claude-sonnet-5-5` | Equilibrio entre calidad, velocidad y coste |
+| `claude-sonnet-5` | Por defecto: va bien para apuntes y artículos |
+| `claude-haiku-5-5` | El más rápido y económico; PDF sencillos |
+
+### 4.5 Diseño
+
+| Campo | Qué hace |
+|---|---|
+| **Plantilla** | Cuál de las instaladas (§8). *Desde .pptx…* crea una nueva a partir de una presentación tuya (§7.11). |
+| **Color** | Cambia el color principal solo para esta conversión. Sin marcar, manda el de la plantilla. |
+| *(vista previa)* | Una miniatura de cómo queda una diapositiva de contenido, y debajo la descripción de la plantilla. |
+
+Si la plantilla pide una tipografía que no tienes instalada, la miniatura lo
+dice y usa una parecida para dibujarse. **La presentación la pedirá igualmente**:
+quien la abra con esa tipografía la verá como toca.
+
+---
+
+## 5. El panel de trabajo
+
+**Los tres botones.** *Convertir* hace todo; *Solo el guion* para en el JSON, sin
+montar nada; *Cancelar* detiene lo que esté en marcha.
+
+**La previsión**, justo debajo:
+
+```
+Previsión: 24 página(s) en 2 lote(s), modo «documento» · entre 0,12 y 0,25 $ (con haiku-5-5, ~0,01 $)
+```
+
+Es un cálculo local, sin llamar a la API, y se recalcula sola al cambiar de
+modelo, de modo, de rango de páginas o de cupos. Va como horquilla a propósito:
+depende de cuánto texto tenga de verdad cada página y de lo que el modelo decida
+escribir. **El coste real sale al terminar.**
+
+**El registro** cuenta lo que va pasando, incluidos los avisos: páginas que no
+han dado diapositiva, diapositivas sin notas, cifras que no cuadran con el PDF.
+Se puede copiar entero desde *Edición*.
+
+**Al terminar**, se encienden *Abrir presentación* y *Mostrar en el Finder*. Si
+tienes puesta la preferencia correspondiente, la presentación se abre sola.
+
+---
+
+## 6. Una conversión, de principio a fin
+
+1. **Arrastra el PDF** a la ventana. Aparecen sus datos y la previsión de coste.
+2. **Mira la previsión.** Si el modelo caro no compensa para este documento, se
+   ve aquí, antes de gastar nada.
+3. **Ajusta el contenido**: idioma, público, tono. Si das esta asignatura todos
+   los años, guárdalo como perfil y ya no lo vuelves a escribir.
+4. **Decide los bloques** si el PDF trae índice (§7.3). Es lo que evita que
+   salgan veinte diapositivas con la misma etiqueta de sección.
+5. **Mira las figuras** con *Ver las figuras…* y descarta lo que no sirva.
+6. **Marca «Repasar el guion antes de montar»** si es material para clase.
+7. **Convertir.** El registro va contando; la barra avanza por lotes.
+8. **Repasa el guion** en el panel que se abre: corrige lo marcado con ⚠, rehaz
+   lo que no convenza, reordena, borra. Luego *Montar la presentación*.
+9. **Abre el `.pptx`** y revisa lo del §13 antes de usarlo.
+
+---
+
+## 7. Las herramientas
+
+### 7.1 Galería de figuras
+
+Botón **Ver las figuras…** del panel *Contenido*, activo cuando hay un PDF
+cargado y las figuras están puestas.
+
+Enseña **todas** las candidatas que detecta el motor, cada una con su miniatura,
+su página, su tamaño y su puntuación. Sobre cada una puedes:
+
+- **Descartar** — no se usará en ninguna diapositiva.
+- **Usar esta de la página** — cuál es la buena, cuando una página tiene varias.
+
+La búsqueda rasteriza cada región, así que en un PDF largo tarda: va en su propio
+hilo, con barra de progreso y botón de parar, y la ventana se puede cerrar
+mientras busca.
+
+Las decisiones se guardan por la **huella visual** de cada figura, no por su
+posición, así que siguen valiendo si se vuelve a analizar el PDF. Eso sí: son de
+*ese* documento y se olvidan al cargar otro.
+
+### 7.2 Panel de repaso
+
+El corazón de la aplicación. Se abre si marcas **Repasar el guion antes de
+montar**, en cuanto el guion está redactado y verificado, antes de montar nada.
+
+**A la izquierda**, la lista de diapositivas con su número, tipo, página y una
+marca **⚠** si la verificación encontró algo raro.
+
+**A la derecha**, todo lo editable de la diapositiva elegida:
+
+| Campo | Notas |
+|---|---|
+| **Tipo** | Contenido, dos columnas, separador de sección o cita. Lo que se enseña debajo cambia con él. |
+| **Página** | De la que sale; es de ahí de donde se toma su figura. |
+| **Título**, **Subtítulo**, **Sección** | |
+| **Puntos** | Una línea por punto. **Dos espacios de sangría = un nivel más.** En «dos columnas» hay un cuadro por columna. |
+| **Remate** | Frase de cierre; algunas plantillas la ponen en una banda. |
+| **Notas** | Lo que dice el ponente. |
+
+Y cuatro acciones sobre la figura y el texto:
+
+- **En esta diapositiva no pongas figura.**
+- **Elegir otra figura…** — las de esa página, para escoger.
+- **Usar una imagen mía…** — sustituye la del PDF por un fichero tuyo (PNG,
+  JPEG, GIF, BMP o TIFF, hasta 25 MB). Se guarda **la ruta, no una copia**: si
+  rehaces el diagrama y vuelves a montar, sale la versión nueva.
+- **Recortar…** — arrastra sobre la figura para quedarte con un trozo. Lo de
+  fuera se vela y debajo dice con qué porcentaje te quedas. El recorte se guarda
+  en proporciones, no en píxeles, así que sigue valiendo si la figura se vuelve
+  a extraer.
+
+**La miniatura enseña siempre lo que va a acabar en el `.pptx`**, ya recortado.
+
+**Rehacer esta…** pide otra versión solo de esa diapositiva. Primero eliges qué
+cambiar —más concreta, con menos texto, más sencilla, con más profundidad, otro
+titular, lleva demasiado— o lo escribes con tus palabras. Es una llamada corta:
+solo viaja la página de la que salió, no el documento entero. Lo que decidiste a
+mano (página, bloque, figura) no lo toca el modelo.
+
+Abajo: **subir**, **bajar**, **duplicar** y **borrar**. Al pulsar *Montar la
+presentación* se construye el `.pptx` **sin volver a llamar a la API**. Cancelar
+no toca nada: el panel trabaja sobre una copia.
+
+### 7.3 Bloques temáticos
+
+Botón **Bloques…** del panel *Contenido*.
+
+Sin bloques, el modelo decide lote a lote dónde empieza un tema, y en un
+documento largo eso sale mal de dos maneras: diez bloques distintos, o uno solo
+repetido como etiqueta en las veinte diapositivas.
+
+**«Tomarlos del índice del PDF»** los saca de los marcadores del documento —los
+escribió quien lo hizo, así que son la mejor fuente posible—, solo los de primer
+nivel. Si el PDF no los trae, los escribes a mano, uno por línea.
+
+Con los bloques fijados: el prompt los lista y prohíbe inventarse otros; a cada
+lote se le dicen solo los que caen en sus páginas; y al terminar se avisa de las
+secciones con un título que no estaba y de los bloques que no se abrieron.
+
+Son de ese documento: al cargar otro PDF se olvidan.
+
+### 7.4 Preguntas de repaso
+
+Fila **Repaso** del panel *Contenido*: cuántas por bloque, y a dónde van.
+
+Salen **del guion ya escrito, no del PDF**. Es la diferencia que importa: si
+algo estaba en el documento pero no se contó en clase, no se pregunta.
+
+Cada una lleva cuatro opciones y una sola correcta, con las tres falsas
+verosímiles. Cuando algo se entiende mejor razonándolo que eligiendo, sale como
+pregunta abierta para lanzarla en clase.
+
+**La respuesta no se proyecta**: va a las notas del ponente, con su
+justificación. Una diapositiva que enseña la pregunta y la respuesta a la vez no
+sirve para preguntar nada.
+
+| Destino | Qué hace |
+|---|---|
+| al final del `.pptx` | Un separador «Preguntas de repaso» y una diapositiva por pregunta |
+| en un `.md` aparte | Enunciados arriba, respuestas al final, junto al `.pptx` |
+| las dos cosas | Lo uno y lo otro |
+
+### 7.5 Guion de clase y resumen
+
+Fila **Además** del panel *Contenido*. No cuestan ninguna llamada más: la
+conversión ya ha pagado lo caro.
+
+- **Guion de clase** (`-guion-de-clase.md`) — para ti mientras expones: cada
+  diapositiva con sus notas citadas **antes** de lo que se proyecta (que ya se
+  está viendo) y la página del PDF de la que sale. Dice cuáles se quedaron sin
+  notas.
+- **Resumen** (`-resumen.md`) — para quien asistió: lo expuesto, sin notas ni
+  páginas, con índice y tu pie de autoría. Markdown corriente, para subirlo tal
+  cual a isa.umh.es o a GitHub Pages.
+
+### 7.6 Convertir una carpeta
+
+**Archivo → Convertir una carpeta…** (`Cmd+Shift+F`). Coge todos los PDF de una
+carpeta y los convierte seguidos con los parámetros que tengas puestos en la
+ventana.
+
+Una fila por fichero, con su estado, diapositivas, coste y tiempo. Doble clic
+abre la carpeta donde quedó esa presentación.
+
+- **Un fichero que falla no para la cola.** Se anota y se sigue.
+- **Repetir los que fallaron** reintenta solo esos; los que salieron bien están
+  en la caché y no se vuelven a pagar.
+- Solo el primer nivel por norma; **Incluir las subcarpetas** baja a ellas. Se
+  saltan los ocultos y los temporales.
+- **Parar** deja terminar el fichero en curso en vez de cortarlo, para no dejar
+  un `.pptx` a medias.
+
+### 7.7 Modo lote
+
+Casilla **Enviar por lotes** en esa misma ventana. Manda el trabajo por la Batch
+API de Anthropic: **la mitad de precio** a cambio de no responder al momento
+—casi siempre menos de una hora, el tope son 24—.
+
+Se manda por rondas: la ronda *k* es el lote *k* de **cada** PDF. Con diez PDF de
+cuatro lotes son cinco envíos en vez de cincuenta llamadas, y ninguno pierde el
+contexto de los suyos.
+
+Dos diferencias: **no se repescan** las páginas que se queden sin diapositiva
+(el aviso sigue saliendo), y si una petición falla, el resto de la ronda sigue.
+Cancelar cancela el envío **en la API**, no solo aquí.
+
+### 7.8 Historial de conversiones
+
+**Archivo → Historial de conversiones…** (`Cmd+Shift+H`).
+
+Qué convertiste, con qué modelo, cuántas diapositivas, cuánto costó y dónde
+quedó, con el **total del mes** arriba. Doble clic en una fila abre su carpeta.
+
+El fichero es `historial.jsonl`, junto a las plantillas: una línea JSON por
+conversión, que solo crece por el final. Se guardan los 2.000 apuntes más
+recientes. Los costes quedan con la tarifa del día de cada conversión, así que
+si cambian los precios los apuntes viejos siguen diciendo lo que costaron.
+
+**Vaciar el historial** borra la lista, nunca una presentación.
+
+### 7.9 La caché
+
+Cada lote se guarda en cuanto el modelo lo devuelve. Eso arregla dos cosas:
+
+- **Una conversión que se corta** —red, cancelación, portátil cerrado— se
+  reanuda sin volver a pagar los lotes ya hechos.
+- **Repetirla igual** sale a coste cero: otra plantilla, otro nombre de salida,
+  poner o quitar figuras… nada de eso se le pide al modelo.
+
+Lo que **sí** la invalida: modelo, modo, idioma, público, tono, encargo,
+bloques, páginas, tamaño de lote, tope de diapositivas, preguntas… y el PDF, que
+entra por su **contenido**: renombrarlo no invalida nada, editarlo sí.
+
+**Archivo → Vaciar la caché…** la limpia, diciendo antes cuánto ocupa.
+
+### 7.10 Editor de plantillas
+
+**Plantillas → Editar la plantilla elegida…** (`Cmd+Shift+E`).
+
+Once colores con su selector, las dos tipografías, los diez tamaños de letra,
+los interruptores de estilo, las viñetas y el pie, con la miniatura
+actualizándose en vivo.
+
+**El contraste se mide mientras editas.** Cada pareja de colores que acaba junta
+—el cuerpo sobre el fondo, el texto sobre los separadores, el remate dentro de
+su banda— se compara con el mínimo de la WCAG (4,5:1) y lo que no llega se avisa
+con su cifra:
+
+```
+3 combinación(es) por debajo de 4.5:1
+  · el cuerpo sobre el fondo: 1.6:1
+```
+
+No impide guardar, pero te enteras antes de proyectar. Una combinación que se ve
+bien en la pantalla del portátil puede ser ilegible en un aula con luz.
+
+El nombre va en minúsculas, con guiones y sin acentos. **Las plantillas
+incorporadas no se sobrescriben**: ponle otro nombre y se guarda como tuya.
+
+### 7.11 Crear una plantilla desde un `.pptx`
+
+Botón **Desde .pptx…** del panel *Diseño*, o arrastra un `.pptx` a la ventana.
+
+Deduce colores y tipografías de una presentación que ya tengas —la del
+departamento, por ejemplo— y crea una plantilla a partir de ella. Luego se puede
+afinar con el editor.
+
+### 7.12 Perfiles
+
+Fila **Perfil** del panel *Contenido*. Guarda juntos **público, tono y encargo**,
+que es lo que se repite de una clase a otra. *Guardar…* crea uno con los valores
+actuales; elegirlo en el desplegable los pone de vuelta.
+
+---
+
+## 8. Las plantillas
+
+| Plantilla | Cómo es |
+|---|---|
+| `clasica` | Sobria, azul oscuro sobre blanco, con filete de acento |
+| `umh-azul` | Azul marino UMH: portada y cierre oscuros, etiqueta de sección y banda de remate |
+| `esmeralda-moderna` | Verde esmeralda: portada clara, cierre oscuro, tarjetas suaves en dos columnas |
+| `terracota-editorial` | Terracota cálida con títulos en serif (Garamond) |
+| `grafito-tecnico` | Grafito con acento turquesa (Segoe UI), portada y cierre oscuros |
+| `azul-pizarra` | Contenido sobre fondo celeste suave, no blanco |
+| `musgo-calido` | Contenido sobre fondo verde oliva suave |
+| `lavanda-suave` | Contenido sobre fondo violeta pálido |
+
+Todas están comprobadas contra el mínimo de contraste de la WCAG. Las tres
+últimas existen porque un fondo blanco en un aula a oscuras deslumbra.
+
+---
+
+## 9. Los tipos de diapositiva
+
+| Tipo | Cuándo lo usa el modelo |
+|---|---|
+| **Portada** | Siempre, la primera. Título, subtítulo y autoría. |
+| **Índice** | Si lo pides: los bloques temáticos de la presentación. |
+| **Contenido** | El caso normal: título, subtítulo opcional, puntos con hasta tres niveles, remate y figura. |
+| **Dos columnas** | Comparaciones: «ventajas / inconvenientes», «antes / después». |
+| **Separador de sección** | Abre cada bloque temático. Su título es el que aparece como etiqueta sobre las diapositivas siguientes. |
+| **Cita** | Definiciones y enunciados de norma, a cuerpo grande. |
+| **Cierre** | Si lo pides, la última: las ideas para recordar. |
+
+---
+
+## 10. Preferencias
+
+`Cmd+,`. Cuatro pestañas:
+
+**Clave de API.** Lista todas las claves que encuentra y de dónde sale cada una.
+Abajo, para añadir o quitar claves del llavero: un nombre, la clave, *Guardar*.
+Las guardadas se pueden borrar desde ahí.
+
+**Carpetas.** Dónde busca las plantillas y dónde deja las presentaciones.
+
+**Autoría.** Nombre, departamento, correo y leyenda. Van al pie de las
+diapositivas y al final del resumen en Markdown. La leyenda por defecto es
+*«Generado con IA · Revisado por el autor»*.
+
+**Valores por defecto.** Modelo, esfuerzo y máximo de tokens con los que arranca
+una conversión nueva, y si **abrir la presentación al terminar**.
+
+---
+
+## 11. Los menús
+
+### Archivo
+
+| Entrada | Atajo | Qué hace |
+|---|---|---|
+| Abrir PDF… | `Cmd+O` | |
+| Abrir reciente | | Los últimos PDF convertidos |
+| Convertir una carpeta… | `Cmd+Shift+F` | §7.6 |
+| Construir desde un guion… | `Cmd+Shift+O` | Monta un `.pptx` desde un JSON, sin llamar a la API |
+| Abrir la carpeta de salidas | | En el Finder |
+| Mostrar el resultado en el Finder | | La última presentación |
+| Historial de conversiones… | `Cmd+Shift+H` | §7.8 |
+| Vaciar la caché… | | §7.9 |
+| Preferencias… | `Cmd+,` | §10 |
+| Salir | `Cmd+Q` | |
+
+### Edición
+
+| Entrada | Atajo | Qué hace |
+|---|---|---|
+| Copiar la orden equivalente | `Cmd+Shift+C` | La orden de terminal que haría exactamente esto, con la clave oculta. Útil para automatizar o para pedir ayuda. |
+| Copiar el registro | | |
+| Limpiar el registro | | |
+| Restablecer los parámetros | | Vuelve a los valores de fábrica |
+
+### Plantillas
+
+Lista las instaladas para elegir una, y **Editar la plantilla elegida…**
+(`Cmd+Shift+E`, §7.10).
+
+### Ejecutar
+
+| Entrada | Atajo |
+|---|---|
+| Convertir | `Cmd+R` |
+| Solo el guion | `Cmd+Shift+R` |
+| Cancelar | `Cmd+.` |
+
+### Ayuda
+
+Este manual, la guía del código y el «Acerca de».
+
+---
+
+## 12. Atajos de teclado
+
+| Atajo | Qué hace |
+|---|---|
+| `Cmd+O` | Abrir PDF |
+| `Cmd+Shift+O` | Construir desde un guion |
+| `Cmd+Shift+F` | Convertir una carpeta |
+| `Cmd+Shift+H` | Historial de conversiones |
+| `Cmd+Shift+E` | Editar la plantilla elegida |
+| `Cmd+,` | Preferencias |
+| `Cmd+R` | Convertir |
+| `Cmd+Shift+R` | Solo el guion |
+| `Cmd+.` | Cancelar |
+| `Cmd+Shift+C` | Copiar la orden equivalente |
+| `Cmd+Q` | Salir |
+
+En el panel de repaso, `Cmd+Return` monta la presentación.
+
+---
+
+## 13. Qué revisar antes de usar la presentación
+
+El texto lo ha redactado un modelo de lenguaje. Acierta mucho, pero los fallos
+que más molestan son los silenciosos. El programa ya te ayuda con dos —vuelve a
+pedir las páginas que se saltó y marca las cifras que no encuentra en el PDF—,
+pero quedan estos, por orden de importancia:
+
+1. **Las cifras, fórmulas y unidades**, contrastadas con el original. Empieza
+   por las que lleven ⚠ en el panel de repaso. Es lo único que no se puede
+   corregir «a ojo» después.
+2. **Las figuras**: que la que acompaña a cada diapositiva sea la que toca, y que
+   no esté cortada.
+3. **Los enunciados de norma y las definiciones**, que es donde una palabra
+   cambiada lo cambia todo.
+4. **Las notas del ponente**, si vas a leerlas en clase.
+5. **El reparto**: que no haya quedado una diapositiva con doce puntos y otra
+   con dos.
+
+Un aviso del programa no significa que algo esté mal: un porcentaje bien
+calculado a partir de dos cifras del PDF se avisa igual, porque el número como
+tal no está escrito. Lo que significa es *mira aquí*.
+
+---
+
+## 14. Problemas frecuentes
+
+**«No encuentro ninguna clave de API».**
+No hay clave en el llavero, ni en el entorno, ni en un `.env`. Ponla en
+Preferencias → *Clave de API*.
+
+**La conversión falla con un error de autenticación.**
+La clave existe pero no sirve, o no tiene saldo. Pulsa *Probar* junto al
+desplegable de claves: te lo dice sin gastar tokens.
+
+**No detecta ninguna figura.**
+Si son esquemas vectoriales —GRAFCET, diagramas— hace falta PyMuPDF. Sin él solo
+se ven las imágenes incrustadas. Compruébalo con *Ver las figuras…*: si la
+galería sale vacía, lo dice ahí.
+
+**Salen veinte diapositivas con la misma etiqueta de sección.**
+El modelo ha decidido que todo es un solo bloque. Fíjalos tú con *Bloques…*
+(§7.3); si el PDF trae índice, se toman de ahí.
+
+**Se ha saltado las últimas páginas.**
+Debería repescarlas solo. Si no, baja *Páginas por lote* o sube *Máx.
+diapositivas*: el modelo tenía demasiado que resumir en una llamada.
+
+**La presentación sale demasiado larga o demasiado corta.**
+*Máx. diapositivas* pone el techo; *Páginas por lote* reparte el detalle. Menos
+páginas por lote = más diapositivas por página.
+
+**Sale muy cara.**
+Mira la previsión antes de lanzar. Para abaratar: modo *texto*, un modelo más
+pequeño, menos esfuerzo, o convertir solo un tramo de páginas. Y si no corre
+prisa, el modo lote cuesta la mitad (§7.7).
+
+**Una tipografía no aparece en la presentación.**
+La plantilla la pide por su nombre; si quien abre el `.pptx` no la tiene
+instalada, PowerPoint pondrá otra. La miniatura te avisa de cuáles te faltan a ti.
+
+**La conversión se cortó a la mitad.**
+Vuelve a lanzarla igual: los lotes ya pagados están en la caché y no se repiten
+(§7.9).
+
+**Algo va raro y no sé qué.**
+*Edición → Copiar el registro* y *Copiar la orden equivalente*: con esas dos
+cosas se puede reproducir el problema.
+
+---
+
+## 15. Dónde está cada cosa
+
+| Qué | Dónde |
+|---|---|
+| Las presentaciones | La carpeta de salidas (Preferencias → *Carpetas*) |
+| Las plantillas | La carpeta de plantillas; las incorporadas, dentro de la app |
+| Los perfiles | `perfiles/`, junto a las plantillas |
+| El historial | `historial.jsonl`, junto a las plantillas |
+| La caché | `cache/`, junto a las plantillas |
+| La clave | El llavero de macOS, como «pdf-a-pptx · Anthropic API» |
+| Las preferencias | Las de macOS, con el resto de apps |
+
+---
+
+*Manual de la app. Para la línea de órdenes, [`../../pdf-a-pptx/MANUAL.md`](../../pdf-a-pptx/MANUAL.md);
+para programarla, [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md); para entender el
+código, [`docs/GUIA_APP_MACOS.md`](docs/GUIA_APP_MACOS.md).*
