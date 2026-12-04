@@ -23,7 +23,7 @@ import copy
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QThread, Slot
 from PySide6.QtGui import QFont, QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -35,9 +35,11 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QInputDialog,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
@@ -57,6 +59,19 @@ TIPOS: list[tuple[str, str]] = [
     ("cita", "Cita o definición"),
 ]
 SANGRIA = "  "  # dos espacios por nivel
+
+# Atajos para rehacer: lo que uno pide casi siempre, para no escribirlo cada
+# vez. Las claves son las que entiende el motor (nucleo.MATICES); aquí van con
+# el texto que se lee en el desplegable.
+ORDEN_MATICES = ("concreta", "breve", "simple", "profunda", "titular", "dividir")
+ATAJOS = {
+    "concreta": "Más concreta: datos y casos del documento",
+    "breve": "Con menos texto, que se lea de un vistazo",
+    "simple": "Más sencilla de entender, sin perder rigor",
+    "profunda": "Con más profundidad técnica",
+    "titular": "Otro titular, que afirme lo esencial",
+    "dividir": "Lleva demasiado: quédate con lo importante",
+}
 
 
 def puntos_a_texto(puntos: list[Any], columna: int) -> str:
@@ -89,6 +104,7 @@ class DialogoRepaso(QDialog):
         pdf: Path | None,
         con_figuras: bool,
         contrasena: str | None = None,
+        peticion: Any = None,
     ) -> None:
         super().__init__(padre)
         self.setWindowTitle("Repasar el guion")
@@ -96,6 +112,12 @@ class DialogoRepaso(QDialog):
         self.pdf = pdf
         self.con_figuras = con_figuras
         self.contrasena = contrasena
+        # Con la petición a mano se puede pedir otra versión de una diapositiva
+        # suelta, con los mismos parámetros que generaron el guion. Sin ella, el
+        # panel sigue valiendo para todo lo demás: solo falta ese botón.
+        self.peticion = peticion
+        self._hilo_rehacer: QThread | None = None
+        self._rehacedor: Any = None
         self._cargando = False
         self._indice = -1
         self._miniaturas: dict[tuple[int, int], QPixmap | None] = {}
@@ -225,10 +247,18 @@ class DialogoRepaso(QDialog):
             "Si la página tiene varias figuras, elige cuál va en esta diapositiva"
         )
         self.boton_figura.clicked.connect(self.elegir_figura)
+        self.boton_rehacer = QPushButton("Rehacer esta…")
+        self.boton_rehacer.setAutoDefault(False)
+        self.boton_rehacer.setToolTip(
+            "Pide otra versión de esta diapositiva, diciendo qué cambiar.\n"
+            "Es una llamada corta: solo viaja su página, no el documento entero."
+        )
+        self.boton_rehacer.clicked.connect(self.rehacer)
         fila_figura = QHBoxLayout()
         fila_figura.setContentsMargins(0, 0, 0, 0)
         fila_figura.addWidget(self.casilla_sin_figura)
         fila_figura.addStretch(1)
+        fila_figura.addWidget(self.boton_rehacer)
         fila_figura.addWidget(self.boton_figura)
         contenedor_figura = QWidget()
         contenedor_figura.setLayout(fila_figura)
@@ -471,6 +501,101 @@ class DialogoRepaso(QDialog):
         self._indice = -1
         self._poblar_lista()
         self.lista.setCurrentRow(min(indice, self.lista.count() - 1))
+
+    # ── Rehacer una diapositiva ─────────────────────────────────────────────
+
+    def rehacer(self) -> None:
+        """Pide otra versión de la diapositiva actual, diciendo qué cambiar."""
+        if self._hilo_rehacer is not None:
+            return
+        if not 0 <= self._indice < len(self.guion.diapositivas):
+            return
+        if self.peticion is None:
+            QMessageBox.information(
+                self,
+                "No puedo rehacerla desde aquí",
+                "Para rehacer una diapositiva hace falta el PDF y los parámetros de la\n"
+                "conversión. Abre el repaso desde una conversión, no desde un guion suelto.",
+            )
+            return
+
+        self._guardar_actual()
+        matiz = self._preguntar_matiz()
+        if matiz is None:
+            return
+
+        posicion = self._indice
+        diapositiva = self.guion.diapositivas[posicion]
+        vecinas = [
+            d.titulo
+            for d in self.guion.diapositivas[max(0, posicion - 2) : posicion + 3]
+            if d is not diapositiva and d.titulo
+        ]
+        self._lanzar_rehacer(posicion, diapositiva, matiz, vecinas)
+
+    def _preguntar_matiz(self) -> str | None:
+        """Qué cambiar: uno de los atajos de siempre, o lo que se escriba."""
+        opciones = [ATAJOS[clave] for clave in ORDEN_MATICES] + ["Otra cosa (la escribo)"]
+        elegido, vale = QInputDialog.getItem(
+            self, "Rehacer la diapositiva", "¿Qué hay que cambiar?", opciones, 0, False
+        )
+        if not vale:
+            return None
+        if elegido != "Otra cosa (la escribo)":
+            for clave in ORDEN_MATICES:
+                if ATAJOS[clave] == elegido:
+                    return clave
+        texto, vale = QInputDialog.getText(
+            self, "Rehacer la diapositiva", "Dilo con tus palabras:"
+        )
+        return texto.strip() if vale else None
+
+    def _lanzar_rehacer(self, posicion: int, diapositiva: Any, matiz: str, vecinas: list[str]) -> None:
+        from trabajador import Rehacedor
+
+        self._posicion_rehecha = posicion
+        self._bloquear_rehacer(True)
+        self._hilo_rehacer = QThread(self)
+        self._rehacedor = Rehacedor(self.peticion, diapositiva, matiz, vecinas)
+        self._rehacedor.moveToThread(self._hilo_rehacer)
+        self._hilo_rehacer.started.connect(self._rehacedor.ejecutar)
+        self._rehacedor.terminado.connect(self._al_rehacer)
+        self._rehacedor.fallo.connect(self._al_fallar_rehacer)
+        self._rehacedor.terminado.connect(self._hilo_rehacer.quit)
+        self._rehacedor.fallo.connect(self._hilo_rehacer.quit)
+        self._hilo_rehacer.finished.connect(self._al_acabar_rehacer)
+        self._hilo_rehacer.start()
+
+    def _bloquear_rehacer(self, trabajando: bool) -> None:
+        """Mientras se rehace, nada de tocar la diapositiva que está en vuelo."""
+        self.boton_rehacer.setText("Rehaciendo…" if trabajando else "Rehacer esta…")
+        self.boton_rehacer.setEnabled(not trabajando)
+        self.lista.setEnabled(not trabajando)
+        self.boton_montar.setEnabled(not trabajando)
+
+    @Slot(object)
+    def _al_rehacer(self, rehecha: Any) -> None:
+        posicion = getattr(self, "_posicion_rehecha", -1)
+        if not 0 <= posicion < len(self.guion.diapositivas):
+            return
+        # Lo que avisó la verificación era de la versión anterior: ya no vale.
+        rehecha.avisos = []
+        self.guion.diapositivas[posicion] = rehecha
+        self._indice = -1  # el formulario enseña la vieja: que no la vuelva a guardar
+        self._poblar_lista()
+        self.lista.setCurrentRow(posicion)
+
+    @Slot(str)
+    def _al_fallar_rehacer(self, mensaje: str) -> None:
+        QMessageBox.warning(self, "No he podido rehacerla", mensaje)
+
+    @Slot()
+    def _al_acabar_rehacer(self) -> None:
+        if self._hilo_rehacer is not None:
+            self._hilo_rehacer.deleteLater()
+        self._hilo_rehacer = None
+        self._rehacedor = None
+        self._bloquear_rehacer(False)
 
     # ── Salida ──────────────────────────────────────────────────────────────
 

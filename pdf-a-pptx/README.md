@@ -110,6 +110,10 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--nombre-plantilla` | el del fichero | Nombre de la plantilla creada |
 | `--color` | el de la plantilla | Color principal en hexadecimal; manda sobre la plantilla |
 | `--guion-salida` / `--desde-guion` | — | Las dos fases descritas arriba |
+| `--bloques "A \| B \| C"` | — | Fija los bloques temáticos; el modelo reparte el contenido entre ellos |
+| `--listar-bloques` | — | Muestra los bloques que trae el índice del PDF y termina |
+| `--rehacer N` | — | Rehace la diapositiva N de un guion (`--desde-guion`) y lo vuelve a guardar |
+| `--matiz` | — | Qué cambiar al rehacer: un atajo o una frase |
 | `--estimar` | — | Calcula lo que costaría la conversión, sin llamar a la API, y termina |
 | `--listar-figuras` | — | Lista las figuras detectadas, con página y puntuación, y termina |
 | `--exportar-figuras CARPETA` | — | Además de listarlas, las guarda como PNG ahí |
@@ -358,6 +362,69 @@ distinguir mayúsculas, para no llenar la pantalla de avisos inocuos.
 **Avisos de forma.** Un solo bloque temático (la etiqueta de sección se repite
 en todas las diapositivas y deja de informar) y notas del ponente vacías
 habiéndolas pedido.
+
+## 4 quater. Bloques temáticos decididos de antemano (`--bloques`)
+
+El modelo decide lote a lote dónde empieza un tema, y en un documento largo eso
+sale de dos maneras malas: diez bloques distintos, o uno solo repetido como
+etiqueta en todas las diapositivas. Fijándolos antes, el problema desaparece de
+raíz: el modelo reparte el contenido entre los que se le den y abre una sección
+por cada uno, con el nombre tal cual.
+
+La mejor fuente es el índice del propio PDF —los marcadores que enseña el lector—,
+porque lo escribió quien hizo el documento:
+
+```bash
+$ python pdf_a_pptx.py apuntes.pdf --listar-bloques
+
+3 bloque(s) en el índice de «apuntes.pdf»:
+
+  pág.    1  Transporte neumático
+  pág.    4  Transporte mecánico
+  pág.    7  Trazabilidad y control
+
+Para usarlos tal cual:
+  --bloques "Transporte neumático | Transporte mecánico | Trazabilidad y control"
+```
+
+Solo se toman los marcadores de **primer nivel**: con los subapartados saldría
+una sección cada dos diapositivas. Si el PDF no trae marcadores, se escriben a
+mano separados por `|`.
+
+Con las páginas de cada bloque, a cada lote se le dicen solo los que le tocan,
+no la lista entera. Y al terminar, la revisión avisa de dos cosas que antes
+pasaban desapercibidas: secciones con un título que no estaba en la lista, y
+bloques que no han llegado a abrirse.
+
+## 4 quinquies. Rehacer una diapositiva suelta (`--rehacer`)
+
+Cuando una diapositiva no convence, repetir la conversión entera es caro y
+cambia todo lo demás. `--rehacer` pide otra versión de esa sola, sobre un guion
+ya generado:
+
+```bash
+python pdf_a_pptx.py apuntes.pdf --desde-guion apuntes.json --rehacer 7 --matiz concreta
+```
+
+Solo viaja la página de la que salió la diapositiva, no el documento entero, así
+que cuesta una fracción de lo que costó generarla. El guion se reescribe en su
+sitio, con esa diapositiva cambiada y el resto intacto.
+
+`--matiz` admite una frase («que mencione la norma IEC») o uno de estos atajos:
+
+| Atajo | Qué pide |
+|---|---|
+| `concreta` | Datos, cifras y casos del documento en vez de generalidades |
+| `breve` | Menos puntos y más cortos; que se lea de un vistazo |
+| `simple` | Más sencilla de entender, sin perder rigor |
+| `profunda` | El porqué, las condiciones y los límites |
+| `titular` | Otro titular, que afirme lo esencial |
+| `dividir` | Lleva demasiado: quedarse con lo importante |
+
+Al modelo se le dan la diapositiva actual entera y las de alrededor: sin eso, lo
+que vuelve encaja mal con lo que tiene al lado o repite lo de la anterior. Lo
+que se decidió a mano —su bloque, su página, si lleva figura y cuál— no lo
+cambia el modelo.
 
 ## 5. Cómo funciona por dentro
 

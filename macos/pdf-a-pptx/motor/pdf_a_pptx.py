@@ -499,6 +499,9 @@ class Config:
     repesca: bool = REPESCAR_PAGINAS  # reintentar las páginas sin diapositiva
     verificar: bool = True  # contrastar cifras y siglas con el PDF de origen
     instrucciones: str = ""  # encargo libre que se añade al prompt
+    # Bloques temáticos decididos de antemano. Si están, el modelo reparte el
+    # contenido entre ellos en vez de inventarse los suyos lote a lote.
+    bloques: list[str] = field(default_factory=list)
     plantilla: Plantilla = field(default_factory=Plantilla)
     color: str = ""  # si se indica, sustituye al color principal de la plantilla
     guion_salida: Path | None = None
@@ -1420,6 +1423,61 @@ def partir_en_lotes(total: int, tamano: int, rango: tuple[int, int] | None) -> l
     return [(i, min(i + tamano - 1, ultima)) for i in range(primera, ultima + 1, tamano)]
 
 
+def bloques_del_pdf(ruta: Path, contrasena: str | None = None) -> list[tuple[str, int]]:
+    """
+    Bloques temáticos del PDF según su propio índice, con su página de inicio.
+
+    Muchos apuntes y transparencias traen marcadores (el índice lateral que
+    enseña el lector de PDF). Cuando están, son la mejor fuente posible de los
+    bloques: los escribió quien hizo el documento. Se toman solo los de primer
+    nivel; los subapartados harían una presentación con una sección cada dos
+    diapositivas.
+
+    Si el PDF no trae marcadores se devuelve una lista vacía, y entonces los
+    bloques los escribe quien convierte (o no se usan y decide el modelo).
+    """
+    lector = abrir_pdf(ruta, contrasena)
+    try:
+        indice = lector.outline
+    except Exception:  # noqa: BLE001 - marcadores corruptos o ausentes
+        return []
+
+    bloques: list[tuple[str, int]] = []
+    for entrada in indice or []:
+        if isinstance(entrada, list):
+            continue  # es un subnivel del marcador anterior: no nos interesa
+        titulo = normalizar_texto(getattr(entrada, "title", "") or "")
+        if not titulo:
+            continue
+        try:
+            pagina = lector.get_destination_page_number(entrada) + 1
+        except Exception:  # noqa: BLE001 - destino roto
+            pagina = 0
+        bloques.append((titulo, pagina))
+    return bloques
+
+
+def bloques_en_paginas(
+    bloques: Sequence[str], indice: Sequence[tuple[str, int]], desde: int, hasta: int
+) -> list[str]:
+    """
+    Qué bloques caen dentro de [desde, hasta], para decírselo al lote.
+
+    Sin páginas conocidas (bloques escritos a mano) se devuelven todos: el
+    modelo tiene que poder elegir cualquiera.
+    """
+    paginas = {titulo: pagina for titulo, pagina in indice if pagina}
+    if not paginas:
+        return list(bloques)
+    ordenados = sorted(((paginas.get(b, 0), b) for b in bloques), key=lambda par: par[0])
+    dentro: list[str] = []
+    for posicion, (pagina, titulo) in enumerate(ordenados):
+        fin = ordenados[posicion + 1][0] - 1 if posicion + 1 < len(ordenados) else hasta
+        if pagina <= hasta and fin >= desde:
+            dentro.append(titulo)
+    return dentro or list(bloques)
+
+
 def recortar_pdf(ruta: Path, desde: int, hasta: int, contrasena: str | None) -> bytes:
     """Extrae las páginas [desde, hasta] (1-based) como un PDF nuevo en memoria."""
     lector = abrir_pdf(ruta, contrasena)
@@ -2294,10 +2352,32 @@ ESQUEMA_MARCO: Final[dict[str, Any]] = {
 }
 
 
+REGLA_BLOQUES_LIBRES: Final[str] = (
+    "Abre con una diapositiva «seccion» cada bloque temático, no solo el\n"
+    "   primero: como referencia, una cada cuatro o seis diapositivas, y siempre que\n"
+    "   el tema cambie de verdad. Su título es el del bloque, y es el que aparecerá\n"
+    "   como etiqueta sobre las diapositivas siguientes: si solo hay un bloque, esa\n"
+    "   etiqueta se repite en todas y deja de informar. Si el documento trae su\n"
+    "   propio índice o sumario, úsalo para decidir los bloques."
+)
+
+
 def prompt_sistema(cfg: Config) -> str:
     """Instrucciones fijas. Se marcan para caché: se repiten en cada lote."""
     # El encargo del perfil va al final, donde pesa más, y con una regla propia
     # para que quede claro que manda sobre las anteriores si se contradicen.
+    bloques = REGLA_BLOQUES_LIBRES
+    if cfg.bloques:
+        lista = "\n".join(f"     · {b}" for b in cfg.bloques)
+        bloques = (
+            "Los bloques temáticos de esta presentación ya están decididos. Son "
+            f"estos, en este orden:\n{lista}\n"
+            "   Abre cada bloque con una diapositiva «seccion» cuyo título sea EXACTAMENTE\n"
+            "   el del bloque, tal como está escrito arriba, y mete después las diapositivas\n"
+            "   que le correspondan. No inventes bloques nuevos, no cambies su redacción y\n"
+            "   no los reordenes. Si en las páginas de un lote no empieza ningún bloque,\n"
+            "   no pongas ninguna diapositiva «seccion» en ese lote."
+        )
     encargo = ""
     if cfg.instrucciones.strip():
         encargo = (
@@ -2325,12 +2405,7 @@ REGLAS
 7. Varía el tipo de diapositiva cuando el contenido lo pida: «dos_columnas»
    para comparaciones o antes/después, «cita» para una definición o una idea
    que deba quedar grabada.
-7 bis. Abre con una diapositiva «seccion» cada bloque temático, no solo el
-   primero: como referencia, una cada cuatro o seis diapositivas, y siempre que
-   el tema cambie de verdad. Su título es el del bloque, y es el que aparecerá
-   como etiqueta sobre las diapositivas siguientes: si solo hay un bloque, esa
-   etiqueta se repite en todas y deja de informar. Si el documento trae su
-   propio índice o sumario, úsalo para decidir los bloques.
+7 bis. {bloques}
 8. {"Rellena SIEMPRE «notas» en las diapositivas de contenido, dos_columnas y cita: 2-4 frases con lo que el ponente dice en voz alta y no está escrito en la diapositiva (el porqué, un ejemplo, el error típico, con qué enlaza). No repitas los puntos. Déjalo vacío solo en las de tipo «seccion»." if cfg.notas else "Deja «notas» como cadena vacía."}
 9. Indica en «pagina» la página del PDF de la que procede cada diapositiva.
 10. {"Las figuras del PDF se recortarán y se pondrán en la diapositiva, así que NO las describas («el esquema muestra tres capas», «en la figura se ve…»): escribe directamente lo que enseñan, como afirmaciones que se sostengan solas." if cfg.figuras else "Si el PDF trae figuras, tablas o esquemas relevantes, cuenta lo que enseñan y lo que se concluye de ellos («el kernel es el único que accede al hardware»), no que existen («el esquema muestra tres capas»): quien lea la diapositiva no verá la imagen."}
@@ -2347,6 +2422,7 @@ def prompt_lote(
     total_paginas: int,
     cupo: int,
     titulos_previos: Sequence[str],
+    bloques: Sequence[str] = (),
 ) -> str:
     """Instrucciones del lote concreto, con el contexto de lo ya generado."""
     contexto = ""
@@ -2356,7 +2432,14 @@ def prompt_lote(
             "\nDiapositivas ya generadas (no las repitas; continúa a partir de ellas):\n"
             f"{ultimos}\n"
         )
-    return f"""Páginas {desde}-{hasta} de {total_paginas} del documento.{contexto}
+    aviso_bloques = ""
+    if bloques:
+        nombres = "\n".join(f"  · {b}" for b in bloques)
+        aviso_bloques = (
+            f"\nBloques que corresponden a estas páginas:\n{nombres}\n"
+            "Usa estos nombres literalmente en las diapositivas «seccion» que abras.\n"
+        )
+    return f"""Páginas {desde}-{hasta} de {total_paginas} del documento.{contexto}{aviso_bloques}
 Genera como máximo {cupo} diapositivas para esta parte. Si estas páginas no
 contienen materia aprovechable, devuelve una lista vacía."""
 
@@ -2383,6 +2466,118 @@ quedado fuera de la presentación. Míralas otra vez: si llevan materia docente
 Si de verdad no hay nada aprovechable (portada, índice, página en blanco, solo
 bibliografía o créditos), devuelve una lista vacía: no inventes contenido ni
 rellenes con generalidades."""
+
+
+# Esquema de UNA diapositiva, para rehacerla sin tocar el resto del guion.
+# Reutiliza literalmente el de los lotes: así una diapositiva rehecha tiene
+# exactamente la misma forma que las demás y no hay dos definiciones que
+# mantener en paralelo.
+ESQUEMA_DIAPOSITIVA: Final[dict[str, Any]] = {
+    "type": "object",
+    "properties": {"diapositiva": ESQUEMA_LOTE["properties"]["diapositivas"]["items"]},
+    "required": ["diapositiva"],
+    "additionalProperties": False,
+}
+
+# Matices de uso corriente al rehacer, para no escribirlos cada vez. La app los
+# ofrece como botones; en la línea de órdenes valen como atajo de --matiz.
+MATICES: Final[dict[str, str]] = {
+    "concreta": "Más concreta: datos, cifras y casos del documento en vez de generalidades.",
+    "breve": "Con menos texto: menos puntos y más cortos; que se lea de un vistazo.",
+    "simple": "Más sencilla de entender, sin perder rigor: menos jerga y una idea por punto.",
+    "profunda": "Con más profundidad técnica: el porqué, las condiciones y los límites.",
+    "titular": "Cambia el titular por uno que afirme lo esencial, y ajusta los puntos.",
+    "dividir": "Esta diapositiva lleva demasiado: quédate con lo más importante.",
+}
+
+
+def prompt_rehacer(
+    cfg: Config, diapositiva: Diapositiva, matiz: str, vecinas: Sequence[str]
+) -> str:
+    """
+    Instrucciones para rehacer una sola diapositiva que no ha convencido.
+
+    Se le da la diapositiva actual entera y las de alrededor: sin eso, lo que
+    vuelve encaja mal con lo que tiene al lado, repite lo de la anterior o
+    cambia de tono. El matiz va al final, que es donde más pesa.
+    """
+    actual = [f"tipo: {diapositiva.tipo}", f"título: {diapositiva.titulo}"]
+    if diapositiva.subtitulo:
+        actual.append(f"subtítulo: {diapositiva.subtitulo}")
+    for punto in diapositiva.puntos:
+        actual.append(f"{'  ' * punto.nivel}· {punto.texto}")
+    if diapositiva.remate:
+        actual.append(f"remate: {diapositiva.remate}")
+    if diapositiva.notas:
+        actual.append(f"notas: {diapositiva.notas}")
+
+    alrededor = ""
+    if vecinas:
+        lista = "\n".join(f"  · {t}" for t in vecinas)
+        alrededor = f"\nDiapositivas de alrededor (no las repitas ni las contradigas):\n{lista}\n"
+
+    encargo = matiz.strip() or "Rehazla mejor: más clara y más útil para quien la escuche."
+    pagina = f"la página {diapositiva.pagina}" if diapositiva.pagina else "el documento"
+
+    return f"""Rehaz UNA diapositiva de una presentación ya generada a partir de {pagina}.
+{alrededor}
+Como está ahora:
+{chr(10).join("  " + linea for linea in actual)}
+
+Qué hay que cambiar:
+  {encargo}
+
+Devuelve la diapositiva rehecha, entera y con las mismas reglas que el resto de
+la presentación. Mantén su página de origen ({diapositiva.pagina or 0}). Puedes
+cambiar el tipo si el contenido lo pide. Si lo que se pide no se puede hacer con
+lo que dice el documento, devuelve la mejor versión posible sin inventar datos."""
+
+
+def rehacer_diapositiva(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    diapositiva: Diapositiva,
+    matiz: str = "",
+    vecinas: Sequence[str] = (),
+    modo: str = "",
+) -> Diapositiva:
+    """
+    Pide otra versión de una diapositiva concreta, sin tocar el resto.
+
+    Es una llamada corta: solo viaja la página de la que salió, no el documento
+    entero, así que rehacer cuesta una fracción de lo que costó generarla.
+    """
+    assert cfg.pdf is not None
+    matiz = MATICES.get(matiz.strip().lower(), matiz)
+    instrucciones = prompt_rehacer(cfg, diapositiva, matiz, vecinas)
+
+    if diapositiva.pagina:
+        contenido = construir_contenido(
+            cfg, modo or cfg.modo, diapositiva.pagina, diapositiva.pagina, instrucciones
+        )
+    else:
+        # Sin página de origen no hay nada que recortar: va solo el encargo.
+        contenido = [{"type": "text", "text": instrucciones}]
+
+    datos = llamar_modelo(
+        cliente,
+        cfg,
+        sistema=prompt_sistema(cfg),
+        contenido=contenido,
+        esquema=ESQUEMA_DIAPOSITIVA,
+        etiqueta=f"rehacer «{diapositiva.titulo[:40]}»",
+    )
+    nuevas = convertir_diapositivas([datos.get("diapositiva")])
+    if not nuevas:
+        raise ErrorDeUso("El modelo no ha devuelto ninguna diapositiva aprovechable.")
+
+    rehecha = nuevas[0]
+    # Lo que se decidió a mano sobre la figura no lo decide el modelo.
+    rehecha.pagina = rehecha.pagina or diapositiva.pagina
+    rehecha.seccion = diapositiva.seccion
+    rehecha.sin_figura = diapositiva.sin_figura
+    rehecha.figura = diapositiva.figura
+    return rehecha
 
 
 def paginas_sin_cubrir(guion: Guion, lotes: Sequence[tuple[int, int]]) -> list[int]:
@@ -3052,7 +3247,25 @@ def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tupl
 
     cuerpo = [d for d in guion.diapositivas if d.tipo != "seccion"]
     secciones = {d.seccion for d in cuerpo if d.seccion}
-    if len(cuerpo) >= 8 and len(secciones) <= 1:
+    if cfg.bloques:
+        # Con los bloques decididos de antemano, el aviso útil es otro: saber
+        # si el modelo los ha respetado o se ha inventado los suyos.
+        abiertos = [d.titulo for d in guion.diapositivas if d.tipo == "seccion"]
+        sueltos = [t for t in abiertos if t not in cfg.bloques]
+        if sueltos:
+            log.warning(
+                "⚠ %d sección(es) con un título que no estaba en los bloques pedidos: %s",
+                len(sueltos),
+                " · ".join(sueltos[:4]),
+            )
+        sin_abrir = [b for b in cfg.bloques if b not in abiertos]
+        if sin_abrir:
+            log.warning(
+                "⚠ %d bloque(s) no han llegado a abrirse: %s",
+                len(sin_abrir),
+                " · ".join(sin_abrir[:4]),
+            )
+    elif len(cuerpo) >= 8 and len(secciones) <= 1:
         log.warning(
             "⚠ Todas las diapositivas han quedado en un solo bloque temático: "
             "la etiqueta de sección se repetirá en todas."
@@ -3091,6 +3304,11 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     cupo = max(2, math.ceil(cfg.max_diapositivas / len(lotes)))
     sistema = prompt_sistema(cfg)
     guion = Guion(origen=info.ruta.name)
+    # Las páginas de cada bloque salen de los marcadores del PDF, si los trae:
+    # con ellas se le dice a cada lote qué bloques le tocan y no todos.
+    indice_bloques = bloques_del_pdf(cfg.pdf, cfg.contrasena) if cfg.bloques else []
+    if cfg.bloques:
+        log.info("Bloques temáticos fijados: %s", " · ".join(cfg.bloques))
 
     log.info(
         "Convirtiendo «%s»: %d páginas en %d lote(s), modo «%s», modelo %s.",
@@ -3115,7 +3333,13 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
             break
 
         instrucciones = prompt_lote(
-            cfg, desde, hasta, info.paginas, cupo, [d.titulo for d in guion.diapositivas]
+            cfg,
+            desde,
+            hasta,
+            info.paginas,
+            cupo,
+            [d.titulo for d in guion.diapositivas],
+            bloques_en_paginas(cfg.bloques, indice_bloques, desde, hasta) if cfg.bloques else (),
         )
         contenido = construir_contenido(cfg, modo, desde, hasta, instrucciones)
 
@@ -3994,9 +4218,15 @@ def json_a_guion(datos: dict[str, Any]) -> Guion:
     return guion
 
 
-def guardar_guion(guion: Guion, ruta: Path) -> Path:
-    """Escribe el guion en JSON (UTF-8, indentado)."""
-    destino = ruta_libre(ruta)
+def guardar_guion(guion: Guion, ruta: Path, sobrescribir: bool = False) -> Path:
+    """
+    Escribe el guion en JSON (UTF-8, indentado).
+
+    Por norma nunca se pisa un fichero existente: si el nombre está cogido, se
+    añade «-1». Al rehacer una diapositiva sí se sobrescribe, porque la gracia
+    es que el guion corregido siga llamándose igual.
+    """
+    destino = ruta if sobrescribir else ruta_libre(ruta)
     destino.write_text(
         json.dumps(guion_a_json(guion), ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -4307,6 +4537,29 @@ def construir_parser() -> argparse.ArgumentParser:
         help="en vez de la imagen, deja un marco vacío con su forma para pegarla a mano",
     )
     g.add_argument(
+        "--bloques",
+        default="",
+        metavar="\"A | B | C\"",
+        help="bloques temáticos de la presentación, separados por «|»; el modelo reparte el contenido entre ellos",
+    )
+    g.add_argument(
+        "--listar-bloques",
+        action="store_true",
+        help="muestra los bloques que trae el índice del PDF y termina",
+    )
+    g.add_argument(
+        "--rehacer",
+        metavar="N",
+        type=int,
+        default=0,
+        help="rehace la diapositiva N de un guion (--desde-guion) y vuelve a guardarlo",
+    )
+    g.add_argument(
+        "--matiz",
+        default="",
+        help="qué cambiar al rehacer: un atajo (concreta, breve, simple, profunda, titular, dividir) o una frase",
+    )
+    g.add_argument(
         "--estimar",
         action="store_true",
         help="calcula lo que costaría la conversión (sin llamar a la API) y termina",
@@ -4376,6 +4629,7 @@ def configurar(args: argparse.Namespace) -> Config:
         repesca=not args.sin_repesca,
         verificar=not args.sin_verificar,
         instrucciones=args.instrucciones,
+        bloques=[b.strip() for b in args.bloques.split("|") if b.strip()],
         plantilla=cargar_plantilla(args.plantilla),
         color=args.color,
         guion_salida=args.guion_salida,
@@ -4437,6 +4691,58 @@ def resolver_salida(indicada: Path | None, por_defecto: Path) -> Path:
     except OSError as exc:
         log.debug("No puedo usar la carpeta de salidas %s: %s", carpeta, exc)
         return por_defecto.parent / nombre
+
+
+def listar_bloques(cfg: Config) -> int:
+    """Enseña los bloques que trae el índice del PDF, listos para copiar."""
+    if cfg.pdf is None:
+        raise ErrorDeUso("Falta el PDF del que listar los bloques.")
+    bloques = bloques_del_pdf(cfg.pdf, cfg.contrasena)
+    if not bloques:
+        print(
+            f"\n«{cfg.pdf.name}» no trae marcadores (el índice lateral del lector de PDF).\n"
+            "Puedes escribir los bloques a mano:\n"
+            '  --bloques "Transporte neumático | Transporte mecánico | Trazabilidad"\n'
+        )
+        return 0
+    print(f"\n{len(bloques)} bloque(s) en el índice de «{cfg.pdf.name}»:\n")
+    for titulo, pagina in bloques:
+        print(f"  pág. {pagina:>4}  {titulo}")
+    print("\nPara usarlos tal cual:\n  --bloques \"" + " | ".join(t for t, _ in bloques) + '"\n')
+    return 0
+
+
+def rehacer_desde_argumentos(cfg: Config, args: argparse.Namespace) -> int:
+    """Rehace una diapositiva de un guion guardado y lo vuelve a escribir."""
+    if not args.desde_guion:
+        raise ErrorDeUso("--rehacer trabaja sobre un guion ya generado: añade --desde-guion GUION.json")
+    guion = cargar_guion(args.desde_guion)
+    numero = args.rehacer
+    if not 1 <= numero <= len(guion.diapositivas):
+        raise ErrorDeUso(
+            f"La diapositiva {numero} no existe: el guion tiene {len(guion.diapositivas)}."
+        )
+    if cfg.pdf is None:
+        raise ErrorDeUso("Falta el PDF de origen: --rehacer necesita volver a mirar su página.")
+
+    posicion = numero - 1
+    vieja = guion.diapositivas[posicion]
+    vecinas = [d.titulo for d in guion.diapositivas[max(0, posicion - 2) : posicion + 3] if d is not vieja]
+    info = analizar_pdf(cfg.pdf, cfg.contrasena)
+    modo = decidir_modo(info, cfg.modo)
+    ajustar_max_tokens(cfg)
+
+    log.info("Rehaciendo la diapositiva %d: «%s»", numero, vieja.titulo)
+    cliente = crear_cliente(cfg.clave)
+    nueva = rehacer_diapositiva(cliente, cfg, vieja, args.matiz, vecinas, modo)
+    guion.diapositivas[posicion] = nueva
+
+    destino = guardar_guion(guion, args.desde_guion, sobrescribir=True)
+    log.info("✓ «%s»\n  Guion actualizado en %s\n  %s", nueva.titulo, destino, cfg.contador.resumen())
+    coste = cfg.contador.coste_escrito(cfg.modelo)
+    if coste:
+        log.info("  %s", coste)
+    return 0
 
 
 def estimar_desde_argumentos(cfg: Config) -> int:
@@ -4563,6 +4869,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         cfg = configurar(args)
 
+        if args.listar_bloques:
+            return listar_bloques(cfg)
+        if args.rehacer:
+            return rehacer_desde_argumentos(cfg, args)
         if args.estimar:
             return estimar_desde_argumentos(cfg)
         if args.listar_figuras or args.exportar_figuras:

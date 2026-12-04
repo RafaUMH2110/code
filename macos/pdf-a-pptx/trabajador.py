@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Signal, Slot
 
 import motor
 from motor import pdf_a_pptx as nucleo
@@ -57,6 +57,8 @@ class Peticion:
     cierre: bool = True
     figuras: bool = False
     figuras_hueco: bool = False
+    # Bloques temáticos decididos antes de generar (ver DialogoBloques).
+    bloques: list[str] = field(default_factory=list)
     # Decisiones de la galería de figuras, por huella (ver galeria.py).
     figuras_excluidas: set[int] = field(default_factory=set)
     figuras_elegidas: dict[int, int] = field(default_factory=dict)
@@ -112,6 +114,84 @@ class ComprobadorClave(QObject):
         except Exception as exc:  # noqa: BLE001 - comprobar nunca debe tumbar la app
             sirve, mensaje = False, f"No he podido comprobarla: {exc}"
         self.terminado.emit(sirve, mensaje)
+
+
+def configuracion_de(p: Peticion) -> nucleo.Config:
+    """
+    Traduce una petición a la Config que entiende el motor.
+
+    Está fuera de `Trabajador` porque el `Rehacedor` necesita exactamente la
+    misma traducción: si se duplicara, una diapositiva rehecha podría salir
+    con otra plantilla, otro público o otro idioma que el resto.
+    """
+    cfg = nucleo.Config(
+        pdf=p.pdf,
+        salida=p.salida,
+        modelo=p.modelo or nucleo.MODELO,
+        effort=p.effort or None,
+        max_tokens=p.max_tokens,
+        modo=p.modo,
+        paginas=p.paginas,
+        paginas_por_lote=p.paginas_por_lote,
+        max_diapositivas=p.max_diapositivas,
+        idioma=p.idioma,
+        publico=p.publico,
+        tono=p.tono,
+        notas=p.notas,
+        indice=p.indice,
+        cierre=p.cierre,
+        figuras=p.figuras,
+        figuras_hueco=p.figuras_hueco,
+        figuras_excluidas=set(p.figuras_excluidas),
+        figuras_elegidas=dict(p.figuras_elegidas),
+        instrucciones=p.instrucciones,
+        bloques=list(p.bloques),
+        plantilla=nucleo.cargar_plantilla(p.plantilla),
+        color=p.color,
+        contrasena=p.contrasena or None,
+        clave=p.clave_api,
+    )
+    return cfg
+
+
+class Rehacedor(QObject):
+    """
+    Pide otra versión de una diapositiva concreta, sin bloquear la ventana.
+
+    Rehacer es una llamada corta —solo viaja la página de la que salió la
+    diapositiva, no el documento entero—, pero sigue siendo la red, y el panel
+    de repaso está abierto esperando: va en su propio hilo, como todo lo demás.
+    """
+
+    terminado = Signal(object)  # la Diapositiva rehecha
+    fallo = Signal(str)
+
+    def __init__(self, peticion: Peticion, diapositiva: Any, matiz: str, vecinas: list[str]) -> None:
+        super().__init__()
+        self.peticion = peticion
+        self.diapositiva = diapositiva
+        self.matiz = matiz
+        self.vecinas = vecinas
+
+    @Slot()
+    def ejecutar(self) -> None:
+        try:
+            cfg = configuracion_de(self.peticion)
+            if cfg.pdf is None:
+                raise nucleo.ErrorDeUso("Hace falta el PDF de origen para rehacer una diapositiva.")
+            info = nucleo.analizar_pdf(cfg.pdf, cfg.contrasena)
+            modo = nucleo.decidir_modo(info, cfg.modo)
+            nucleo.ajustar_max_tokens(cfg)
+            cliente = nucleo.crear_cliente(cfg.clave)
+            rehecha = nucleo.rehacer_diapositiva(
+                cliente, cfg, self.diapositiva, self.matiz, self.vecinas, modo
+            )
+        except nucleo.ErrorDeUso as exc:
+            self.fallo.emit(str(exc))
+        except Exception as exc:  # noqa: BLE001 - rehacer nunca debe tumbar la app
+            self.fallo.emit(f"No he podido rehacerla: {exc}")
+        else:
+            self.terminado.emit(rehecha)
 
 
 class Trabajador(QObject):
@@ -191,34 +271,8 @@ class Trabajador(QObject):
             nucleo.DIR_SALIDAS = p.carpeta_salidas
 
     def _configuracion(self) -> nucleo.Config:
-        """Traduce la petición a la Config que entiende el motor."""
-        p = self.peticion
-        cfg = nucleo.Config(
-            pdf=p.pdf,
-            salida=p.salida,
-            modelo=p.modelo or nucleo.MODELO,
-            effort=p.effort or None,
-            max_tokens=p.max_tokens,
-            modo=p.modo,
-            paginas=p.paginas,
-            paginas_por_lote=p.paginas_por_lote,
-            max_diapositivas=p.max_diapositivas,
-            idioma=p.idioma,
-            publico=p.publico,
-            tono=p.tono,
-            notas=p.notas,
-            indice=p.indice,
-            cierre=p.cierre,
-            figuras=p.figuras,
-            figuras_hueco=p.figuras_hueco,
-            figuras_excluidas=set(p.figuras_excluidas),
-            figuras_elegidas=dict(p.figuras_elegidas),
-            instrucciones=p.instrucciones,
-            plantilla=nucleo.cargar_plantilla(p.plantilla),
-            color=p.color,
-            contrasena=p.contrasena or None,
-            clave=p.clave_api,
-        )
+        """La Config de esta petición, con el botón de cancelar enchufado."""
+        cfg = configuracion_de(self.peticion)
         cfg.cancelado = self._parar.is_set
         return cfg
 
