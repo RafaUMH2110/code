@@ -1905,10 +1905,14 @@ class Ventana(QMainWindow):
     # ╚═══════════════════════════════════════════════════════════════════════╝
 
     def _actualizar_estado_clave(self) -> None:
-        clave, descripcion = aj.clave_elegida(self.carpeta_app, self._clave_elegida())
-        if clave:
-            self.etiqueta_clave.setText(f"Clave de API: {descripcion}")
+        clave, ficha = aj.clave_elegida(self.carpeta_app, self._clave_elegida())
+        if clave and ficha is not None:
+            # Solo el nombre: es lo que identifica la clave de un vistazo. De
+            # dónde sale y sus cuatro últimos caracteres, en el tooltip, que es
+            # donde se miran cuando algo no cuadra.
+            self.etiqueta_clave.setText(ficha.etiqueta)
             self.etiqueta_clave.setToolTip(
+                f"{ficha.nombre}\nEstá en {ficha.origen} · termina en {ficha.pista}\n"
                 "La cuenta que paga la conversión. Se elige en «Modelo → Clave»."
             )
             estilo.atenuar(self.etiqueta_clave)

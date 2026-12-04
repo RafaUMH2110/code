@@ -51,4 +51,30 @@ codesign --force --deep --sign - "dist/PDF a PPTX.app"
 
 echo
 echo "Listo: dist/PDF a PPTX.app"
+
+# Si ya hay una copia instalada, hay que sustituirla: construir deja la nueva en
+# dist/, y quien abre la app desde el Launchpad sigue ejecutando la vieja. Es
+# fácil creer que un arreglo no ha funcionado cuando lo que pasa es esto.
+INSTALADA="$HOME/Applications/PDF a PPTX.app"
+if [ -d "$INSTALADA" ]; then
+  echo
+  echo "Ya tienes una copia en $INSTALADA."
+  if [ -t 0 ]; then
+    read -r -p "¿La sustituyo por la recién construida? [S/n] " RESPUESTA
+  else
+    RESPUESTA="n"
+  fi
+  case "${RESPUESTA:-S}" in
+    [SsYy]*)
+      rm -rf "$INSTALADA"
+      cp -R "dist/PDF a PPTX.app" "$INSTALADA"
+      echo "Sustituida: $INSTALADA"
+      ;;
+    *)
+      echo "No la he tocado. Para hacerlo a mano:"
+      echo "  rm -rf \"$INSTALADA\" && cp -R \"$PWD/dist/PDF a PPTX.app\" \"$INSTALADA\""
+      ;;
+  esac
+fi
+
 open dist
