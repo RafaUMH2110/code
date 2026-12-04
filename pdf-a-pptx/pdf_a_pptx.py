@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import io
 import json
 import logging
@@ -50,7 +51,7 @@ import re
 import sys
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Final, Iterable, Sequence
@@ -540,6 +541,7 @@ class Config:
     # contenido entre ellos en vez de inventarse los suyos lote a lote.
     bloques: list[str] = field(default_factory=list)
     historial: bool = True  # anotar la conversión al terminar
+    cache: bool = True  # reutilizar y guardar lo ya generado
     preguntas: int = 0  # preguntas de repaso por bloque (0 = ninguna)
     preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
     extras: list[str] = field(default_factory=list)  # ver EXTRAS
@@ -3960,6 +3962,143 @@ def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tupl
             log.warning("   Puede ser un error del modelo o una cita de otra parte: compruébalo.")
 
 
+# ── Caché de lo ya generado, y reanudación ───────────────────────────────────
+#
+# Lo caro de una conversión son las llamadas, y son deterministas respecto a lo
+# que se les pide: el mismo PDF con los mismos parámetros produce el mismo
+# trabajo. Guardarlo arregla dos cosas distintas con un solo mecanismo:
+#
+#   · Una conversión que se corta a la mitad —se cae la red, se cancela, se
+#     cierra el portátil— no tira los lotes ya pagados: al repetirla sigue
+#     desde donde estaba.
+#   · Repetir una conversión idéntica (otra plantilla, otro nombre de salida)
+#     no cuesta nada.
+#
+# Se guarda la respuesta de cada lote por separado, no el guion entero, que es
+# justo lo que permite reanudar a medias.
+
+# Si cambia la forma de los prompts o del esquema, lo guardado deja de valer.
+# Subir este número invalida la caché anterior sin tener que borrar nada.
+VERSION_CACHE: Final[int] = 1
+# Conversiones que se guardan. Al pasarse se borran las más antiguas.
+MAX_CONVERSIONES_CACHE: Final[int] = 60
+
+
+def carpeta_cache() -> Path:
+    """Dónde vive la caché: junto a las plantillas y los perfiles."""
+    carpeta = DIR_PLANTILLAS.expanduser()
+    if not carpeta.is_dir():
+        carpeta = DIR_PLANTILLAS_LOCAL
+    return carpeta / "cache"
+
+
+def clave_de_conversion(cfg: Config, info: InfoPdf, modo: str) -> str:
+    """
+    Identifica una conversión por todo lo que cambia su resultado.
+
+    Entra el contenido del PDF, no su nombre ni su fecha: renombrar un fichero
+    no debería invalidar nada, y editarlo sí. Entra también cada parámetro que
+    llega al prompt. Lo que NO entra es lo que solo afecta al montaje —la
+    plantilla, el nombre de salida, las figuras—, porque eso no se pide al
+    modelo y volver a montarlo es gratis.
+    """
+    assert cfg.pdf is not None
+    huella_pdf = hashlib.sha256(cfg.pdf.read_bytes()).hexdigest()[:32]
+    partes = [
+        str(VERSION_CACHE),
+        huella_pdf,
+        cfg.modelo,
+        modo,
+        cfg.idioma,
+        cfg.publico,
+        cfg.tono,
+        cfg.instrucciones,
+        str(cfg.effort or ""),
+        "|".join(cfg.bloques),
+        f"{cfg.paginas}",
+        f"{cfg.paginas_por_lote}",
+        f"{cfg.max_diapositivas}",
+        f"{cfg.max_tokens}",
+        f"{int(cfg.notas)}{int(cfg.indice)}{int(cfg.cierre)}",
+        f"{cfg.preguntas}",
+        f"{int(cfg.repesca)}",
+    ]
+    return hashlib.sha256("\x1f".join(partes).encode("utf-8")).hexdigest()[:24]
+
+
+def _ruta_cache(clave: str) -> Path:
+    return carpeta_cache() / f"{clave}.json"
+
+
+def leer_cache(clave: str) -> dict[str, Any]:
+    """Lo guardado de esa conversión, o un diccionario vacío."""
+    ruta = _ruta_cache(clave)
+    if not ruta.is_file():
+        return {}
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return datos if isinstance(datos, dict) else {}
+
+
+def escribir_cache(clave: str, datos: dict[str, Any]) -> None:
+    """
+    Guarda lo que llevamos de esa conversión. Nunca interrumpe el trabajo.
+
+    Se escribe entero cada vez, sobre un temporal que después se renombra: si
+    el proceso muere a media escritura, lo que queda en disco es la versión
+    anterior completa, no un fichero a medias.
+    """
+    ruta = _ruta_cache(clave)
+    try:
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        temporal = ruta.with_suffix(".json.tmp")
+        temporal.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+        temporal.replace(ruta)
+    except OSError as exc:
+        log.debug("No he podido escribir la caché (%s): %s", ruta, exc)
+        return
+    _purgar_cache()
+
+
+def _purgar_cache() -> None:
+    """Deja solo las MAX_CONVERSIONES_CACHE más recientes."""
+    try:
+        ficheros = sorted(
+            carpeta_cache().glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
+        )
+        for sobrante in ficheros[MAX_CONVERSIONES_CACHE:]:
+            sobrante.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def vaciar_cache() -> int:
+    """Borra la caché entera. Devuelve cuántas conversiones había."""
+    carpeta = carpeta_cache()
+    if not carpeta.is_dir():
+        return 0
+    cuantas = 0
+    for fichero in carpeta.glob("*.json"):
+        try:
+            fichero.unlink()
+            cuantas += 1
+        except OSError:
+            pass
+    return cuantas
+
+
+def tamano_cache() -> tuple[int, float]:
+    """Cuántas conversiones guardadas y cuántos MB ocupan."""
+    carpeta = carpeta_cache()
+    if not carpeta.is_dir():
+        return 0, 0.0
+    ficheros = list(carpeta.glob("*.json"))
+    bytes_totales = sum(f.stat().st_size for f in ficheros if f.is_file())
+    return len(ficheros), bytes_totales / 1_048_576
+
+
 def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo: str) -> Guion:
     """Recorre el PDF por lotes y devuelve el guion completo."""
     assert cfg.pdf is not None
@@ -3972,6 +4111,18 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     indice_bloques = bloques_del_pdf(cfg.pdf, cfg.contrasena) if cfg.bloques else []
     if cfg.bloques:
         log.info("Bloques temáticos fijados: %s", " · ".join(cfg.bloques))
+
+    # Lo ya generado de esta misma conversión, si la hubo: una que se cortó a
+    # medias, o la misma repetida con otra plantilla.
+    clave = clave_de_conversion(cfg, info, modo) if cfg.cache else ""
+    guardado = leer_cache(clave) if clave else {}
+    hechos: dict[str, Any] = dict(guardado.get("lotes") or {})
+    if hechos:
+        log.info(
+            "Caché: %d de %d lote(s) ya estaban hechos; esos no se vuelven a pedir.",
+            len(hechos),
+            len(lotes),
+        )
 
     log.info(
         "Convirtiendo «%s»: %d páginas en %d lote(s), modo «%s», modelo %s.",
@@ -3995,26 +4146,38 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
             log.info("Alcanzado el máximo de %d diapositivas; dejo el resto del PDF.", cfg.max_diapositivas)
             break
 
-        instrucciones = prompt_lote(
-            cfg,
-            desde,
-            hasta,
-            info.paginas,
-            cupo,
-            [d.titulo for d in guion.diapositivas],
-            bloques_en_paginas(cfg.bloques, indice_bloques, desde, hasta) if cfg.bloques else (),
-        )
-        contenido = construir_contenido(cfg, modo, desde, hasta, instrucciones)
+        apartado = f"{desde}-{hasta}"
+        if apartado in hechos:
+            log.info("→ %s · ya estaba hecho", etiqueta)
+            datos = hechos[apartado]
+        else:
+            instrucciones = prompt_lote(
+                cfg,
+                desde,
+                hasta,
+                info.paginas,
+                cupo,
+                [d.titulo for d in guion.diapositivas],
+                bloques_en_paginas(cfg.bloques, indice_bloques, desde, hasta)
+                if cfg.bloques
+                else (),
+            )
+            contenido = construir_contenido(cfg, modo, desde, hasta, instrucciones)
 
-        log.info("→ %s", etiqueta)
-        datos = llamar_modelo(
-            cliente,
-            cfg,
-            sistema=sistema,
-            contenido=contenido,
-            esquema=ESQUEMA_LOTE,
-            etiqueta=etiqueta,
-        )
+            log.info("→ %s", etiqueta)
+            datos = llamar_modelo(
+                cliente,
+                cfg,
+                sistema=sistema,
+                contenido=contenido,
+                esquema=ESQUEMA_LOTE,
+                etiqueta=etiqueta,
+            )
+            if clave:
+                # Se guarda en cuanto llega: si esto se corta en el lote
+                # siguiente, lo de este ya no se vuelve a pagar.
+                hechos[apartado] = datos
+                escribir_cache(clave, {**guardado, "lotes": hechos, "pdf": info.ruta.name})
         nuevas = convertir_diapositivas(datos.get("diapositivas"))
         if not nuevas:
             log.info("   (sin contenido aprovechable en estas páginas)")
@@ -4046,15 +4209,22 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
 
     # Marco (portada, índice, cierre) con todo el contenido ya a la vista.
     comprobar_cancelacion(cfg)
-    log.info("→ portada, índice y cierre")
-    marco = llamar_modelo(
-        cliente,
-        cfg,
-        sistema=sistema,
-        contenido=[{"type": "text", "text": prompt_marco(cfg, guion, info)}],
-        esquema=ESQUEMA_MARCO,
-        etiqueta="marco",
-    )
+    marco = guardado.get("marco") if clave else None
+    if marco:
+        log.info("→ portada, índice y cierre · ya estaban hechos")
+    else:
+        log.info("→ portada, índice y cierre")
+        marco = llamar_modelo(
+            cliente,
+            cfg,
+            sistema=sistema,
+            contenido=[{"type": "text", "text": prompt_marco(cfg, guion, info)}],
+            esquema=ESQUEMA_MARCO,
+            etiqueta="marco",
+        )
+        if clave:
+            guardado = {**guardado, "lotes": hechos, "marco": marco, "pdf": info.ruta.name}
+            escribir_cache(clave, guardado)
     guion.titulo = normalizar_texto(marco.get("titulo")) or info.titulo_metadatos or info.ruta.stem
     guion.subtitulo = normalizar_texto(marco.get("subtitulo"))
     guion.indice = [normalizar_texto(x) for x in marco.get("indice") or [] if normalizar_texto(x)]
@@ -4067,8 +4237,19 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     # preguntan por lo que se ha contado, y no por todo lo que había en el PDF.
     if cfg.preguntas:
         comprobar_cancelacion(cfg)
-        log.info("→ preguntas de repaso")
-        guion.preguntas = generar_preguntas(cliente, cfg, guion)
+        crudas = guardado.get("preguntas") if clave else None
+        if crudas:
+            log.info("→ preguntas de repaso · ya estaban hechas")
+            guion.preguntas = convertir_preguntas(crudas)
+        else:
+            log.info("→ preguntas de repaso")
+            guion.preguntas = generar_preguntas(cliente, cfg, guion)
+            if clave and guion.preguntas:
+                guardado = {
+                    **guardado,
+                    "preguntas": guion_a_json(guion).get("preguntas", []),
+                }
+                escribir_cache(clave, guardado)
         if guion.preguntas and cfg.preguntas_destino in ("diapositivas", "ambos"):
             guion.diapositivas.extend(preguntas_a_diapositivas(guion.preguntas))
 
@@ -5271,6 +5452,21 @@ def construir_parser() -> argparse.ArgumentParser:
         help="en vez de la imagen, deja un marco vacío con su forma para pegarla a mano",
     )
     g.add_argument(
+        "--recursivo",
+        action="store_true",
+        help="al convertir una carpeta, baja también a sus subcarpetas",
+    )
+    g.add_argument(
+        "--sin-cache",
+        action="store_true",
+        help="no reutiliza ni guarda lo ya generado: pide todos los lotes otra vez",
+    )
+    g.add_argument(
+        "--limpiar-cache",
+        action="store_true",
+        help="vacía la caché de conversiones y termina",
+    )
+    g.add_argument(
         "--guion-de-clase",
         action="store_true",
         help="escribe además un guion de clase en Markdown, con las notas del ponente",
@@ -5410,6 +5606,7 @@ def configurar(args: argparse.Namespace) -> Config:
         instrucciones=args.instrucciones,
         bloques=[b.strip() for b in args.bloques.split("|") if b.strip()],
         historial=not args.sin_historial,
+        cache=not args.sin_cache,
         preguntas=max(0, args.preguntas),
         preguntas_destino=args.preguntas_destino,
         extras=[
@@ -5650,6 +5847,178 @@ def listar_figuras(cfg: Config, exportar: Path | None = None) -> int:
     return 0
 
 
+@dataclass(slots=True)
+class ResultadoDeFichero:
+    """Cómo ha acabado la conversión de un PDF, dentro de una cola."""
+
+    pdf: Path
+    salida: Path | None = None
+    diapositivas: int = 0
+    coste: float | None = None
+    segundos: float = 0.0
+    error: str = ""
+
+    @property
+    def bien(self) -> bool:
+        return self.salida is not None and not self.error
+
+
+def pdfs_de_carpeta(carpeta: Path, recursivo: bool = False) -> list[Path]:
+    """
+    Los PDF de una carpeta, en orden alfabético.
+
+    Se saltan los ocultos y los que empiezan por «~» (los temporales que deja
+    Word y compañía). Sin `recursivo`, solo el primer nivel: una carpeta de
+    asignatura suele tener los PDF arriba y los recursos en subcarpetas.
+    """
+    if not carpeta.is_dir():
+        raise ErrorDeUso(f"«{carpeta}» no es una carpeta.")
+    patron = "**/*.pdf" if recursivo else "*.pdf"
+    encontrados = [
+        ruta
+        for ruta in carpeta.glob(patron)
+        if ruta.is_file() and not ruta.name.startswith((".", "~"))
+    ]
+    return sorted(encontrados, key=lambda p: str(p).lower())
+
+
+def convertir_uno(cfg: Config) -> ResultadoDeFichero:
+    """
+    Convierte un PDF y devuelve cómo ha ido, sin escribir en el registro final.
+
+    Es el cuerpo que comparten la conversión suelta y la de una carpeta entera:
+    así una cola de diez ficheros hace exactamente lo mismo que diez
+    conversiones sueltas, sin una segunda versión del flujo que se desincronice.
+    """
+    assert cfg.pdf is not None
+    inicio = time.monotonic()
+    info = analizar_pdf(cfg.pdf, cfg.contrasena)
+    modo = decidir_modo(info, cfg.modo)
+    ajustar_max_tokens(cfg)
+
+    cliente = crear_cliente(cfg.clave)
+    guion = generar_guion(cliente, cfg, info, modo)
+
+    if cfg.guion_salida:
+        destino = guardar_guion(guion, cfg.guion_salida)
+        log.info("Guion guardado en %s", destino)
+
+    constructor = ConstructorPptx(cfg)
+    constructor.construir(guion)
+    salida = constructor.guardar(resolver_salida(cfg.salida, cfg.pdf.with_suffix(".pptx")))
+
+    if guion.preguntas and cfg.preguntas_destino in ("documento", "ambos"):
+        documento = guardar_preguntas(guion, guion.preguntas, salida)
+        log.info("  %d preguntas de repaso en %s", len(guion.preguntas), documento.name)
+    for extra in guardar_extras(cfg, guion, salida):
+        log.info("  %s", extra.name)
+
+    segundos = time.monotonic() - inicio
+    anotar_conversion(cfg, guion, salida, segundos, info.paginas)
+    return ResultadoDeFichero(
+        pdf=cfg.pdf,
+        salida=salida,
+        diapositivas=len(constructor.presentacion.slides),
+        coste=cfg.contador.coste(cfg.modelo),
+        segundos=segundos,
+    )
+
+
+def convertir_carpeta(
+    cfg: Config,
+    rutas: Sequence[Path],
+    progreso: Callable[[int, int, Path], None] | None = None,
+    al_acabar: Callable[[ResultadoDeFichero], None] | None = None,
+) -> list[ResultadoDeFichero]:
+    """
+    Convierte varios PDF seguidos, sin que uno malo se lleve a los demás.
+
+    Cada fichero va con su propia Config —su PDF, su salida y su contador—, de
+    modo que el coste y los avisos no se mezclan entre uno y otro. Un fallo se
+    anota y se sigue: en una cola de diez, pararse en el tercero sería lo peor
+    que podría pasar.
+    """
+    resultados: list[ResultadoDeFichero] = []
+    for numero, ruta in enumerate(rutas, 1):
+        comprobar_cancelacion(cfg)
+        if progreso is not None:
+            progreso(numero, len(rutas), ruta)
+        log.info("\n[%d/%d] %s", numero, len(rutas), ruta.name)
+
+        suyo = replace(
+            cfg,
+            pdf=ruta,
+            # Cada uno con su nombre; si se fijó uno a mano, se ignora: no se
+            # pueden escribir diez presentaciones sobre el mismo fichero.
+            salida=None,
+            guion_salida=cfg.guion_salida.parent / f"{ruta.stem}.json" if cfg.guion_salida else None,
+            contador=Contador(),
+        )
+        try:
+            resultado = convertir_uno(suyo)
+        except Cancelado:
+            raise
+        except (ErrorDeUso, Exception) as exc:  # noqa: BLE001 - un PDF roto no para la cola
+            log.warning("   ⚠ %s: %s", ruta.name, exc)
+            resultado = ResultadoDeFichero(pdf=ruta, error=str(exc))
+        else:
+            log.info(
+                "   ✓ %s · %d diapositivas · %.0f s",
+                resultado.salida.name if resultado.salida else "",
+                resultado.diapositivas,
+                resultado.segundos,
+            )
+        resultados.append(resultado)
+        if al_acabar is not None:
+            al_acabar(resultado)
+    return resultados
+
+
+def resumen_de_carpeta(resultados: Sequence[ResultadoDeFichero]) -> str:
+    """Una línea con cómo ha ido la cola entera."""
+    bien = [r for r in resultados if r.bien]
+    mal = [r for r in resultados if not r.bien]
+    total = sum(r.coste or 0.0 for r in bien)
+    cifra = f"{total:.2f} $".replace(".", ",") if total >= 0.01 else "menos de 0,01 $"
+    partes = [f"{len(bien)} de {len(resultados)} convertidos", cifra]
+    if mal:
+        partes.append(f"{len(mal)} con problemas: " + ", ".join(r.pdf.name for r in mal[:3]))
+    return " · ".join(partes)
+
+
+def ejecutar_carpeta(cfg: Config, args: argparse.Namespace) -> int:
+    """Convierte todos los PDF de una carpeta, uno detrás de otro."""
+    assert cfg.pdf is not None
+    rutas = pdfs_de_carpeta(cfg.pdf, args.recursivo)
+    if not rutas:
+        donde = "ni en sus subcarpetas" if args.recursivo else "(prueba con --recursivo)"
+        print(f"\nNo hay ningún PDF en «{cfg.pdf}» {donde}.\n")
+        return 0
+
+    print(f"\n{len(rutas)} PDF por convertir en «{cfg.pdf.name}»:\n")
+    for ruta in rutas:
+        print(f"  · {ruta.name}")
+    print()
+
+    inicio = time.monotonic()
+    resultados = convertir_carpeta(cfg, rutas)
+    log.info(
+        "\n%s · %.0f s",
+        resumen_de_carpeta(resultados),
+        time.monotonic() - inicio,
+    )
+    fallidos = [r for r in resultados if not r.bien]
+    if fallidos:
+        log.warning("Han quedado sin convertir:")
+        for resultado in fallidos:
+            log.warning("  · %s: %s", resultado.pdf.name, resultado.error)
+        log.warning(
+            "Lo ya generado de los demás está en la caché: al repetir, solo se pagan estos."
+        )
+    log.info("Revisa los resultados antes de usarlos: los ha redactado un modelo de lenguaje.")
+    return 1 if fallidos else 0
+
+
 def ejecutar(cfg: Config) -> int:
     """Flujo principal: guion (del PDF o de un JSON) → .pptx."""
     if cfg.pdf is None:
@@ -5688,9 +6057,12 @@ def ejecutar(cfg: Config) -> int:
         salida.parent,
         cfg.contador.resumen(),
     )
-    coste = cfg.contador.coste_escrito(cfg.modelo)
-    if coste:
-        log.info("  %s", coste)
+    if cfg.contador.llamadas == 0:
+        log.info("  Todo estaba en la caché: esta conversión no ha costado nada.")
+    else:
+        coste = cfg.contador.coste_escrito(cfg.modelo)
+        if coste:
+            log.info("  %s", coste)
 
     if guion.preguntas and cfg.preguntas_destino in ("documento", "ambos"):
         documento = guardar_preguntas(guion, guion.preguntas, salida)
@@ -5735,6 +6107,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             return listar_historial()
         if args.borrar_historial:
             return vaciar_historial()
+        if cfg.pdf is not None and cfg.pdf.is_dir():
+            return ejecutar_carpeta(cfg, args)
+        if args.limpiar_cache:
+            cuantas = vaciar_cache()
+            print(
+                f"\nCaché vaciada: {cuantas} conversión(es) guardadas en {carpeta_cache()}.\n"
+                if cuantas
+                else "\nLa caché ya estaba vacía.\n"
+            )
+            return 0
         if args.rehacer:
             return rehacer_desde_argumentos(cfg, args)
         if args.estimar:

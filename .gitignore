@@ -25,3 +25,6 @@ config.ini
 
 # Historial de conversiones de pdf-a-pptx (local, se genera al usar la app)
 historial.jsonl
+
+# Caché de conversiones de pdf-a-pptx (local, se genera al usar la app)
+cache/

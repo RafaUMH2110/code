@@ -323,6 +323,43 @@ apunte del historial, por el mismo motivo que aquellos: los tres caminos que aca
 
 ---
 
+## 9 decies. La cola y la caché: dos cosas que conviene entender juntas
+
+**`convertir_uno()` es el cuerpo compartido.** Antes, el flujo entero vivía dentro de
+`ejecutar()`. Al añadir la conversión por carpetas se sacó a `convertir_uno()`, que es lo
+que llaman tanto la conversión suelta como `convertir_carpeta()`. Así una cola de diez
+ficheros hace exactamente lo mismo que diez conversiones sueltas: sin dos versiones del
+flujo que se desincronicen a la tercera mejora.
+
+**Cada fichero de la cola lleva su propia Config**, con `replace(cfg, pdf=…, salida=None,
+contador=Contador())`. El contador nuevo es lo importante: sin él, el coste del décimo
+PDF incluiría el de los nueve anteriores. Y `salida=None` es deliberado: si se fijó un
+nombre a mano, se ignora, porque no se pueden escribir diez presentaciones sobre el mismo
+fichero.
+
+**Un fallo no para la cola.** `convertir_carpeta()` captura todo menos `Cancelado` y lo
+anota en un `ResultadoDeFichero` con su motivo. `Cancelado` sí sube, porque ahí el usuario
+ha pedido parar de verdad.
+
+**La caché se escribe lote a lote, no al final.** Es lo que permite reanudar: si la
+conversión muere en el lote 7, los seis anteriores ya están en disco. Y se escribe sobre
+un temporal que después se renombra, de modo que un proceso muerto a media escritura deja
+la versión anterior completa y no un JSON a medias.
+
+**La clave de conversión decide qué se reutiliza.** Entra el contenido del PDF (no su
+nombre) y todo lo que llega al prompt; NO entra lo que solo afecta al montaje —plantilla,
+nombre de salida, figuras—, porque eso no se le pide al modelo. Si algún día cambian los
+prompts o el esquema, hay que subir `VERSION_CACHE`: lo guardado deja de valer sin tener
+que borrar nada.
+
+**En las pruebas la caché va apagada.** Las baterías convierten el mismo PDF una y otra
+vez; con la caché puesta, la segunda no llamaría a la API y no se comprobaría nada. El
+ayudante `ejecutar()` de `probar.py` añade `--sin-cache` salvo que la prueba pida
+`--con-cache`, y `peticion_base()` de `probar_app.py` pone `cache=False`. El grupo de la
+caché es el único que la pide.
+
+---
+
 ## 10. Pruebas
 
 No hay pruebas con `pytest` dentro de esta carpeta: se reutiliza el cliente de API simulado de `pruebas/probar.py` (en la raíz del repositorio de pruebas, fuera de este repositorio de código), que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales. La tarea **«Ejecutar las pruebas (motor + app)»** lo lanza.

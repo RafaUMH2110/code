@@ -729,6 +729,7 @@ class Ventana(QMainWindow):
         self.menu_recientes = archivo.addMenu("Abrir reciente")
         self.menu_recientes.aboutToShow.connect(self._rellenar_recientes)
         archivo.addSeparator()
+        archivo.addAction(self._accion("Convertir una carpeta…", self.convertir_carpeta, "Ctrl+Shift+F"))
         archivo.addAction(self._accion("Construir desde un guion…", self.desde_guion, "Ctrl+Shift+O"))
         archivo.addSeparator()
         archivo.addAction(self._accion("Abrir la carpeta de salidas", self.abrir_carpeta_salidas))
@@ -737,6 +738,7 @@ class Ventana(QMainWindow):
         archivo.addAction(
             self._accion("Historial de conversiones…", self.ver_historial, "Ctrl+Shift+H")
         )
+        archivo.addAction(self._accion("Vaciar la caché…", self.vaciar_cache))
         archivo.addSeparator()
         archivo.addAction(
             self._accion("Preferencias…", self.preferencias, "Ctrl+,", QAction.MenuRole.PreferencesRole)
@@ -1042,6 +1044,53 @@ class Ventana(QMainWindow):
         if self.casilla_resumen.isChecked():
             elegidos.append("resumen")
         return elegidos
+
+    def convertir_carpeta(self) -> None:
+        """Convierte todos los PDF de una carpeta con los parámetros de ahora."""
+        if self._ocupado():
+            return
+        carpeta = QFileDialog.getExistingDirectory(
+            self, "Elige la carpeta con los PDF", str(self.ajustes.obtener("ultima_carpeta_pdf"))
+        )
+        if not carpeta:
+            return
+        try:
+            peticion = self._peticion_base()
+        except ErrorDeUso as exc:
+            QMessageBox.warning(self, "Parámetros", str(exc))
+            return
+        peticion.pdf = None  # cada fichero pone el suyo
+        peticion.salida = None  # y cada uno su nombre
+
+        from cola import DialogoCola
+
+        DialogoCola(self, Path(carpeta), peticion).exec()
+
+    def vaciar_cache(self) -> None:
+        """Borra lo guardado de conversiones anteriores."""
+        cuantas, megas = nucleo.tamano_cache()
+        if not cuantas:
+            QMessageBox.information(
+                self,
+                "La caché está vacía",
+                "No hay nada guardado todavía. Se guarda cada lote en cuanto el modelo "
+                "lo devuelve, para no volver a pagarlo si repites la conversión o si "
+                "esta se corta a la mitad.",
+            )
+            return
+        respuesta = QMessageBox.question(
+            self,
+            "Vaciar la caché",
+            f"Hay {cuantas} conversión(es) guardadas, {megas:.1f} MB.\n\n"
+            "Si la vacías, repetir cualquiera de ellas volverá a costar lo que costó. "
+            "No se borra ninguna presentación.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if respuesta != QMessageBox.StandardButton.Yes:
+            return
+        borradas = nucleo.vaciar_cache()
+        self._al_registrar(f"Caché vaciada: {borradas} conversión(es).")
 
     def ver_historial(self) -> None:
         """Abre el historial de conversiones."""
