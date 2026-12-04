@@ -7,7 +7,7 @@ Aplicación de escritorio en **PySide6/Qt 6** que envuelve el motor de [`pdf-a-p
 | | |
 |---|---|
 | Motor | copia propia en `motor/pdf_a_pptx.py` (ver [convenciones](#convención-app-autocontenida)) |
-| Interfaz | `ventana.py` (ventana y menús) + `dialogos.py` (preferencias, nueva plantilla, bloques, historial, acerca de) + `repaso.py` (repaso del guion) + `galeria.py` (figuras del PDF) + `cola.py` (convertir una carpeta) + `editor_plantilla.py` (editor de plantillas) |
+| Interfaz | `ventana.py` (ventana) y sus mezclas `ventana_*.py` (formulario, menús, valores, perfiles, acciones, previsión, conversión, estado) + `dialogos.py` (preferencias, nueva plantilla, bloques, historial, acerca de) + `repaso.py` (repaso del guion) + `galeria.py` (figuras del PDF) + `cola.py` (convertir una carpeta) + `editor_plantilla.py` (editor de plantillas) |
 | Trabajo en segundo plano | `trabajador.py` (`QThread`, cancelable; también el rehacer de una diapositiva) |
 | Preferencias y clave de API | `ajustes.py` (`QSettings` + Llavero de macOS) |
 | Colores y tema | `estilo.py` (derivados de la paleta del sistema: claro y oscuro) |
@@ -61,7 +61,16 @@ Esta carpeta lleva **su propia copia** del motor (`motor/pdf_a_pptx.py`), igual 
 ```
 pdf-a-pptx/
 ├── main.py                  ← punto de entrada (F5 en VS Code)
-├── ventana.py                ← ventana principal, menús, formulario de parámetros
+├── ventana.py                ← ventana principal: arranque, geometría, arrastrar y soltar (226 líneas)
+├── ventana_formulario.py    ← construye los paneles del formulario y la columna de trabajo
+├── ventana_menus.py          ← la barra de menús
+├── ventana_valores.py       ← guardar y cargar el formulario, color, plantillas
+├── ventana_perfiles.py       ← perfiles de redacción, claves de API, idioma
+├── ventana_acciones.py       ← abrir, copiar, carpetas y diálogos
+├── ventana_prevision.py     ← previsión de coste y tiempo, avisos de coste
+├── ventana_conversion.py   ← lanzar la conversión y seguirla por señales
+├── ventana_estado.py          ← tema, línea de estado y reloj
+├── ventana_comun.py          ← versión, nombres fijos y anchos de campo
 ├── dialogos.py                ← preferencias · nueva plantilla · acerca de
 ├── repaso.py                   ← panel para corregir el guion antes de montarlo
 ├── galeria.py                   ← galería de figuras del PDF: descartar, elegir y recortar

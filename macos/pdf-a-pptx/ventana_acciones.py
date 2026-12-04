@@ -1,0 +1,320 @@
+"""
+Acciones de menú y botones que no lanzan una conversión: abrir, copiar, carpetas, diálogos.
+
+Se mezcla en `Ventana` (ventana.py); todos los métodos usan `self` de la ventana.
+"""
+
+from __future__ import annotations
+
+import platform
+import subprocess
+from pathlib import Path
+
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import (
+    QDesktopServices,
+)
+from PySide6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QMessageBox,
+)
+
+import ajustes as aj
+import diagnostico
+from dialogos import (
+    DialogoBloques,
+    DialogoHistorial,
+    DialogoPreferencias,
+)
+from galeria import DialogoGaleria
+from motor import ErrorDeUso, analizar_pdf
+from motor import pdf_a_pptx as nucleo
+
+
+from ventana_comun import VERSION
+
+
+class AccionesMixin:
+    """Acciones de menú y botones que no lanzan una conversión: abrir, copiar, carpetas, diálogos."""
+
+    def abrir_pdf(self) -> None:
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Elige un PDF", str(self.ajustes.obtener("ultima_carpeta_pdf")), "Documentos PDF (*.pdf)"
+        )
+        if ruta:
+            self.cargar_pdf(Path(ruta))
+
+    def cargar_pdf(self, ruta: Path) -> None:
+        """Pone el PDF en el formulario y enseña sus datos."""
+        self._poner_ruta(self.campo_pdf, str(ruta))
+        self._al_cambiar_pdf()
+
+    def _al_cambiar_pdf(self) -> None:
+        texto = self.campo_pdf.text().strip()
+        if texto != getattr(self, "_pdf_anterior", None):
+            # Las figuras descartadas eran de aquel documento, no de este.
+            self.figuras_excluidas.clear()
+            self.figuras_elegidas.clear()
+            self.bloques.clear()
+            self._actualizar_resumen_bloques()
+            self._pdf_anterior = texto
+        if not texto:
+            self._info_pdf = None
+            self._pintar_info_pdf("Ningún PDF elegido todavía.", "atenuado")
+            self._actualizar_prevision()
+            self._actualizar_boton_galeria()
+            return
+        ruta = Path(texto).expanduser()
+        if ruta.is_file():
+            # En macOS esto pone el icono del documento en la barra de título.
+            self.setWindowFilePath(str(ruta))
+            self.setWindowTitle(f"PDF a PPTX — {ruta.name}")
+            self.ajustes.fijar("ultima_carpeta_pdf", str(ruta.parent))
+        if not self.campo_nombre.text().strip():
+            self.campo_nombre.setText(ruta.with_suffix(".pptx").name)
+        try:
+            info = analizar_pdf(ruta, self.campo_contrasena.text() or None)
+        except ErrorDeUso as exc:
+            self._info_pdf = None
+            self._pintar_info_pdf(f"⚠ {exc}", "error")
+            self._actualizar_prevision()
+            self._actualizar_boton_galeria()
+            return
+        self._info_pdf = info
+        resumen = (
+            f"{info.paginas} páginas · {info.megabytes:.1f} MB · "
+            f"~{info.caracteres_por_pagina:.0f} caracteres por página"
+        )
+        if info.parece_escaneado:
+            self._pintar_info_pdf(resumen + " · parece escaneado, se leerá como imagen", "aviso")
+        else:
+            self._pintar_info_pdf(resumen, "exito")
+        self.ajustes.anotar_reciente(ruta)
+        self._actualizar_prevision()
+        self._actualizar_boton_galeria()
+
+    def _actualizar_boton_galeria(self, *_) -> None:
+        self.boton_galeria.setEnabled(
+            self._info_pdf is not None and self.casilla_figuras.isChecked()
+        )
+
+    def ver_figuras(self) -> None:
+        """Abre la galería para descartar figuras y elegir la buena de cada página."""
+        texto = self.campo_pdf.text().strip()
+        if not texto:
+            return
+        try:
+            paginas = self._rango_paginas()
+        except ErrorDeUso as exc:
+            QMessageBox.warning(self, "Parámetros", str(exc))
+            return
+        dialogo = DialogoGaleria(
+            self,
+            Path(texto).expanduser(),
+            self.campo_contrasena.text() or None,
+            paginas,
+            self.figuras_excluidas,
+            self.figuras_elegidas,
+        )
+        if not dialogo.exec():
+            return
+        self.figuras_excluidas = dialogo.excluidas()
+        self.figuras_elegidas = dialogo.elegidas()
+        self._contar_figuras_elegidas()
+
+    def convertir_carpeta(self) -> None:
+        """Convierte todos los PDF de una carpeta con los parámetros de ahora."""
+        if self._ocupado():
+            return
+        carpeta = QFileDialog.getExistingDirectory(
+            self, "Elige la carpeta con los PDF", str(self.ajustes.obtener("ultima_carpeta_pdf"))
+        )
+        if not carpeta:
+            return
+        try:
+            peticion = self._peticion_base()
+        except ErrorDeUso as exc:
+            QMessageBox.warning(self, "Parámetros", str(exc))
+            return
+        peticion.pdf = None  # cada fichero pone el suyo
+        peticion.salida = None  # y cada uno su nombre
+
+        from cola import DialogoCola
+
+        DialogoCola(self, Path(carpeta), peticion).exec()
+
+    def vaciar_cache(self) -> None:
+        """Borra lo guardado de conversiones anteriores."""
+        cuantas, megas = nucleo.tamano_cache()
+        if not cuantas:
+            QMessageBox.information(
+                self,
+                "La caché está vacía",
+                "No hay nada guardado todavía. Se guarda cada lote en cuanto el modelo "
+                "lo devuelve, para no volver a pagarlo si repites la conversión o si "
+                "esta se corta a la mitad.",
+            )
+            return
+        respuesta = QMessageBox.question(
+            self,
+            "Vaciar la caché",
+            f"Hay {cuantas} conversión(es) guardadas, {megas:.1f} MB.\n\n"
+            "Si la vacías, repetir cualquiera de ellas volverá a costar lo que costó. "
+            "No se borra ninguna presentación.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if respuesta != QMessageBox.StandardButton.Yes:
+            return
+        borradas = nucleo.vaciar_cache()
+        self._al_registrar(f"Caché vaciada: {borradas} conversión(es).")
+
+    def editar_plantilla(self) -> None:
+        """Abre el editor con la plantilla que está puesta ahora."""
+        from editor_plantilla import DialogoEditorPlantilla
+
+        try:
+            plantilla = nucleo.cargar_plantilla(self.combo_plantilla.currentText())
+        except ErrorDeUso as exc:
+            QMessageBox.warning(self, "Plantilla", str(exc))
+            return
+        dialogo = DialogoEditorPlantilla(self, plantilla)
+        if not dialogo.exec() or dialogo.guardada is None:
+            return
+        nombre = dialogo.guardada.stem
+        self._al_registrar(f"Plantilla «{nombre}» guardada en {dialogo.guardada}")
+        self.recargar_plantillas()
+        posicion = self.combo_plantilla.findText(nombre)
+        if posicion >= 0:
+            self.combo_plantilla.setCurrentIndex(posicion)
+
+    def ver_historial(self) -> None:
+        """Abre el historial de conversiones."""
+        DialogoHistorial(self).exec()
+
+    def elegir_bloques(self) -> None:
+        """Abre el diálogo de bloques temáticos y guarda lo que se decida."""
+        texto = self.campo_pdf.text().strip()
+        dialogo = DialogoBloques(
+            self,
+            Path(texto).expanduser() if texto else None,
+            self.campo_contrasena.text() or None,
+            self.bloques,
+        )
+        if not dialogo.exec():
+            return
+        self.bloques = dialogo.bloques()
+        self._actualizar_resumen_bloques()
+        if self.bloques:
+            self._al_registrar(f"Bloques fijados ({len(self.bloques)}): " + " · ".join(self.bloques))
+        else:
+            self._al_registrar("Bloques: los decide el modelo.")
+
+    def abrir_carpeta_plantillas(self) -> None:
+        carpeta = self.ajustes.carpeta("carpeta_plantillas")
+        if carpeta is None or not carpeta.is_dir():
+            QMessageBox.information(
+                self,
+                "Plantillas",
+                "No has elegido ninguna carpeta de plantillas, así que se usan "
+                "las que vienen con el programa.\n\nPara añadir las tuyas, "
+                "elige una carpeta en Preferencias → Carpetas.",
+            )
+            return
+        self._abrir_en_finder(carpeta)
+
+    def _carpeta_de_partida(self) -> str:
+        """Por dónde empiezan los diálogos de fichero: lo que haya más a mano."""
+        for candidata in (
+            self.campo_carpeta.text().strip(),
+            str(Path(self.campo_pdf.text().strip()).expanduser().parent)
+            if self.campo_pdf.text().strip()
+            else "",
+        ):
+            if candidata and Path(candidata).expanduser().is_dir():
+                return candidata
+        return ""
+
+    def abrir_carpeta_salidas(self) -> None:
+        escrita = self.campo_carpeta.text().strip()
+        if not escrita:
+            # Sin carpeta fija, la presentación va junto a su PDF: se abre esa.
+            pdf = self.campo_pdf.text().strip()
+            if not pdf:
+                QMessageBox.information(
+                    self,
+                    "Carpeta",
+                    "No hay carpeta de salidas, así que cada presentación se "
+                    "guarda junto a su PDF. Elige un PDF y vuelve a intentarlo.",
+                )
+                return
+            escrita = str(Path(pdf).expanduser().parent)
+        carpeta = Path(escrita).expanduser()
+        if not carpeta.is_dir():
+            QMessageBox.information(
+                self, "Carpeta", f"Todavía no existe:\n{carpeta}\n\nSe crea al guardar la primera."
+            )
+            return
+        self._abrir_en_finder(carpeta)
+
+    def abrir_resultado(self) -> None:
+        if self.ultima_salida and self.ultima_salida.is_file():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.ultima_salida)))
+
+    def mostrar_en_finder(self) -> None:
+        if not (self.ultima_salida and self.ultima_salida.is_file()):
+            QMessageBox.information(self, "Finder", "Todavía no hay ninguna presentación generada.")
+            return
+        if platform.system() == "Darwin":
+            subprocess.run(["/usr/bin/open", "-R", str(self.ultima_salida)], check=False)
+        else:
+            self._abrir_en_finder(self.ultima_salida.parent)
+
+    @staticmethod
+    def _abrir_en_finder(carpeta: Path) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(carpeta)))
+
+    def _abrir_doc(self, relativo: str) -> None:
+        # Empaquetada, los manuales viajan dentro del .app; sin empaquetar
+        # están junto al programa. Se miran los dos sitios: así la ayuda
+        # funciona igual desde VS Code que desde ~/Applications.
+        for carpeta in (aj.carpeta_de_recursos(), self.carpeta_app):
+            ruta = carpeta / relativo
+            if ruta.is_file():
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(ruta)))
+                return
+        QMessageBox.information(
+            self,
+            "Ayuda",
+            f"No encuentro {relativo}.\n\nSi has construido la app tú, "
+            "vuelve a construirla con ./construir_app.sh: los manuales van dentro.",
+        )
+
+    def preferencias(self) -> None:
+        dialogo = DialogoPreferencias(self, self.ajustes, self.carpeta_app)
+        if dialogo.exec():
+            elegida = self.ajustes.carpeta("carpeta_salidas")
+            self._poner_ruta(self.campo_carpeta, str(elegida) if elegida else "")
+            self.recargar_plantillas()
+            self.recargar_claves()
+
+    def copiar_orden(self) -> None:
+        """Pone en el portapapeles la orden de terminal equivalente."""
+        QApplication.clipboard().setText(self._orden_equivalente())
+        self.statusBar().showMessage("Orden copiada al portapapeles", 4000)
+
+    def copiar_registro(self) -> None:
+        QApplication.clipboard().setText(self.registro.toPlainText())
+        self.statusBar().showMessage("Registro copiado", 4000)
+
+    def copiar_diagnostico(self) -> None:
+        """Versiones, sistema y registro, listos para pegar en un correo."""
+        texto = diagnostico.texto_diagnostico(
+            VERSION, self.registro.toPlainText(), nucleo.VERSION
+        )
+        QApplication.clipboard().setText(texto)
+        self.statusBar().showMessage("Diagnóstico copiado al portapapeles", 4000)
+
+    def registro_limpiar(self) -> None:
+        self.registro.clear()

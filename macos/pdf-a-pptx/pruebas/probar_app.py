@@ -1699,6 +1699,49 @@ def _revisar_dependencias_e_idioma() -> None:
     v.close()
 
 
+def _revisar_estructura_de_la_ventana() -> None:
+    """`Ventana` troceada en mezclas: nada duplicado, nada sin dueño, ventana pequeña."""
+    print("\n26) Estructura de la ventana")
+    import ast
+
+    carpeta = APP
+    ficheros = sorted(carpeta.glob("ventana_*.py"))
+    nombres = {f.stem for f in ficheros}
+    comprobar(
+        nombres >= {"ventana_formulario", "ventana_menus", "ventana_valores", "ventana_perfiles",
+                    "ventana_acciones", "ventana_prevision", "ventana_conversion", "ventana_estado",
+                    "ventana_comun"},
+        f"están todas las mezclas ({sorted(nombres)})",
+    )
+    duenos: dict[str, list[str]] = {}
+    for f in ficheros:
+        if f.stem == "ventana_comun":
+            continue
+        for nodo in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(nodo, ast.ClassDef):
+                for m in nodo.body:
+                    if isinstance(m, ast.FunctionDef):
+                        duenos.setdefault(m.name, []).append(f.stem)
+    repetidos = {k: v for k, v in duenos.items() if len(v) > 1}
+    comprobar(not repetidos, f"ningún método está en dos mezclas ({repetidos})")
+
+    from ventana import Ventana
+
+    propios = {m.name for nodo in ast.walk(ast.parse((carpeta / "ventana.py").read_text(encoding="utf-8")))
+               if isinstance(nodo, ast.ClassDef) for m in nodo.body if isinstance(m, ast.FunctionDef)}
+    tapados = propios & set(duenos)
+    comprobar(not tapados, f"ventana.py no repite métodos de las mezclas ({tapados})")
+    largo = len((carpeta / "ventana.py").read_text(encoding="utf-8").splitlines())
+    comprobar(largo < 400, f"ventana.py sigue siendo pequeña ({largo} líneas)")
+    for f in ficheros:
+        n = len(f.read_text(encoding="utf-8").splitlines())
+        comprobar(n < 900, f"{f.name} no pasa de 900 líneas ({n})")
+    for nombre in duenos:
+        comprobar(hasattr(Ventana, nombre), f"Ventana tiene «{nombre}»") if nombre in (
+            "convertir", "cancelar", "copiar_diagnostico", "_peticion_base", "_poner_estado",
+            "_actualizar_prevision", "recargar_perfiles", "_crear_menus", "_grupo_entrada") else None
+
+
 def _revisar_diagnostico() -> None:
     """«Ayuda ▸ Copiar diagnóstico»: versiones, sistema y registro, sin claves."""
     print("\n23) Copiar diagnóstico")
@@ -1992,6 +2035,7 @@ def _revisar_carpetas_opcionales() -> None:
 _revisar_diagnostico()
 _revisar_interfaz()
 _revisar_dependencias_e_idioma()
+_revisar_estructura_de_la_ventana()
 _revisar_ayuda_y_carpetas()
 _revisar_carpetas_opcionales()
 

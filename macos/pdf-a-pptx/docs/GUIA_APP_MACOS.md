@@ -7,7 +7,7 @@ Documento para quien vaya a modificar la app, no para usarla (eso es [`MANUAL_VS
 La app es una envoltura fina de Qt sobre el motor de línea de órdenes. La regla de oro: **la lógica de conversión vive en `motor/pdf_a_pptx.py`, nunca en la interfaz**. `ventana.py` solo recoge parámetros y pinta resultados; `trabajador.py` es el único puente entre los dos mundos.
 
 ```
-ventana.py (Qt, hilo de interfaz)
+ventana.py + ventana_*.py (Qt, hilo de interfaz)
     │  crea una Peticion y la pasa a…
     ▼
 trabajador.py: Trabajador (QObject, se mueve a un QThread)
@@ -116,6 +116,28 @@ contraste en los dos temas, así que un color nuevo que no se lea hace fallar
 datos del PDF (verde si está bien, ámbar si parece escaneado, rojo si falla),
 barra de progreso y, sobre todo, el registro: los pasos `→` en el color de
 acento, los `✓` en verde, los `⚠`/`■` en ámbar y los `✖` en rojo.
+
+## 6 bis. `Ventana` está troceada en mezclas
+
+`ventana.py` solo arranca, coloca y cierra la ventana (226 líneas); el resto vive en
+ocho mezclas (`ventana_formulario`, `_menus`, `_valores`, `_perfiles`, `_acciones`,
+`_prevision`, `_conversion`, `_estado`) más `ventana_comun` (versión, nombres fijos y
+anchos). Cada una agrupa los métodos de UNA responsabilidad y se mezcla en
+`class Ventana(FormularioMixin, …, QMainWindow)`.
+
+Son **mezclas y no paneles con estado propio** a propósito. Los widgets siguen
+colgando de la ventana (`self.campo_pdf`, `self.combo_modelo`…), así que un método
+de `ventana_conversion` lee los campos igual que antes y ningún método ni prueba
+necesita saber en qué fichero vive lo que usa. Convertir cada panel en un widget con
+sus propias señales sería más limpio, pero obliga a reescribir cómo se leen y se
+guardan todos los valores (`_cargar_valores`, `_guardar_valores`, `_peticion_base`) a
+la vez; con las pruebas actuales se puede hacer panel a panel, no de golpe.
+
+Dos reglas para no estropearlo: un método va en la mezcla de su responsabilidad (y la
+prueba 26 comprueba que **ningún nombre se repite entre mezclas**, porque con
+herencia múltiple el segundo taparía al primero sin avisar); y lo que usen varias
+mezclas (constantes, `_fuente_monoespaciada`) va en `ventana_comun.py`, no en
+`ventana.py`, para no crear importaciones circulares.
 
 ## 7. El formulario cabe entero en la ventana inicial
 

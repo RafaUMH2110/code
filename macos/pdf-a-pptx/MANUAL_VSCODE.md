@@ -66,7 +66,7 @@ Desde la propia app: *Archivo → Preferencias… → Clave de API → Guardar e
 
 **Dónde está cada cosa** (ver también [`docs/GUIA_APP_MACOS.md`](docs/GUIA_APP_MACOS.md)):
 
-- **Añadir un parámetro nuevo al formulario:** el widget va en `ventana.py` (método `_panel_parametros`), su valor por defecto en `ajustes.POR_DEFECTO`, su lectura/escritura en `_cargar_valores`/`_guardar_valores`, y su paso al motor en `Peticion` (`trabajador.py`) y en `Trabajador._configuracion`.
+- **Añadir un parámetro nuevo al formulario:** el widget va en `ventana_formulario.py` (el método `_grupo_…` del panel que toque), su valor por defecto en `ajustes.POR_DEFECTO`, su lectura/escritura en `_cargar_valores`/`_guardar_valores` (`ventana_valores.py`), y su paso al motor en `Peticion` (`trabajador.py`) y en `Trabajador._configuracion`.
 - **Cambiar el comportamiento de la conversión:** eso vive en el motor (`motor/pdf_a_pptx.py`), no en la interfaz. Cámbialo primero en [`pdf-a-pptx/pdf_a_pptx.py`](../../pdf-a-pptx/pdf_a_pptx.py) (la versión de línea de órdenes) y luego cópialo aquí — ver la tarea del §4.
 - **Añadir un diálogo:** `dialogos.py`.
 - **Plantillas incorporadas:** `motor/plantillas/*.json`. Se cargan también las de la carpeta configurada en Preferencias (por defecto, `/Users/rafa/Programas/tmp/plantillas_pptx`).
@@ -91,7 +91,7 @@ VS Code con la app empaquetada.
 
 **Atajos de depuración:** `F5` iniciar/continuar · `Ctrl+F5` ejecutar sin depurar · `F9` punto de interrupción · `F10`/`F11` paso por encima/al interior · `Shift+F5` detener.
 
-**Flujo típico:** pon un punto de interrupción en `Trabajador._convertir` o en el manejador de una señal en `ventana.py`, pulsa `F5`, arrastra un PDF a la ventana y usa la app con normalidad; VS Code se detiene al llegar a esa línea.
+**Flujo típico:** pon un punto de interrupción en `Trabajador._convertir` o en el manejador de una señal en `ventana_conversion.py`, pulsa `F5`, arrastra un PDF a la ventana y usa la app con normalidad; VS Code se detiene al llegar a esa línea.
 
 ---
 
