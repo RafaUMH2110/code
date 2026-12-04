@@ -1814,8 +1814,11 @@ class Ventana(QMainWindow):
     def _al_paso(self, descripcion: str, hechos: int, total: int) -> None:
         self.barra.setRange(0, max(total, hechos))
         self.barra.setValue(hechos)
-        self.barra.setFormat(f"%p% · {descripcion}")
-        self._poner_estado(descripcion, "acento")
+        # En la columna de Convertir la etiqueta se lee con mayúscula inicial
+        # («Lote 1/3 …»); en la barra inferior y en el registro va tal cual.
+        visible = descripcion[:1].upper() + descripcion[1:]
+        self.barra.setFormat(f"%p% · {visible}")
+        self._poner_estado(visible, "acento")
         self.statusBar().showMessage(descripcion)
 
     @Slot(dict)
