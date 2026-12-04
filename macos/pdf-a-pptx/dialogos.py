@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QHeaderView,
+    QDoubleSpinBox,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -258,12 +259,19 @@ class DialogoPreferencias(QDialog):
         self.abrir_al_terminar = QCheckBox("Abrir la presentación al terminar")
         self.abrir_al_terminar.setChecked(bool(self.ajustes.obtener("abrir_al_terminar")))
 
-        estilo.acortar(self.effort, self.max_tokens)
+        # Avisos de coste: cero = sin aviso. El valor se compara con el extremo
+        # alto de la previsión, así que avisa antes de pasarse, no después.
+        self.aviso_coste = self._campo_dolares("aviso_coste")
+        self.aviso_coste_mes = self._campo_dolares("aviso_coste_mes")
+
+        estilo.acortar(self.effort, self.max_tokens, self.aviso_coste, self.aviso_coste_mes)
         formulario.addRow("Modelo:", self.modelo)
         formulario.addRow("Esfuerzo:", self.effort)
         formulario.addRow("Máx. tokens por llamada:", self.max_tokens)
         formulario.addRow(self.ayuda_modelo)
         formulario.addRow(self.abrir_al_terminar)
+        formulario.addRow("Avisar si una conversión pasa de:", self.aviso_coste)
+        formulario.addRow("Avisar si el mes pasa de:", self.aviso_coste_mes)
         nota = QLabel(
             "En los modelos 5.x el esfuerzo sustituye a «temperature», que la API eliminó."
         )
@@ -271,6 +279,17 @@ class DialogoPreferencias(QDialog):
         estilo.atenuar(nota)
         formulario.addRow(nota)
         return pagina
+
+    def _campo_dolares(self, clave: str) -> QDoubleSpinBox:
+        """Un campo de dólares donde 0 se lee «Sin aviso»."""
+        campo = QDoubleSpinBox()
+        campo.setDecimals(2)
+        campo.setRange(0.0, 9999.0)
+        campo.setSingleStep(0.5)
+        campo.setSuffix(" $")
+        campo.setSpecialValueText("Sin aviso")
+        campo.setValue(float(self.ajustes.obtener(clave)))
+        return campo
 
     def _actualizar_limite_modelo(self, *_) -> None:
         """Enseña el tope de salida del modelo elegido y ajusta el campo."""
@@ -369,6 +388,8 @@ class DialogoPreferencias(QDialog):
                 "effort": voc.valor(self.effort),
                 "max_tokens": self.max_tokens.value(),
                 "abrir_al_terminar": self.abrir_al_terminar.isChecked(),
+                "aviso_coste": self.aviso_coste.value(),
+                "aviso_coste_mes": self.aviso_coste_mes.value(),
             }
         )
         self.accept()

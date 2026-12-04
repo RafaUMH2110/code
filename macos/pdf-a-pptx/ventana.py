@@ -4,7 +4,7 @@ Ventana principal: formulario de parámetros, registro y menús.
 La ventana no sabe convertir nada: recoge los parámetros, se los pasa a un
 `Trabajador` en otro hilo y va enseñando lo que este le cuenta por señales.
 
-El formulario va en **dos columnas** (qué convertir y dónde · cómo convertirlo)
+El formulario va en **dos columnas** (qué convertir, con qué aspecto y dónde dejarlo · con qué modelo y qué debe decir)
 para que todo quepa en la ventana sin tener que desplazarse, que es el tamaño
 en el que se abre. Los colores no se escriben aquí: salen de `estilo.py`, que
 los adapta al tema claro u oscuro del sistema.
@@ -116,6 +116,9 @@ class Ventana(QMainWindow):
         # el estado cada segundo para que se vea el tiempo transcurrido.
         self._t_inicio: float | None = None
         self._acumulado = 0.0  # segundos de tramos anteriores (antes del repaso)
+        self._avance: tuple[int, int] | None = None  # (pasos hechos, pasos totales)
+        self._cache_historial: tuple[float, list[Any]] = (-1.0, [])
+        self._avisos_coste: list[str] = []
         self._reloj = QTimer(self)
         self._reloj.setInterval(1000)
         self._reloj.timeout.connect(lambda: self._poner_estado(*self._ultimo_estado))
@@ -178,6 +181,38 @@ class Ventana(QMainWindow):
         self.etiqueta_clave = QLabel()
         estilo.atenuar(self.etiqueta_clave)
         self.statusBar().addPermanentWidget(self.etiqueta_clave)
+        self._accesibilidad()
+
+    def _accesibilidad(self) -> None:
+        """
+        Nombres para lector de pantalla (VoiceOver) en lo que Qt no puede deducir.
+
+        Los campos con etiqueta («Modelo:») ya la toman como nombre a través
+        del `buddy` del formulario. Aquí van los que no tienen etiqueta propia:
+        campos que comparten fila con un botón, el registro y la barra de
+        progreso. También se indica el atajo en los botones principales, para
+        quien no mira el menú.
+        """
+        nombres = {
+            self.campo_pdf: "PDF de entrada",
+            self.campo_carpeta: "Carpeta donde se guardan las presentaciones",
+            self.spin_preguntas: "Preguntas de repaso por bloque",
+            self.registro: "Registro de la conversión",
+            self.barra: "Progreso de la conversión",
+        }
+        for widget, nombre in nombres.items():
+            widget.setAccessibleName(nombre)
+        self.estado.setAccessibleName("Estado de la conversión")
+        self.prevision.setAccessibleName("Previsión de coste y tiempo")
+
+        def con_atajo(boton: QPushButton, texto: str, atajo: str) -> None:
+            nativo = QKeySequence(atajo).toString(QKeySequence.SequenceFormat.NativeText)
+            boton.setToolTip(f"{texto} ({nativo})")
+
+        con_atajo(self.boton_convertir, "Convertir el PDF", "Ctrl+R")
+        con_atajo(self.boton_cancelar, "Cancelar la conversión en marcha", "Ctrl+.")
+        nativo = QKeySequence("Ctrl+Shift+R").toString(QKeySequence.SequenceFormat.NativeText)
+        self.boton_guion.setToolTip(self.boton_guion.toolTip() + f" ({nativo})")
 
     def _formulario(self) -> QFormLayout:
         """Un QFormLayout con el mismo reparto de espacio en todos los grupos."""
@@ -235,8 +270,8 @@ class Ventana(QMainWindow):
         """
         Columna izquierda: todo lo configurable, en dos columnas de grupos.
 
-        Izquierda, «qué convertir, dónde dejarlo y qué debe decir»; derecha,
-        «con qué modelo y con qué aspecto». Va dentro de un área con barra de
+        Izquierda, «qué convertir, con qué aspecto y dónde dejarlo»; derecha,
+        «con qué modelo y qué debe decir». Va dentro de un área con barra de
         desplazamiento por si alguien encoge mucho la ventana, pero al tamaño
         en que se abre no hace falta usarla.
         """
@@ -247,11 +282,11 @@ class Ventana(QMainWindow):
 
         # Dos columnas independientes: así cada grupo conserva su altura
         # natural y se apilan desde arriba, en vez de estirarse para igualar
-        # filas. El reparto busca que las dos midan parecido: «Contenido»
-        # creció con el encargo y los perfiles, y se fue a la primera.
+        # filas. El reparto busca que las dos midan parecido (unos 780 px cada
+        # una): «Contenido» creció con el encargo y los perfiles y es el grupo más alto.
         for grupos in (
-            (self._grupo_entrada(), self._grupo_salida(), self._grupo_contenido()),
-            (self._grupo_modelo(), self._grupo_diseno()),
+            (self._grupo_entrada(), self._grupo_diseno(), self._grupo_salida()),
+            (self._grupo_modelo(), self._grupo_contenido()),
         ):
             columna = QVBoxLayout()
             columna.setSpacing(14)
@@ -712,7 +747,11 @@ class Ventana(QMainWindow):
         color = estilo.atenuado(self) if tono == "atenuado" else estilo.color(tono, self)
         visible = texto
         if self._t_inicio is not None:
-            visible += f" · {self._tiempo(self._segundos_activos())}"
+            activos = self._segundos_activos()
+            visible += f" · {self._tiempo(activos)}"
+            restante = self._restante(activos)
+            if restante:
+                visible += f" · quedan {restante}"
         self.estado.setText(
             f'<span style="color:{color.name()}">●</span> '
             f'<span style="color:{estilo.atenuado(self).name()}">{html.escape(visible)}</span>'
@@ -730,6 +769,31 @@ class Ventana(QMainWindow):
             return f"{minutos} min {seg:02d} s"
         return f"{seg} s"
 
+    @staticmethod
+    def _aproximado(segundos: float) -> str:
+        """«~40 s», «~3 min», «~1 h 20 min»: un orden de magnitud, no un cronómetro."""
+        if segundos < 45:
+            return f"~{max(5, round(segundos / 5) * 5)} s"
+        minutos = max(1, round(segundos / 60))
+        if minutos < 90:
+            return f"~{minutos} min"
+        horas, resto = divmod(minutos, 60)
+        return f"~{horas} h {resto:02d} min"
+
+    def _restante(self, activos: float) -> str:
+        """
+        Lo que queda, según lo que se ha tardado en cada paso hasta ahora.
+
+        Se calcula con el ritmo real de ESTA conversión, así que es más fiable
+        que cualquier media; hasta que no hay un paso hecho no se dice nada.
+        """
+        if self._avance is None:
+            return ""
+        hechos, total = self._avance
+        if hechos < 1 or total <= hechos:
+            return ""
+        return self._aproximado(activos / hechos * (total - hechos))
+
     def _segundos_activos(self) -> float:
         """Lo acumulado en tramos anteriores más el tramo en curso."""
         tramo = time.monotonic() - self._t_inicio if self._t_inicio is not None else 0.0
@@ -745,6 +809,7 @@ class Ventana(QMainWindow):
         """
         self._acumulado = self._segundos_activos()
         self._t_inicio = None
+        self._avance = None
         self._reloj.stop()
 
     def _parar_reloj(self) -> str:
@@ -753,6 +818,7 @@ class Ventana(QMainWindow):
         self._reloj.stop()
         self._t_inicio = None
         self._acumulado = 0.0
+        self._avance = None
         return self._tiempo(total)
 
     def _pintar_info_pdf(self, texto: str, tono: str) -> None:
@@ -792,7 +858,9 @@ class Ventana(QMainWindow):
         archivo.addAction(self._accion("Construir desde un guion…", self.desde_guion, "Ctrl+Shift+O"))
         archivo.addSeparator()
         archivo.addAction(self._accion("Abrir la carpeta de salidas", self.abrir_carpeta_salidas))
-        archivo.addAction(self._accion("Mostrar el resultado en el Finder", self.mostrar_en_finder))
+        archivo.addAction(
+            self._accion("Mostrar el resultado en el Finder", self.mostrar_en_finder, "Ctrl+Shift+J")
+        )
         archivo.addSeparator()
         archivo.addAction(
             self._accion("Historial de conversiones…", self.ver_historial, "Ctrl+Shift+H")
@@ -806,8 +874,8 @@ class Ventana(QMainWindow):
 
         edicion = barra.addMenu("&Edición")
         edicion.addAction(self._accion("Copiar la orden equivalente", self.copiar_orden, "Ctrl+Shift+C"))
-        edicion.addAction(self._accion("Copiar el registro", self.copiar_registro))
-        edicion.addAction(self._accion("Limpiar el registro", self.registro_limpiar))
+        edicion.addAction(self._accion("Copiar el registro", self.copiar_registro, "Ctrl+Shift+L"))
+        edicion.addAction(self._accion("Limpiar el registro", self.registro_limpiar, "Ctrl+K"))
         edicion.addSeparator()
         edicion.addAction(self._accion("Restablecer los parámetros", self.restablecer_parametros))
 
@@ -1260,7 +1328,82 @@ class Ventana(QMainWindow):
             barato = self._modelo_mas_barato(estimacion, cfg.modelo)
             if barato:
                 texto += f" ({barato})"
+        duracion = self._duracion_prevista(estimacion.paginas, cfg.modelo)
+        if duracion:
+            texto += f" · {duracion} según tu historial"
+        dolares = estimacion.coste(cfg.modelo)
+        self._avisos_coste = self._calcular_avisos(
+            None if dolares is None else dolares * nucleo.HORQUILLA[1]
+        )
+        if self._avisos_coste:
+            texto += " · ⚠ " + " · ".join(self._avisos_coste)
         self.prevision.setText(texto)
+
+    def _historial(self) -> list[Any]:
+        """El historial, releído solo si el fichero ha cambiado."""
+        try:
+            marca = nucleo.ruta_historial().stat().st_mtime
+        except OSError:
+            return []
+        if marca != self._cache_historial[0]:
+            self._cache_historial = (marca, nucleo.leer_historial())
+        return self._cache_historial[1]
+
+    def _duracion_prevista(self, paginas: int, modelo: str) -> str:
+        """
+        «~2 min»: el ritmo de tus últimas conversiones por el nº de páginas.
+
+        Usa la mediana de segundos por página (resiste a una conversión
+        anormalmente lenta), con el mismo modelo si lo hay. Sin historial no
+        se inventa nada.
+        """
+        validos = [a for a in self._historial() if a.segundos > 0 and a.paginas > 0]
+        mismos = [a for a in validos if a.modelo == modelo]
+        muestra = (mismos or validos)[-10:]
+        if not muestra or paginas <= 0:
+            return ""
+        ritmos = sorted(a.segundos / a.paginas for a in muestra)
+        mediana = ritmos[len(ritmos) // 2]
+        return self._aproximado(mediana * paginas)
+
+    def _calcular_avisos(self, prevision_alta: float | None) -> list[str]:
+        """
+        Los avisos de coste que saltan con esta previsión.
+
+        Se compara el extremo alto de la horquilla: mejor avisar de más que
+        enterarse después. Con un modelo sin tarifa no se puede decir nada.
+        """
+        if prevision_alta is None:
+            return []
+        avisos = []
+        por_conversion = float(self.ajustes.obtener("aviso_coste"))
+        if por_conversion > 0 and prevision_alta > por_conversion:
+            avisos.append(f"pasa de tu aviso de {self._dolares(por_conversion)} por conversión")
+        tope_mes = float(self.ajustes.obtener("aviso_coste_mes"))
+        if tope_mes > 0:
+            _, gastado, _ = nucleo.resumen_de_mes(self._historial())
+            if gastado + prevision_alta > tope_mes:
+                avisos.append(
+                    f"con lo de este mes ({self._dolares(gastado)}) pasaría de {self._dolares(tope_mes)}"
+                )
+        return avisos
+
+    @staticmethod
+    def _dolares(cifra: float) -> str:
+        return f"{cifra:.2f} $".replace(".", ",")
+
+    def _confirmar_coste(self) -> bool:
+        """Si la previsión pasa de un aviso, pide confirmación antes de gastar."""
+        if not self._avisos_coste:
+            return True
+        respuesta = QMessageBox.question(
+            self,
+            "Coste previsto",
+            "Esta conversión " + " y ".join(self._avisos_coste) + ".\n\n"
+            "Es una previsión, no un presupuesto. ¿Continúo?\n"
+            "(Los avisos se cambian en Preferencias → Valores.)",
+        )
+        return respuesta == QMessageBox.StandardButton.Yes
 
     @staticmethod
     def _modelo_mas_barato(estimacion: Any, modelo: str) -> str:
@@ -1753,6 +1896,9 @@ class Ventana(QMainWindow):
             return
         peticion.tarea = tarea
         peticion.pdf = Path(pdf).expanduser()
+        self._actualizar_prevision()  # el historial puede haber cambiado
+        if not self._confirmar_coste():
+            return
         self._guardar_valores()
         self._arrancar(peticion, "Convirtiendo" if tarea == "convertir" else "Generando el guion")
 
@@ -1901,6 +2047,7 @@ class Ventana(QMainWindow):
     def _al_paso(self, descripcion: str, hechos: int, total: int) -> None:
         self.barra.setRange(0, max(total, hechos))
         self.barra.setValue(hechos)
+        self._avance = (hechos, total)
         # Con mayúscula inicial en la columna de Convertir y en la barra
         # inferior («Lote 1/3 …»); en el registro va tal cual.
         visible = descripcion[:1].upper() + descripcion[1:]
@@ -2117,9 +2264,19 @@ class Ventana(QMainWindow):
         # El margen extra no es decorativo: a la anchura real algunas etiquetas
         # envuelven en dos líneas y el formulario crece un poco respecto a lo
         # que pide en frío. Sin ese aire aparecería una barra por doce píxeles.
-        ancho = formulario.width() + 40 + max(390, self.division.sizes()[1])
-        alto = formulario.height() + 85
-        return (max(1390, min(ancho, 1600)), max(820, min(alto, 1000)))
+        panel = max(390, self.division.sizes()[1])
+        ancho = formulario.width() + 40 + panel
+        ancho = max(1390, min(ancho, 1600))
+        # Con el ancho que de verdad va a tener, las etiquetas con ajuste de
+        # línea envuelven y el formulario crece (hasta 60 px según la
+        # tipografía); un margen fijo no vale, así que se le pregunta.
+        contenido = self.area_parametros.widget()
+        ancho_formulario = ancho - 40 - panel
+        contenido.resize(ancho_formulario, formulario.height())
+        contenido.layout().activate()
+        pide = max(formulario.height(), contenido.minimumSizeHint().height(), contenido.height())
+        alto = pide + 85
+        return (ancho, max(820, min(alto, 1000)))
 
     def dragEnterEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
         if evento.mimeData().hasUrls() and any(

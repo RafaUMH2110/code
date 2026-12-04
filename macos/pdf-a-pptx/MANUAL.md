@@ -107,9 +107,9 @@ vez conviene pasar por **Preferencias** (`Cmd+,`) y poner:
 
 La ventana tiene dos columnas:
 
-- **Izquierda, el formulario**: cinco paneles —*PDF de entrada*, *Dónde se
-  guarda*, *Contenido*, *Modelo*, *Diseño*— con todo lo que se puede ajustar. Se
-  desplaza si no cabe.
+- **Izquierda, el formulario**: cinco paneles en dos columnas —*PDF de entrada*,
+  *Diseño* y *Dónde se guarda*, a un lado; *Modelo* y *Contenido*, al otro— con
+  todo lo que se puede ajustar. Se desplaza si no cabe.
 - **Derecha, el trabajo**: los botones, la previsión de coste, el estado, la
   barra de progreso y el registro de lo que va pasando.
 
@@ -234,6 +234,17 @@ modelo, de modo, de rango de páginas o de cupos. Va como horquilla a propósito
 depende de cuánto texto tenga de verdad cada página y de lo que el modelo decida
 escribir. **El coste real sale al terminar.**
 
+Si ya has convertido antes, añade también **cuánto tardará** («~3 min según tu
+historial»): la mediana de segundos por página de tus últimas conversiones (con el
+mismo modelo, si lo hay) por las páginas que vas a procesar. Sin historial no
+inventa nada.
+
+Si has puesto un **aviso de coste** (Preferencias → *Valores por defecto*) y la
+previsión lo supera, lo dice con un «⚠» en la misma línea y, al pulsar
+*Convertir* o *Solo el guion*, **pide confirmación** antes de gastar. Hay dos: por
+conversión, y por mes (suma lo ya gastado este mes, que sale del historial, más
+la previsión). Se compara con el extremo alto de la horquilla. Cero = sin aviso.
+
 **El registro** cuenta lo que va pasando, incluidos los avisos: páginas que no
 han dado diapositiva, diapositivas sin notas, cifras que no cuadran con el PDF.
 Se puede copiar entero desde *Edición*.
@@ -241,8 +252,11 @@ Se puede copiar entero desde *Edición*.
 Empieza con «Inicio: fecha y hora» y acaba con «Fin: fecha y hora · Tiempo
 total», también si se cancela o falla. Mientras convierte, la línea de estado
 (el punto de color de la columna de Convertir) suma el **tiempo transcurrido**
-(«Lote 1/2 (págs. 1-12) · 1 min 05 s») y al terminar deja el total («Listo · 12
+(«Lote 1/2 (págs. 1-12) · 1 min 05 s · quedan ~1 min») y al terminar deja el total («Listo · 12
 diapositivas · tiempo total 1 min 05 s»).
+
+El «quedan ~…» aparece en cuanto hay un paso hecho y se calcula con el ritmo de
+esa misma conversión, no con una media; es una orientación, no un cronómetro.
 
 Con *Repasar el guion antes de montar*, la conversión se parte en dos: las
 consultas al modelo y, después de revisar, el montaje. El tiempo que pasas
@@ -564,7 +578,8 @@ diapositivas y al final del resumen en Markdown. La leyenda por defecto es
 *«Generado con IA · Revisado por el autor»*.
 
 **Valores por defecto.** Modelo, esfuerzo y máximo de tokens con los que arranca
-una conversión nueva, y si **abrir la presentación al terminar**.
+una conversión nueva, si **abrir la presentación al terminar**, y los dos
+**avisos de coste** (por conversión y por mes; «Sin aviso» = desactivados).
 
 Debajo de *Máx. tokens por llamada* aparece lo que admite el modelo elegido y su
 tarifa, igual que en la ventana (§4.4): «claude-sonnet-5-5 admite hasta 128.000
@@ -586,7 +601,7 @@ escribes un identificador que no está en la tabla, el número sale marcado como
 | Convertir una carpeta… | `Cmd+Shift+F` | §7.6 |
 | Construir desde un guion… | `Cmd+Shift+O` | Monta un `.pptx` desde un JSON, sin llamar a la API |
 | Abrir la carpeta de salidas | | En el Finder |
-| Mostrar el resultado en el Finder | | La última presentación |
+| Mostrar el resultado en el Finder | `Cmd+Shift+J` | La última presentación |
 | Historial de conversiones… | `Cmd+Shift+H` | §7.8 |
 | Vaciar la caché… | | §7.9 |
 | Preferencias… | `Cmd+,` | §10 |
@@ -597,8 +612,8 @@ escribes un identificador que no está en la tabla, el número sale marcado como
 | Entrada | Atajo | Qué hace |
 |---|---|---|
 | Copiar la orden equivalente | `Cmd+Shift+C` | La orden de terminal que haría exactamente esto, con la clave oculta. Útil para automatizar o para pedir ayuda. |
-| Copiar el registro | | |
-| Limpiar el registro | | |
+| Copiar el registro | `Cmd+Shift+L` | |
+| Limpiar el registro | `Cmd+K` | |
 | Restablecer los parámetros | | Vuelve a los valores de fábrica |
 
 ### Plantillas
@@ -634,9 +649,18 @@ Este manual, la guía del código, **Copiar diagnóstico** y el «Acerca de». *
 | `Cmd+Shift+R` | Solo el guion |
 | `Cmd+.` | Cancelar |
 | `Cmd+Shift+C` | Copiar la orden equivalente |
+| `Cmd+Shift+L` | Copiar el registro |
+| `Cmd+K` | Limpiar el registro |
+| `Cmd+Shift+J` | Mostrar el resultado en el Finder |
 | `Cmd+Q` | Salir |
 
-En el panel de repaso, `Cmd+Return` monta la presentación.
+En el panel de repaso, `Cmd+Return` monta la presentación. Los botones *Convertir*,
+*Solo el guion* y *Cancelar* enseñan su atajo al pasar el ratón.
+
+**VoiceOver y teclado.** Todos los campos tienen nombre para el lector de pantalla
+(los del formulario toman el de su etiqueta; los demás, uno propio). El
+tabulador recorre la columna izquierda de arriba abajo, luego la derecha y por
+último los botones y el registro.
 
 ---
 

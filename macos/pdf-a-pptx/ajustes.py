@@ -72,6 +72,8 @@ POR_DEFECTO: dict[str, Any] = {
     "claves_llavero": [],  # nombres de las claves guardadas en el llavero
     "recientes": [],
     "abrir_al_terminar": True,
+    "aviso_coste": 0.0,  # avisar si una conversión prevé pasar de X $ (0 = nunca)
+    "aviso_coste_mes": 0.0,  # avisar si el mes pasaría de X $ (0 = nunca)
 }
 
 
@@ -90,6 +92,11 @@ class Ajustes:
         if isinstance(defecto, bool):
             # QSettings puede devolver "true"/"false" como texto.
             return valor if isinstance(valor, bool) else str(valor).lower() in {"true", "1", "sí", "si"}
+        if isinstance(defecto, float):
+            try:
+                return float(str(valor).replace(",", "."))
+            except (TypeError, ValueError):
+                return defecto
         if isinstance(defecto, int):
             try:
                 return int(valor)
