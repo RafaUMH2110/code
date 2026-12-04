@@ -69,6 +69,14 @@ def main() -> int:
     QCoreApplication.setOrganizationDomain("es.umh.isa")
     QCoreApplication.setApplicationName("pdf-a-pptx")
 
+    # El SDK de Anthropic importa OpenTelemetry la primera vez que llama a la API,
+    # y lo haría desde el hilo de trabajo mientras Qt anima la ventana. Se carga
+    # aquí, en el hilo principal y antes de que haya ventana.
+    try:
+        import opentelemetry.propagate  # noqa: F401
+    except Exception:  # noqa: BLE001 - es opcional: sin él, el SDK sigue funcionando
+        pass
+
     aplicacion = QApplication(sys.argv)
     aplicacion.setApplicationDisplayName("PDF a PPTX")
     _traducir_qt(aplicacion)

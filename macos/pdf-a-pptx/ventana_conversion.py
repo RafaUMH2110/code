@@ -249,8 +249,12 @@ class ConversionMixin:
         self.boton_finder.setEnabled(False)
         self._bloquear(True)
         self.barra.setVisible(True)
-        self.barra.setRange(0, 0)  # indeterminada hasta el primer paso
-        self.barra.setFormat("")
+        # Determinada y a cero, no «indeterminada» (rango 0-0): la barra ocupada
+        # de macOS lleva una animación de Qt que, con Python 3.15 y PySide6 6.12,
+        # tumbaba el programa con un fallo de segmento mientras el hilo trabajaba.
+        self.barra.setRange(0, 100)
+        self.barra.setValue(0)
+        self.barra.setFormat("%p% · Empezando")
         self._poner_estado(f"{titulo}…", "acento")
         self.statusBar().showMessage(f"{titulo}…")
 
