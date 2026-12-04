@@ -3876,7 +3876,7 @@ class Estimacion:
         entrada = f"{self.entrada:,}".replace(",", ".")
         salida = f"{self.salida:,}".replace(",", ".")
         cabeza = (
-            f"{self.paginas} página(s) en {self.lotes} Lote(s), modo «{self.modo}» · "
+            f"{self.paginas} página(s) en {self.lotes} lote(s), modo «{self.modo}» · "
             f"~{entrada} tokens de entrada y ~{salida} de salida"
         )
         coste = self.escrito(modelo)
@@ -4766,7 +4766,7 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
         log.info("Caché desactivada: todos los lotes se piden a la API.")
     elif hechos:
         log.info(
-            "⚡ Caché: %d de %d Lote(s) ya estaban hechos y no se vuelven a pedir "
+            "⚡ Caché: %d de %d lote(s) ya estaban hechos y no se vuelven a pedir "
             "(en %s).",
             len(hechos),
             len(lotes),
@@ -4774,14 +4774,14 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
         )
     else:
         log.info(
-            "Caché activada: cada Lote se guarda al terminarlo, así que si esto "
+            "Caché activada: cada lote se guarda al terminarlo, así que si esto "
             "se corta, al repetirlo solo se paga lo que falte."
         )
 
     log.info(
-        "Convirtiendo «%s»: %d páginas en %d Lote(s), modo «%s», modelo %s.",
+        "Convirtiendo «%s»: %d páginas en %d lote(s), modo «%s», modelo %s.",
         info.ruta.name,
-        info.paginas,
+        sum(h - d + 1 for d, h in lotes),
         len(lotes),
         modo,
         cfg.modelo,
@@ -4795,7 +4795,7 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
 
     for n, (desde, hasta) in enumerate(lotes, 1):
         comprobar_cancelacion(cfg)
-        etiqueta = f"Lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
+        etiqueta = f"lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
         if len(guion.diapositivas) >= cfg.max_diapositivas:
             log.info("Alcanzado el máximo de %d diapositivas; dejo el resto del PDF.", cfg.max_diapositivas)
             break

@@ -25,7 +25,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 import motor
 from motor import pdf_a_pptx as nucleo
 
-# Líneas del registro que marcan un paso: «→ Lote 2/5 (págs. 13-24)»
+# Líneas del registro que marcan un paso: «→ lote 2/5 (págs. 13-24)»
 PATRON_PASO = re.compile(r"^→\s*(.+)$")
 
 

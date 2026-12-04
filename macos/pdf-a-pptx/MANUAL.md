@@ -684,7 +684,7 @@ instalada, PowerPoint pondrá otra. La miniatura te avisa de cuáles te faltan a
 
 **La conversión se cortó a la mitad.**
 Vuelve a lanzarla igual: los lotes ya pagados están en la caché y no se repiten
-(§7.9). El registro lo dice al empezar: «⚡ Caché: 2 de 3 Lote(s) ya estaban
+(§7.9). El registro lo dice al empezar: «⚡ Caché: 2 de 3 lote(s) ya estaban
 hechos y no se vuelven a pedir», y cada lote recuperado lleva su «⚡ de la
 caché, sin llamar a la API».
 
