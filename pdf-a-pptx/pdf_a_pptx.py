@@ -69,7 +69,9 @@ try:
     from pptx.enum.dml import MSO_LINE
     from pptx.enum.shapes import MSO_SHAPE
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+    from lxml import etree
     from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.opc.package import Part
     from pptx.oxml.ns import qn
     from pptx.oxml.xmlchemy import OxmlElement
     from pptx.util import Emu, Inches, Pt
@@ -576,6 +578,7 @@ class Config:
     cierre: bool = INCLUIR_CIERRE
     figuras: bool = INCLUIR_FIGURAS
     figuras_hueco: bool = False  # dejar un marco vacío en vez de la imagen
+    figuras_vectoriales: bool = False  # las figuras vectoriales, además, como SVG editable
     # Figuras descartadas a mano en la galería, por su huella. No se usan nunca.
     figuras_excluidas: set[int] = field(default_factory=set)
     # Figura elegida a mano para una página: {página: huella}. Manda sobre la
@@ -2103,6 +2106,7 @@ class Figura:
     puntuacion: float
     huella: int  # huella visual (dHash de 64 bits)
     rotulo: str = ""  # «Figura 3: …», si la lleva
+    caja: Caja | None = None  # la región que ocupa en la página, ya sin el blanco de alrededor
 
 
 Caja = tuple[float, float, float, float]  # (x0, y0, x1, y1) en puntos
@@ -2420,6 +2424,14 @@ def _rasterizar(pagina: Any, region: Caja, dpi: int) -> bytes | None:
 
 
 def _limpiar(datos: bytes, ancho_maximo: int = FIGURA_ANCHO_MAXIMO_PX) -> tuple[bytes, int, int] | None:
+    """Como `_limpiar_con_marco`, sin decir qué trozo se ha conservado."""
+    resultado = _limpiar_con_marco(datos, ancho_maximo)
+    return None if resultado is None else resultado[:3]
+
+
+def _limpiar_con_marco(
+    datos: bytes, ancho_maximo: int = FIGURA_ANCHO_MAXIMO_PX
+) -> tuple[bytes, int, int, tuple[int, int, int, int]] | None:
     """
     Recorta el blanco de alrededor, reduce si es enorme y descarta lo vacío.
 
@@ -2443,21 +2455,20 @@ def _limpiar(datos: bytes, ancho_maximo: int = FIGURA_ANCHO_MAXIMO_PX) -> tuple[
                 return None
 
             margen = max(2, min(img.width, img.height) // 120)
-            img = img.crop(
-                (
-                    max(0, marco[0] - margen),
-                    max(0, marco[1] - margen),
-                    min(img.width, marco[2] + margen),
-                    min(img.height, marco[3] + margen),
-                )
+            conservado = (
+                max(0, marco[0] - margen),
+                max(0, marco[1] - margen),
+                min(img.width, marco[2] + margen),
+                min(img.height, marco[3] + margen),
             )
+            img = img.crop(conservado)
             if img.width > ancho_maximo:
                 alto = max(1, round(img.height * ancho_maximo / img.width))
                 img = img.resize((ancho_maximo, alto), Image.Resampling.LANCZOS)
 
             memoria = io.BytesIO()
             img.save(memoria, format="PNG", optimize=True)
-            return memoria.getvalue(), img.width, img.height
+            return memoria.getvalue(), img.width, img.height, conservado
     except Exception as exc:  # noqa: BLE001 - imagen que Pillow no sabe tratar
         log.debug("No he podido limpiar una figura: %s", exc, exc_info=True)
         return None
@@ -2625,10 +2636,18 @@ def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Fi
         if any(_misma_posicion(_normalizar(region, caja_pagina), marco) for marco in marcos):
             continue
         datos = _rasterizar(pagina, region, dpi=FIGURA_DPI)
-        limpia = _limpiar(datos) if datos else None
+        limpia = _limpiar_con_marco(datos) if datos else None
         if limpia is None:
             continue
-        png, ancho, alto = limpia
+        png, ancho, alto, conservado = limpia
+        # Lo conservado está en píxeles de la región a FIGURA_DPI: de vuelta a puntos.
+        punto = 72.0 / FIGURA_DPI
+        caja_figura: Caja = (
+            region[0] + conservado[0] * punto,
+            region[1] + conservado[1] * punto,
+            region[0] + conservado[2] * punto,
+            region[1] + conservado[3] * punto,
+        )
         huella = _huella(png)
         if any(_parecidas(huella, membrete, tolerancia=4) for membrete in membretes):
             continue  # el logotipo de la cabecera, otra vez
@@ -2642,6 +2661,7 @@ def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Fi
                 puntuacion=_puntuar(region, tipo, rotulo, caja_pagina),
                 huella=huella,
                 rotulo=rotulo,
+                caja=caja_figura,
             )
         )
     figuras.sort(key=lambda f: f.puntuacion, reverse=True)
@@ -2845,6 +2865,68 @@ def recortar_imagen(datos: bytes, recorte: Sequence[float]) -> bytes:
         return datos
 
 
+# El SVG de cada figura que se ha entregado como PNG, por la huella SHA-1 de ese PNG.
+# `imagen_de_pagina` devuelve solo bytes (lo que consume el montaje); el SVG viaja
+# aparte y el montaje lo recoge con `svg_de_figura` si la figura sigue siendo la
+# misma. Si la figura se ha recortado o sustituido, los bytes cambian y el SVG ya
+# no se encuentra: justo lo que se quiere, porque ya no sería la misma imagen.
+_SVG_DE_PNG: dict[str, bytes] = {}
+
+
+def _clave_png(datos: bytes) -> str:
+    return hashlib.sha1(datos).hexdigest()
+
+
+def svg_de_figura(png: bytes) -> bytes | None:
+    """El SVG de esa figura, si se generó al elegirla; None si no hay."""
+    return _SVG_DE_PNG.get(_clave_png(png))
+
+
+def svg_de_region(ruta: Path, numero: int, caja: Caja, contrasena: str | None = None) -> bytes | None:
+    """
+    La región de una página como SVG, con el texto convertido en trazos.
+
+    MuPDF escribe el SVG de la página entera aunque se recorte con la caja de
+    página (83 KB por figura en un apunte sencillo), así que antes de exportar
+    se borra todo lo que queda fuera de la región, en una copia de la página
+    en memoria. Queda en una quinta parte y se ve igual. El texto va como
+    trazos para que no dependa de las fuentes del equipo donde se abra.
+
+    Devuelve None si PyMuPDF falla (la figura seguirá yendo como PNG).
+    """
+    doc = _documento(ruta, contrasena)
+    if doc is None or not 1 <= numero <= doc.page_count:
+        return None
+    try:
+        pymupdf = _pymupdf()  # existe: `_documento` ya lo comprobó
+        copia = pymupdf.open()
+        copia.insert_pdf(doc, from_page=numero - 1, to_page=numero - 1)
+        pagina = copia[0]
+        region = pymupdf.Rect(*caja)
+        pagina_rect = pagina.rect
+        # Un pequeño margen para que el borrado no roce los trazos del borde.
+        conservar = pymupdf.Rect(region.x0 - 3, region.y0 - 3, region.x1 + 3, region.y1 + 3) & pagina_rect
+        for fuera in (
+            pymupdf.Rect(pagina_rect.x0, pagina_rect.y0, pagina_rect.x1, conservar.y0),
+            pymupdf.Rect(pagina_rect.x0, conservar.y1, pagina_rect.x1, pagina_rect.y1),
+            pymupdf.Rect(pagina_rect.x0, conservar.y0, conservar.x0, conservar.y1),
+            pymupdf.Rect(conservar.x1, conservar.y0, pagina_rect.x1, conservar.y1),
+        ):
+            if fuera.width > 0 and fuera.height > 0:
+                pagina.add_redact_annot(fuera)
+        pagina.apply_redactions(
+            images=pymupdf.PDF_REDACT_IMAGE_REMOVE,
+            graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
+            text=pymupdf.PDF_REDACT_TEXT_REMOVE,
+        )
+        pagina.set_cropbox(region)
+        svg = str(pagina.get_svg_image(text_as_path=True))
+    except Exception as exc:  # noqa: BLE001 - la figura seguirá yendo como PNG
+        log.debug("No he podido exportar la figura como SVG: %s", exc, exc_info=True)
+        return None
+    return svg.encode("utf-8") if "<svg" in svg else None
+
+
 def imagen_de_pagina(
     ruta: Path,
     pagina: int,
@@ -2854,6 +2936,7 @@ def imagen_de_pagina(
     preferida: int | None = None,
     propia: str = "",
     recorte: Sequence[float] = (),
+    vectorial: bool = False,
 ) -> bytes | None:
     """
     Mejor figura de una página, en PNG, o None si no hay ninguna aprovechable.
@@ -2869,6 +2952,9 @@ def imagen_de_pagina(
     `propia` es la ruta de una imagen del disco que sustituye a la del PDF: si
     está, no se mira el documento siquiera. `recorte` recorta lo que salga, en
     proporciones de 0 a 1.
+
+    Con `vectorial`, la figura elegida que sea un dibujo vectorial (y no se
+    recorte) deja además su SVG a mano para el montaje: ver `svg_de_figura`.
     """
     if propia:
         datos = cargar_figura_propia(propia)
@@ -2894,6 +2980,10 @@ def imagen_de_pagina(
             figura.alto,
             f" · {figura.rotulo}" if figura.rotulo else "",
         )
+        if vectorial and not recorte and figura.caja and figura.tipo in ("vectorial", "mixta"):
+            svg = svg_de_region(ruta, figura.pagina, figura.caja, contrasena)
+            if svg:
+                _SVG_DE_PNG[_clave_png(figura.datos)] = svg
         return recortar_imagen(figura.datos, recorte) if recorte else figura.datos
     return None
 
@@ -5191,6 +5281,7 @@ class ConstructorPptx:
 
         self.numero: int = 0  # número visible de diapositiva
         self.figuras_puestas: int = 0  # figuras que han acabado en una diapositiva
+        self.figuras_svg: int = 0  # …y de ellas, las que llevan también su SVG
         self.titulo_presentacion: str = ""  # para el pie; se fija en construir()
 
     # ── Primitivas de dibujo ────────────────────────────────────────────────
@@ -5793,7 +5884,7 @@ class ConstructorPptx:
             self._hueco_de_figura(slide, izquierda, arriba, ancho_final, alto_final, pagina)
             return
         try:
-            slide.shapes.add_picture(
+            imagen = slide.shapes.add_picture(
                 io.BytesIO(datos),
                 Inches(izquierda),
                 Inches(arriba),
@@ -5801,6 +5892,41 @@ class ConstructorPptx:
             )
         except Exception as exc:  # noqa: BLE001 - imagen que python-pptx no acepta
             log.debug("No he podido insertar una figura: %s", exc, exc_info=True)
+            return
+        svg = svg_de_figura(datos) if self.cfg.figuras_vectoriales else None
+        if svg:
+            self._adjuntar_svg(slide, imagen, svg)
+
+    def _adjuntar_svg(self, slide, imagen, svg: bytes) -> None:
+        """
+        Añade a una imagen su versión vectorial (SVG), conservando el PNG.
+
+        PowerPoint 2019/365 guarda así los SVG: la imagen es un PNG normal (la
+        alternativa que ven las versiones antiguas, Keynote o LibreOffice) y
+        dentro de `a:blip` una extensión `asvg:svgBlip` apunta al fichero SVG.
+        Con «Convertir en forma» el dibujo se puede editar trazo a trazo.
+        Si algo falla, la figura se queda como PNG, que es lo que había.
+        """
+        try:
+            paquete = slide.part.package
+            nombre = paquete.next_partname("/ppt/media/svg%d.svg")
+            parte = Part(nombre, "image/svg+xml", paquete, svg)
+            relacion = slide.part.relate_to(parte, RT.IMAGE)
+            blip = imagen._element.blipFill.find(qn("a:blip"))
+            lista = OxmlElement("a:extLst")
+            extension = OxmlElement("a:ext")
+            extension.set("uri", "{96DAC541-7B7A-43D3-8B79-37D633B846F1}")
+            svg_blip = etree.SubElement(
+                extension,
+                "{http://schemas.microsoft.com/office/drawing/2016/SVG/main}svgBlip",
+                nsmap={"asvg": "http://schemas.microsoft.com/office/drawing/2016/SVG/main"},
+            )
+            svg_blip.set(qn("r:embed"), relacion)
+            lista.append(extension)
+            blip.append(lista)
+            self.figuras_svg += 1
+        except Exception as exc:  # noqa: BLE001 - la figura se queda como PNG
+            log.debug("No he podido adjuntar el SVG de una figura: %s", exc, exc_info=True)
 
     def _hueco_de_figura(
         self, slide, x: float, y: float, ancho: float, alto: float, pagina: int
@@ -5861,6 +5987,7 @@ class ConstructorPptx:
                     diapositiva.figura_propia
                     or self.cfg.figuras_propias.get(diapositiva.pagina, ""),
                     diapositiva.recorte,
+                    vectorial=self.cfg.figuras_vectoriales and not self.cfg.figuras_hueco,
                 )
             if diapositiva.tipo == "seccion":
                 orden_seccion += 1
@@ -5878,7 +6005,8 @@ class ConstructorPptx:
         if self.cfg.figuras:
             que = "hueco(s) de figura" if self.cfg.figuras_hueco else "figura(s) del PDF"
             if self.figuras_puestas:
-                log.info("   %d %s en las diapositivas", self.figuras_puestas, que)
+                vectoriales = f" ({self.figuras_svg} también como SVG)" if self.figuras_svg else ""
+                log.info("   %d %s en las diapositivas%s", self.figuras_puestas, que, vectoriales)
             elif usadas:
                 log.info(
                     "   Se han encontrado %d figura(s), pero ninguna diapositiva de contenido "
@@ -6378,6 +6506,12 @@ def construir_parser() -> argparse.ArgumentParser:
         help="en vez de la imagen, deja un marco vacío con su forma para pegarla a mano",
     )
     g.add_argument(
+        "--figuras-vectoriales",
+        action="store_true",
+        help="las figuras que son dibujos vectoriales (GRAFCET, diagramas, gráficas) van además "
+        "como SVG editable en PowerPoint, con el PNG como alternativa; implica --figuras",
+    )
+    g.add_argument(
         "--modo-lote",
         action="store_true",
         help="manda el trabajo por la Batch API: la mitad de precio, pero sin respuesta inmediata",
@@ -6530,8 +6664,9 @@ def configurar(args: argparse.Namespace) -> Config:
         notas=not args.sin_notas,
         indice=not args.sin_indice,
         cierre=not args.sin_cierre,
-        figuras=args.figuras or args.figuras_hueco,
+        figuras=args.figuras or args.figuras_hueco or args.figuras_vectoriales,
         figuras_hueco=args.figuras_hueco,
+        figuras_vectoriales=args.figuras_vectoriales,
         repesca=not args.sin_repesca,
         verificar=not args.sin_verificar,
         instrucciones=args.instrucciones,

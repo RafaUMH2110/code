@@ -288,6 +288,7 @@ python pdf_a_pptx.py apunte.pdf \
 | `--sin-notas` | No genera notas del ponente |
 | `--sin-indice` / `--sin-cierre` | Quitan esas diapositivas |
 | `--figuras` | Lleva a cada diapositiva la mejor figura de su página de origen |
+| `--figuras-vectoriales` | Como `--figuras`, y además mete los esquemas vectoriales como SVG (ver §9 bis) |
 
 `--publico` es más efectivo de lo que parece: «alumnado de máster» y «alumnos de primero, sin
 base previa» producen presentaciones distintas del mismo PDF.
@@ -333,6 +334,17 @@ se lo queda el texto; con una apaisada es al revés.
 
 Los umbrales (resolución, tamaño mínimo, cuánta tinta hace falta…) están en el bloque
 **1.4 bis** del script, por si algún PDF tuyo necesita mano.
+
+### Esquemas vectoriales como SVG (`--figuras-vectoriales`)
+
+Una figura dibujada con trazos (GRAFCET, diagramas de bloques, gráficas) se coloca como
+imagen de mapa de bits: se ve bien, pero se pixela al ampliarla y no se edita. Con
+`--figuras-vectoriales` el script mete además un **SVG** de esa misma región (texto
+convertido en trazos, solo lo que cae dentro del recuadro, unos 20 KB por figura) y deja el
+PNG como alternativa para Keynote, Google Slides y versiones antiguas de PowerPoint. En
+PowerPoint 2016 o posterior el SVG se amplía sin perder nitidez y, con *Convertir en forma*,
+se edita. Necesita PyMuPDF; sin él todo va como PNG y no hay error. Las figuras recortadas
+o sustituidas a mano van solo como PNG, y con `--figuras-hueco` no se usa.
 
 ---
 

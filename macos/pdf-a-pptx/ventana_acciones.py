@@ -99,6 +99,12 @@ class AccionesMixin:
             self._info_pdf is not None and self.casilla_figuras.isChecked()
         )
 
+    def _actualizar_casilla_svg(self, *_) -> None:
+        """El SVG solo tiene sentido con figuras de verdad (no con «hueco»)."""
+        self.casilla_svg.setEnabled(
+            self.casilla_figuras.isChecked() and not self.casilla_hueco.isChecked()
+        )
+
     def ver_figuras(self) -> None:
         """Abre la galería para descartar figuras y elegir la buena de cada página."""
         texto = self.campo_pdf.text().strip()

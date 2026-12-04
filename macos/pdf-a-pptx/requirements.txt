@@ -11,11 +11,11 @@ PySide6-Essentials>=6.7,<7      # widgets, hilos (QThread) y QSettings
 
 # — Motor (mismas dependencias que pdf-a-pptx/, ver motor/pdf_a_pptx.py) ——
 anthropic>=2.13,<3              # SDK oficial de la API de Anthropic (output_config, effort)
-pypdf>=6.0,<7                   # leer el PDF, recortar páginas y extraer texto e imágenes
+pypdf>=6.0,<8                   # leer el PDF, recortar páginas y extraer texto e imágenes
 python-pptx>=1.0,<2             # escribir el fichero .pptx
 
 # — Opcionales (el motor funciona sin ellas y avisa si faltan) ———————
-Pillow>=10.0,<13                 # necesaria con la casilla «llevar las figuras»
+Pillow>=10.0,<14                 # necesaria con la casilla «llevar las figuras»
 pymupdf>=1.24,<3                # muy recomendable con esa casilla: detecta además las
                              #   figuras vectoriales (GRAFCET, diagramas, gráficas)
 python-dotenv>=1.0,<2           # no imprescindible: ajustes.py ya sabe leer un .env sencillo

@@ -51,7 +51,7 @@ class ValoresMixin:
             spin.valueChanged.connect(self._programar_guardado)
         for casilla in (
             self.casilla_notas, self.casilla_indice, self.casilla_cierre,
-            self.casilla_figuras, self.casilla_hueco, self.casilla_guion, self.casilla_color,
+            self.casilla_figuras, self.casilla_hueco, self.casilla_svg, self.casilla_guion, self.casilla_color,
             self.casilla_repaso, self.casilla_guion_clase, self.casilla_resumen,
         ):
             casilla.toggled.connect(self._programar_guardado)
@@ -104,6 +104,8 @@ class ValoresMixin:
         self.casilla_figuras.setChecked(bool(a.obtener("figuras")))
         self.casilla_hueco.setChecked(bool(a.obtener("figuras_hueco")))
         self.casilla_hueco.setEnabled(self.casilla_figuras.isChecked())
+        self.casilla_svg.setChecked(bool(a.obtener("figuras_vectoriales")))
+        self._actualizar_casilla_svg()
         self.campo_instrucciones.setPlainText(str(a.obtener("instrucciones")))
         self.casilla_guion.setChecked(bool(a.obtener("guardar_guion")))
         self.casilla_repaso.setChecked(bool(a.obtener("repasar_guion")))
@@ -136,6 +138,7 @@ class ValoresMixin:
                 "figuras": self.casilla_figuras.isChecked(),
                 "clave": self._clave_elegida(),
                 "figuras_hueco": self.casilla_hueco.isChecked(),
+                "figuras_vectoriales": self.casilla_svg.isChecked(),
                 "instrucciones": self.campo_instrucciones.toPlainText().strip(),
                 "perfil": self.combo_perfil.currentText(),
                 "guardar_guion": self.casilla_guion.isChecked(),

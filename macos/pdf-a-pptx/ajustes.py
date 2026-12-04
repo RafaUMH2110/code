@@ -66,6 +66,7 @@ POR_DEFECTO: dict[str, Any] = {
     "autor_email": AUTORIA["email"],
     "autor_leyenda": AUTORIA["leyenda"],
     "figuras_hueco": False,  # dejar un marco vacío en vez de la imagen
+    "figuras_vectoriales": False,  # los esquemas vectoriales, además, como SVG
     "instrucciones": "",  # encargo libre que se añade al prompt
     "perfil": "",  # perfil de redacción elegido
     "clave": "",  # nombre de la clave de API elegida; "" = la preferida
