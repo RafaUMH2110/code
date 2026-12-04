@@ -25,12 +25,14 @@ El [README](README.md) es la referencia breve; este manual explica el día a dí
 11 ter. Preguntas de repaso
 11 quater. Tu propia figura, y recortarla
 11 quinquies. Un guion, varias salidas
+11 sexies. Convertir una asignatura entera
 12. Plantillas de diseño
 13. Crear una plantilla a partir de una presentación tuya
 14. Personalizar lo que no está en la plantilla
 15. Coste y consumo de tokens
 15 bis. Lo que el script repasa solo: páginas perdidas y cifras
 15 ter. El historial: qué convertí y cuánto llevo este mes
+15 quater. La caché: reanudar lo cortado y no pagar dos veces
 16. Qué revisar siempre antes de usar la presentación
 17. Problemas frecuentes
 18. Limitaciones conocidas
@@ -569,6 +571,33 @@ Los dos salen junto al `.pptx`, y se pueden pedir los dos a la vez.
 
 ---
 
+## 11 sexies. Convertir una asignatura entera
+
+Preparar una asignatura no es convertir un PDF, son diez. **Archivo → Convertir una
+carpeta…** (`Ctrl+Shift+F`) coge todos los PDF de una carpeta y los convierte seguidos con
+los parámetros que tengas puestos en la ventana: modelo, plantilla, idioma, figuras y todo
+lo demás.
+
+La ventana enseña una fila por fichero, con su estado, sus diapositivas, lo que costó y lo
+que tardó. Doble clic en una fila abre la carpeta donde quedó.
+
+Dos cosas que la hacen útil de verdad:
+
+- **Un fichero que falla no para la cola.** Se anota y se sigue. En una cola de diez,
+  pararse en el tercero sería lo peor que podría pasar.
+- **«Repetir los que fallaron»** vuelve a intentar solo esos. Los que salieron bien están
+  en la caché, así que no se vuelven a pagar.
+
+Por norma solo se miran los PDF del primer nivel; la casilla «Incluir las subcarpetas»
+baja también a ellas. Se saltan los ocultos y los temporales que dejan otros programas.
+
+El botón «Parar» deja terminar el fichero en curso en vez de cortarlo a la mitad: así no
+queda un `.pptx` escrito a medias.
+
+En consola, basta con dar una carpeta como entrada: `python pdf_a_pptx.py ~/ARP/apuntes`.
+
+---
+
 ## 12. Plantillas de diseño
 
 Una plantilla es un **fichero JSON con el aspecto** de la presentación. Decide los colores,
@@ -837,6 +866,46 @@ los apuntes viejos siguen diciendo lo que costaron entonces, que es lo correcto.
 
 Para no anotar una conversión concreta, `--sin-historial`. Para vaciarlo, el botón del
 diálogo o `--borrar-historial`; no se borra ninguna presentación, solo la lista.
+
+---
+
+## 15 quater. La caché: reanudar lo cortado y no pagar dos veces
+
+Lo caro de una conversión son las llamadas, y son predecibles: el mismo PDF con los mismos
+parámetros da el mismo trabajo. Guardarlo arregla dos problemas distintos de una vez.
+
+### Si se corta a la mitad
+
+Cada lote se guarda en cuanto el modelo lo devuelve. Si se cae la red en el lote 7 de 10,
+los seis anteriores están pagados y guardados. Al repetir la conversión:
+
+```
+Caché: 6 de 10 lote(s) ya estaban hechos; esos no se vuelven a pedir.
+→ lote 1/10 (págs. 1-4) · ya estaba hecho
+```
+
+Vale igual si cancelaste tú, si cerraste el portátil o si se fue la luz.
+
+### Si la repites igual
+
+Otra plantilla, otro nombre de salida, poner o quitar figuras: nada de eso se le pide al
+modelo, solo cambia el montaje. Así que la caché sigue valiendo y esa segunda conversión
+sale a **coste cero**. Es lo normal cuando pruebas tres plantillas para ver cuál queda
+mejor.
+
+Lo que **sí** la invalida es cualquier cosa que cambie lo que se pide: modelo, modo,
+idioma, público, tono, encargo, bloques, páginas, tamaño de lote, tope de diapositivas,
+preguntas… y el PDF, que entra por su **contenido**: renombrarlo no invalida nada,
+editarlo sí.
+
+### Mantenimiento
+
+La caché vive en `cache/`, junto a las plantillas, y guarda las 60 conversiones más
+recientes; las más viejas se van borrando solas. Para vaciarla, **Archivo → Vaciar la
+caché…** (dice cuánto ocupa antes de borrar) o `--limpiar-cache`. No se borra ninguna
+presentación: solo lo guardado para no repetir llamadas.
+
+Para no usarla en una conversión concreta, `--sin-cache`.
 
 ---
 

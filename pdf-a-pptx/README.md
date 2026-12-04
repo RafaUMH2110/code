@@ -114,6 +114,9 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--listar-bloques` | — | Muestra los bloques que trae el índice del PDF y termina |
 | `--rehacer N` | — | Rehace la diapositiva N de un guion (`--desde-guion`) y lo vuelve a guardar |
 | `--matiz` | — | Qué cambiar al rehacer: un atajo o una frase |
+| `--recursivo` | — | Al convertir una carpeta, baja también a sus subcarpetas |
+| `--sin-cache` | — | No reutiliza ni guarda lo ya generado |
+| `--limpiar-cache` | — | Vacía la caché de conversiones y termina |
 | `--guion-de-clase` | — | Escribe además un guion de clase en Markdown, con las notas |
 | `--resumen` | — | Escribe además un resumen en Markdown de lo expuesto |
 | `--figura PAGINA=RUTA` | — | Sustituye la figura de esa página por una imagen tuya (repetible) |
@@ -536,6 +539,73 @@ python pdf_a_pptx.py apuntes.pdf --guion-de-clase --resumen
 Los dos salen junto al `.pptx`. El resumen es Markdown corriente: se sube tal
 cual a isa.umh.es o a GitHub Pages sin convertir nada. En la app, la fila
 **Además** del apartado Contenido.
+
+## 4 decies. Convertir una carpeta entera
+
+Preparar una asignatura no es convertir un PDF, son diez. Si la entrada es una
+carpeta, se convierten todos los que haya dentro, con los mismos parámetros:
+
+```bash
+python pdf_a_pptx.py ~/Asignaturas/ARP/apuntes --plantilla esmeralda-moderna
+```
+
+```
+3 PDF por convertir en «apuntes»:
+
+  · tema1.pdf
+  · tema2.pdf
+  · tema3.pdf
+
+[1/3] tema1.pdf
+   ✓ tema1.pptx · 18 diapositivas · 63 s
+[2/3] tema2.pdf
+   ⚠ tema2.pdf: No puedo leer «tema2.pdf»: Stream has ended unexpectedly
+[3/3] tema3.pdf
+   ✓ tema3.pptx · 14 diapositivas · 51 s
+
+2 de 3 convertidos · 0,29 $ · 1 con problemas: tema2.pdf
+```
+
+**Un fichero que falla no para la cola**: se anota y se sigue. En una cola de
+diez, pararse en el tercero sería lo peor que podría pasar. Al terminar se
+listan los que quedaron fuera, y el código de salida es 1 si hubo alguno.
+
+Solo se miran los PDF del primer nivel —una carpeta de asignatura suele tener
+los apuntes arriba y los recursos debajo—; con `--recursivo` se baja también a
+las subcarpetas. Se saltan los ocultos y los temporales (`~algo.pdf`).
+
+Cada fichero lleva su propio contador, así que los costes no se mezclan, y cada
+uno sale con su nombre. En la app, **Archivo → Convertir una carpeta…**
+(`Ctrl+Shift+F`), que además enseña el estado de cada fichero y tiene un botón
+para repetir solo los que fallaron.
+
+## 4 undecies. Reanudar lo interrumpido, y no pagar dos veces lo mismo
+
+Las llamadas son lo caro, y son deterministas respecto a lo que se les pide: el
+mismo PDF con los mismos parámetros produce el mismo trabajo. Guardarlo arregla
+dos cosas distintas con un solo mecanismo.
+
+**Una conversión que se corta no tira lo ya pagado.** Cada lote se guarda en
+cuanto el modelo lo devuelve. Si se cae la red en el lote 7 de 10, al repetir:
+
+```
+Caché: 6 de 10 lote(s) ya estaban hechos; esos no se vuelven a pedir.
+→ lote 1/10 (págs. 1-4) · ya estaba hecho
+```
+
+**Repetir una conversión idéntica no cuesta nada.** Otra plantilla, otro nombre
+de salida, otras figuras: nada de eso se le pide al modelo, así que la caché
+sigue valiendo y la conversión sale a coste cero.
+
+Lo que **sí** la invalida es cualquier cosa que cambie lo que se pide: el
+modelo, el modo, el idioma, el público, el tono, el encargo, los bloques, las
+páginas, el tamaño de lote, el tope de diapositivas, las preguntas… y el propio
+PDF, que entra por su contenido y no por su nombre: renombrarlo no invalida
+nada, editarlo sí.
+
+La caché vive en `cache/` junto a las plantillas, guarda las 60 conversiones
+más recientes y se vacía con `--limpiar-cache` o desde **Archivo → Vaciar la
+caché…**. Para no usarla en una conversión concreta, `--sin-cache`.
 
 ## 5. Cómo funciona por dentro
 

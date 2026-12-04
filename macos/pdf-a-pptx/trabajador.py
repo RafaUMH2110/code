@@ -61,6 +61,7 @@ class Peticion:
     preguntas: int = 0  # preguntas de repaso por bloque
     preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
     historial: bool = True
+    cache: bool = True  # reutilizar y guardar lo ya generado
     # Bloques temáticos decididos antes de generar (ver DialogoBloques).
     bloques: list[str] = field(default_factory=list)
     # Decisiones de la galería de figuras, por huella (ver galeria.py).
@@ -154,6 +155,7 @@ def configuracion_de(p: Peticion) -> nucleo.Config:
         preguntas=max(0, p.preguntas),
         preguntas_destino=p.preguntas_destino,
         historial=p.historial,
+        cache=p.cache,
         plantilla=nucleo.cargar_plantilla(p.plantilla),
         color=p.color,
         contrasena=p.contrasena or None,
