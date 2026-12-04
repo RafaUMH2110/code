@@ -683,11 +683,20 @@ pagada. Si te pasa con una app vieja, el guion en JSON está guardado;
 *Archivo → Construir desde un guion…* monta la presentación sin volver a pagar.
 
 **Quiero pasarle la app a otro profesor.**
-Al construirla queda también un `dist/PDF a PPTX.zip` listo para copiar. En el
-otro Mac, la primera vez hay que abrirla con **clic derecho → Abrir** y
-confirmar: macOS bloquea con doble clic cualquier app que no venga notarizada
-por Apple. Si quieres que se abra con doble clic, hace falta cuenta de
-desarrollador; está explicado en `MANUAL_VSCODE.md`, apartado 11 bis.
+Al construirla queda también un `dist/PDF a PPTX.zip` listo para copiar, y
+dentro van **todas las plantillas y perfiles que tengas ahora**, no solo los
+que vienen con el programa: en el otro Mac tu carpeta de plantillas no existe,
+así que la app usa las que lleva dentro. En ese Mac, la primera vez hay que
+abrirla con **clic derecho → Abrir** y confirmar: macOS bloquea con doble clic
+cualquier app que no venga notarizada por Apple. Si quieres que se abra con
+doble clic, hace falta cuenta de desarrollador; está en `MANUAL_VSCODE.md`,
+apartado 11 bis.
+
+**¿Qué versión estoy ejecutando?**
+La primera línea del registro, al empezar cada conversión: `PDF a PPTX 1.1.0`.
+Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
+abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
+construir.
 
 **El menú Ayuda dice que no encuentra el manual.**
 Los manuales viajan dentro de la app desde el 4-12-2026. Una app construida

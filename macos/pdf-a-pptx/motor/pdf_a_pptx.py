@@ -215,6 +215,12 @@ AUTORIA: Final[dict[str, str]] = {
 # junto al script; si la de salidas no se puede crear, se escribe junto al PDF.
 DIR_PLANTILLAS: Path = Path("/Users/rafa/Programas/tmp/plantillas_pptx")
 DIR_SALIDAS: Path = Path("/Users/rafa/Programas/tmp/salidas_pptx")
+# Se sube cada vez que cambia algo que se nota desde fuera. La app la enseña al
+# empezar cada conversión: así, en una captura de pantalla se ve de un vistazo
+# qué versión se está ejecutando, que no es poco cuando hay una copia instalada
+# y otra recién construida.
+VERSION: Final[str] = "1.1.0"
+
 DIR_PLANTILLAS_LOCAL: Final[Path] = Path(__file__).resolve().parent / "plantillas"
 # Copia de respaldo de las plantillas XML de python-pptx (ver su LEEME.md).
 DIR_PLANTILLAS_PPTX: Final[Path] = Path(__file__).resolve().parent / "plantillas_pptx"

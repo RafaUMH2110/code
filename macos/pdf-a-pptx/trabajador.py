@@ -13,6 +13,7 @@ import contextlib
 import io
 import logging
 import re
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -304,6 +305,10 @@ class Trabajador(QObject):
         self._paginas = info.paginas
         # Un paso por lote, uno para el marco y otro para el montaje.
         self.total = len(lotes) + 2
+        self.registro.emit(
+            f"PDF a PPTX {nucleo.VERSION}"
+            + ("  (empaquetada)" if getattr(sys, "frozen", False) else "")
+        )
         self.registro.emit(
             f"PDF: {info.paginas} páginas, {info.megabytes:.1f} MB, "
             f"~{info.caracteres_por_pagina:.0f} caracteres por página"

@@ -22,10 +22,41 @@ if [ ! -f recursos/icono.icns ] && [ -f recursos/icono.png ]; then
 fi
 
 rm -rf build dist ./*.spec
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Las plantillas que viajan dentro de la app
+# ─────────────────────────────────────────────────────────────────────────────
+# Las incorporadas están en motor/plantillas/, pero las que hayas creado tú
+# viven en tu carpeta de plantillas, fuera del programa. En otro Mac esa carpeta
+# no existe, así que se juntan aquí las dos en una carpeta de preparación y es
+# esa la que se empaqueta: la app se lleva TODAS las plantillas que ves ahora.
+PREPARADAS="build/plantillas"
+rm -rf "$PREPARADAS" && mkdir -p "$PREPARADAS"
+cp -R motor/plantillas/. "$PREPARADAS"/
+
+# La carpeta que usa la app de verdad está en sus preferencias; si no se puede
+# leer (otro equipo, QSettings vacío), vale la que trae el motor por defecto.
+MIAS=$(python -c "import ajustes; print(ajustes.Ajustes().carpeta('carpeta_plantillas'))" 2>/dev/null \
+       || python -c "import motor; print(motor.DIR_PLANTILLAS)" 2>/dev/null || true)
+if [ -n "$MIAS" ] && [ -d "$MIAS" ]; then
+  # `find`, no `cp *.json`: si no hay ninguna, un glob sin expandir rompería.
+  CUANTAS=$(find "$MIAS" -maxdepth 1 -name "*.json" | wc -l | tr -d " ")
+  if [ "$CUANTAS" -gt 0 ]; then
+    find "$MIAS" -maxdepth 1 -name "*.json" -exec cp {} "$PREPARADAS"/ \;
+    echo "Se llevan $CUANTAS plantilla(s) tuya(s) de $MIAS"
+  fi
+  if [ -d "$MIAS/perfiles" ]; then
+    mkdir -p "$PREPARADAS/perfiles"
+    find "$MIAS/perfiles" -maxdepth 1 -name "*.json" -exec cp {} "$PREPARADAS/perfiles"/ \;
+    echo "…y tus perfiles"
+  fi
+fi
+echo "Plantillas que irán dentro de la app: $(find "$PREPARADAS" -maxdepth 1 -name "*.json" | wc -l | tr -d " ")"
+
 ARGS=(--noconfirm --clean --windowed
       --name "PDF a PPTX"
       --osx-bundle-identifier es.umh.isa.pdf-a-pptx
-      --add-data "motor/plantillas:motor/plantillas"
+      --add-data "$PREPARADAS:motor/plantillas"
       # La copia de respaldo de las plantillas XML de python-pptx. Va por el
       # mismo camino que las nuestras, que es el que sabemos que funciona
       # dentro del .app (ver motor/plantillas_pptx/LEEME.md).

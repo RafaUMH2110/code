@@ -71,7 +71,7 @@ from motor import pdf_a_pptx as nucleo
 from trabajador import ComprobadorClave, Peticion, Trabajador
 from vista_plantilla import VistaPlantilla
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SIN_PLANTILLA = "(la incorporada)"
 SIN_PERFIL = voc.SIN_PERFIL
 
