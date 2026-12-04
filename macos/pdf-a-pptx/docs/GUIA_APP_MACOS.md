@@ -485,6 +485,28 @@ devuelve `sys._MEIPASS` cuando está congelada (ahí viajan los manuales) y
 lectura). Antes las dos eran `Path(__file__).parent`, y por eso el menú Ayuda no
 encontraba nada en una app copiada a `~/Applications`.
 
+**El script comprueba lo que empaqueta, dos veces.** Lo que tiene que viajar dentro del
+`.app` se declara una sola vez en el array `DATOS`; antes de construir se comprueba que
+cada origen existe (si falta, la copia de trabajo está incompleta y más vale enterarse
+ahí), y después de construir se comprueba que los ficheros esenciales están **dentro** del
+bundle, mirando en `Contents/Resources` y en `Contents/Frameworks`. Si falta alguno, el
+script sale con error y enseña lo que sí hay. Esto nació de una tarde de arreglos que
+parecían no funcionar: la app se construía «correctamente» y le faltaban ficheros dentro,
+y no había forma de saberlo hasta usarla.
+
+**Nada de comentarios dentro de un array de argumentos.** Según la versión de bash, un `#`
+dentro de `ARGS=( … )` puede no tratarse como comentario y acabar como argumento de
+`pyinstaller`. Los comentarios van encima del array. La prueba 22 lo comprueba.
+
+**La carpeta de preparación va fuera de `build/`.** Dentro de `build/` manda PyInstaller
+(`--clean` la vacía), así que las plantillas que se juntan para empaquetar se preparan en
+`.empaquetado/`, que está en el `.gitignore`.
+
+**La versión se enseña al convertir.** `nucleo.VERSION` sale en la primera línea del
+registro, con «(empaquetada)» si lo está. Sin eso no hay manera de saber, desde una
+captura de pantalla, si lo que se está ejecutando lleva el arreglo o es la copia de
+`~/Applications` de hace media hora.
+
 **La copia instalada no se actualiza sola.** `construir_app.sh` deja la app en `dist/`;
 quien la abre desde el Launchpad usa la de `~/Applications`. Reconstruir sin sustituirla
 hace creer que el arreglo no ha funcionado. Por eso el script, al terminar, se ofrece a

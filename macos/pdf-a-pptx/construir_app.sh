@@ -30,8 +30,9 @@ rm -rf build dist ./*.spec
 # viven en tu carpeta de plantillas, fuera del programa. En otro Mac esa carpeta
 # no existe, así que se juntan aquí las dos en una carpeta de preparación y es
 # esa la que se empaqueta: la app se lleva TODAS las plantillas que ves ahora.
-PREPARADAS="build/plantillas"
-rm -rf "$PREPARADAS" && mkdir -p "$PREPARADAS"
+# Fuera de build/: ahí dentro manda PyInstaller y no conviene dejarle cosas.
+PREPARADAS=".empaquetado/plantillas"
+rm -rf .empaquetado && mkdir -p "$PREPARADAS"
 cp -R motor/plantillas/. "$PREPARADAS"/
 
 # La carpeta que usa la app de verdad está en sus preferencias; si no se puede
@@ -53,19 +54,45 @@ if [ -n "$MIAS" ] && [ -d "$MIAS" ]; then
 fi
 echo "Plantillas que irán dentro de la app: $(find "$PREPARADAS" -maxdepth 1 -name "*.json" | wc -l | tr -d " ")"
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Lo que tiene que viajar dentro de la app
+# ─────────────────────────────────────────────────────────────────────────────
+# Cada línea es «origen:destino dentro del paquete». Se comprueba ANTES de
+# construir que el origen existe: si falta, es que la copia de trabajo está
+# incompleta, y más vale enterarse aquí que con la app ya hecha.
+#
+# Sin comentarios dentro del array de argumentos: según la versión de bash,
+# un «#» ahí dentro puede no tratarse como comentario, y entonces acaba como
+# argumento de pyinstaller.
+DATOS=(
+  "$PREPARADAS:motor/plantillas"
+  "motor/plantillas_pptx:motor/plantillas_pptx"
+  "MANUAL.md:."
+  "MANUAL_VSCODE.md:."
+  "docs:docs"
+)
+
+FALTAN=0
+for PAR in "${DATOS[@]}"; do
+  ORIGEN="${PAR%%:*}"
+  if [ ! -e "$ORIGEN" ]; then
+    echo "✖ No encuentro «$ORIGEN», que tiene que ir dentro de la app."
+    FALTAN=1
+  fi
+done
+if [ "$FALTAN" -ne 0 ]; then
+  echo
+  echo "La copia de trabajo está incompleta: vuelve a descomprimir el zip"
+  echo "entero sobre $(pwd) y repite."
+  exit 1
+fi
+
 ARGS=(--noconfirm --clean --windowed
       --name "PDF a PPTX"
-      --osx-bundle-identifier es.umh.isa.pdf-a-pptx
-      --add-data "$PREPARADAS:motor/plantillas"
-      # La copia de respaldo de las plantillas XML de python-pptx. Va por el
-      # mismo camino que las nuestras, que es el que sabemos que funciona
-      # dentro del .app (ver motor/plantillas_pptx/LEEME.md).
-      --add-data "motor/plantillas_pptx:motor/plantillas_pptx"
-      # Los manuales viajan dentro de la app: el menú Ayuda los abre desde
-      # ahí. Sin esto, una app copiada a ~/Applications se queda sin ayuda.
-      --add-data "MANUAL.md:."
-      --add-data "MANUAL_VSCODE.md:."
-      --add-data "docs:docs")
+      --osx-bundle-identifier es.umh.isa.pdf-a-pptx)
+for PAR in "${DATOS[@]}"; do
+  ARGS+=(--add-data "$PAR")
+done
 
 # python-pptx guarda sus plantillas XML (templates/notesMaster.xml y compañía)
 # como DATOS del paquete y las abre en tiempo de ejecución a partir de
@@ -108,6 +135,39 @@ pyinstaller "${ARGS[@]}" main.py
 #   xcrun notarytool store-credentials mi-perfil --apple-id … --team-id … \
 #         --password <contraseña de aplicación>
 APP="dist/PDF a PPTX.app"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Comprobar lo que ha acabado DENTRO del .app
+# ─────────────────────────────────────────────────────────────────────────────
+# Esto existe por una tarde entera de arreglos que parecían no funcionar: la
+# app se construía «correctamente» y le faltaban ficheros dentro, y no había
+# forma de saberlo hasta usarla. Ahora, si falta algo, el script no termina.
+echo
+echo "Comprobando el contenido del paquete…"
+ESENCIALES=(
+  "motor/plantillas_pptx/notesMaster.xml"
+  "motor/plantillas/clasica.json"
+  "MANUAL.md"
+  "MANUAL_VSCODE.md"
+)
+PERDIDOS=0
+for RELATIVO in "${ESENCIALES[@]}"; do
+  # Pueden estar en Resources o en Frameworks según la versión de PyInstaller,
+  # y una de las dos suele ser un enlace a la otra: vale con encontrarlo.
+  if [ -e "$APP/Contents/Resources/$RELATIVO" ] || [ -e "$APP/Contents/Frameworks/$RELATIVO" ]; then
+    echo "  ✓ $RELATIVO"
+  else
+    echo "  ✖ $RELATIVO  — NO está dentro de la app"
+    PERDIDOS=1
+  fi
+done
+if [ "$PERDIDOS" -ne 0 ]; then
+  echo
+  echo "La app está incompleta, así que no la doy por buena. Lo que hay dentro:"
+  find "$APP/Contents/Resources" -maxdepth 2 | head -40
+  exit 1
+fi
+
 IDENTIDAD_FIRMA="${IDENTIDAD_FIRMA:-}"
 PERFIL_NOTARIZACION="${PERFIL_NOTARIZACION:-}"
 

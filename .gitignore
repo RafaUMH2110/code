@@ -28,3 +28,6 @@ historial.jsonl
 
 # Caché de conversiones de pdf-a-pptx (local, se genera al usar la app)
 cache/
+
+# Carpeta de preparación de construir_app.sh (plantillas que van dentro del .app)
+.empaquetado/
