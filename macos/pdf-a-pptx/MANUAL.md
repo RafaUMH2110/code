@@ -147,7 +147,7 @@ resultado dependerá de lo legible que esté.
 
 | Campo | Qué hace |
 |---|---|
-| **Carpeta** | Dónde van las presentaciones. *Abrir* la enseña en el Finder. |
+| **Carpeta** | Dónde van las presentaciones. **Déjala vacía** y cada una se guarda junto a su PDF. *Abrir* la enseña en el Finder. |
 | **Nombre** | El del `.pptx`. Vacío = el del PDF. |
 | **Guardar también el guion en JSON** | Deja el guion junto a la presentación, para revisarlo o volver a montarlo después sin gastar tokens. |
 | **Repasar el guion antes de montar** | Abre el panel de repaso (§7.2) en cuanto el guion está listo. |
@@ -273,6 +273,10 @@ su página, su tamaño y su puntuación. Sobre cada una puedes:
 
 - **Descartar** — no se usará en ninguna diapositiva.
 - **Usar esta de la página** — cuál es la buena, cuando una página tiene varias.
+
+Abajo, dos botones para no ir una por una: **Descartar todas** —la presentación
+sale sin ninguna imagen del PDF— y **No descartar ninguna**, que las devuelve
+todas.
 
 La búsqueda rasteriza cada región, así que en un PDF largo tarda: va en su propio
 hilo, con barra de progreso y botón de parar, y la ventana se puede cerrar
@@ -523,7 +527,19 @@ Todas están comprobadas contra el mínimo de contraste de la WCAG. Las tres
 Abajo, para añadir o quitar claves del llavero: un nombre, la clave, *Guardar*.
 Las guardadas se pueden borrar desde ahí.
 
-**Carpetas.** Dónde busca las plantillas y dónde deja las presentaciones.
+**Carpetas.** Las dos son **opcionales**, y recién instalada la app no tiene
+ninguna puesta:
+
+- **Plantillas.** Vacía, se usan solo las que vienen con el programa. Pon una
+  cuando quieras añadir plantillas tuyas: entonces se ven las dos, y las tuyas
+  mandan si coinciden los nombres. Una plantilla incorporada nunca se
+  sobrescribe: ponle otro nombre y se guarda como tuya.
+- **Presentaciones generadas.** Vacía, cada presentación se guarda **junto a su
+  PDF**, que es donde uno la busca. Con una carpeta puesta, van todas allí.
+
+El historial y la caché se guardan junto a tus plantillas si has elegido
+carpeta; si no, en `~/Library/Application Support/pdf-a-pptx/`. Nunca dentro de
+la app, que va firmada y es de solo lectura.
 
 **Autoría.** Nombre, departamento, correo y leyenda. Van al pie de las
 diapositivas y al final del resumen en Markdown. La leyenda por defecto es
@@ -668,19 +684,46 @@ instalada, PowerPoint pondrá otra. La miniatura te avisa de cuáles te faltan a
 
 **La conversión se cortó a la mitad.**
 Vuelve a lanzarla igual: los lotes ya pagados están en la caché y no se repiten
-(§7.9).
+(§7.9). El registro lo dice al empezar: «⚡ Caché: 2 de 3 lote(s) ya estaban
+hechos y no se vuelven a pedir», y cada lote recuperado lleva su «⚡ de la
+caché, sin llamar a la API».
 
 **Avisa de que no puede escribir las notas del ponente.**
 A python-pptx le falta una plantilla interna suya (`templates/notesMaster.xml`).
-La presentación se monta igual, sin notas —el *guion de clase* sí las lleva—, y
-el aviso sale **antes** de llamar a la API, así que puedes cancelar. Se arregla
-reconstruyendo la app con `./construir_app.sh`, que ahora se ofrece a sustituir
-la copia de `~/Applications`: si no la sustituyes, sigues abriendo la de antes y
-parece que el arreglo no ha servido.
+Con la app construida a partir del 4-12-2026 no debería pasar: el programa sabe
+buscarla también donde la deja el empaquetador. Si aun así sale el aviso, la
+presentación se monta igual **sin notas** —el *guion de clase* sí las lleva— y
+el aviso aparece **antes** de llamar a la API, así que puedes cancelar sin
+gastar. Reconstruye la app con `./construir_app.sh`.
 
-Las versiones empaquetadas anteriores al 4-12-2026 no avisaban: se caían al
-final, con la conversión ya pagada. Si te pasa, el guion en JSON está guardado;
+Las versiones anteriores no avisaban: se caían al final, con la conversión ya
+pagada. Si te pasa con una app vieja, el guion en JSON está guardado;
 *Archivo → Construir desde un guion…* monta la presentación sin volver a pagar.
+
+**Quiero pasarle la app a otro profesor.**
+Al construirla queda también un `dist/PDF a PPTX.zip` listo para copiar, y
+dentro van **todas las plantillas y perfiles que tengas ahora**, no solo los
+que vienen con el programa: en el otro Mac tu carpeta de plantillas no existe,
+así que la app usa las que lleva dentro. En ese Mac, la primera vez hay que
+abrirla con **clic derecho → Abrir** y confirmar: macOS bloquea con doble clic
+cualquier app que no venga notarizada por Apple. Si quieres que se abra con
+doble clic, hace falta cuenta de desarrollador; está en `MANUAL_VSCODE.md`,
+apartado 11 bis.
+
+**¿Qué versión estoy ejecutando?**
+La primera línea del registro, al empezar cada conversión: `PDF a PPTX 1.1.0`.
+Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
+abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
+construir.
+
+**El menú Ayuda dice que no encuentra el manual.**
+Los manuales viajan dentro de la app desde el 4-12-2026. Una app construida
+antes no los lleva: reconstrúyela con `./construir_app.sh`.
+
+**He reconstruido la app y sigue fallando igual.**
+`construir_app.sh` deja la app en `dist/`, y el Launchpad abre la de
+`~/Applications`, que es otra copia. El script se ofrece a sustituirla al
+terminar; si dijiste que no, estás abriendo la de antes.
 
 **Algo va raro y no sé qué.**
 *Edición → Copiar el registro* y *Copiar la orden equivalente*: con esas dos

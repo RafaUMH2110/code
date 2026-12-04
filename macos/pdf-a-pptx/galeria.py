@@ -198,10 +198,18 @@ class DialogoGaleria(QDialog):
         self.boton_parar = QPushButton("Parar la búsqueda")
         self.boton_parar.clicked.connect(self._parar)
         pie.addWidget(self.boton_parar)
-        boton_ninguna = QPushButton("No descartar ninguna")
-        boton_ninguna.setAutoDefault(False)
-        boton_ninguna.clicked.connect(self._no_descartar_ninguna)
-        pie.addWidget(boton_ninguna)
+        self.boton_todas = QPushButton("Descartar todas")
+        self.boton_todas.setAutoDefault(False)
+        self.boton_todas.setToolTip(
+            "Marca todas las figuras como descartadas: la presentación no\n"
+            "llevará ninguna imagen del PDF."
+        )
+        self.boton_todas.clicked.connect(self._descartar_todas)
+        pie.addWidget(self.boton_todas)
+        self.boton_ninguna = QPushButton("No descartar ninguna")
+        self.boton_ninguna.setAutoDefault(False)
+        self.boton_ninguna.clicked.connect(self._no_descartar_ninguna)
+        pie.addWidget(self.boton_ninguna)
         pie.addStretch(1)
         caja.addLayout(pie)
 
@@ -296,6 +304,10 @@ class DialogoGaleria(QDialog):
         if elegidas:
             trozos.append(f"{elegidas} elegida(s) a mano")
         self.estado.setText(" · ".join(trozos))
+
+    def _descartar_todas(self) -> None:
+        for ficha in self.fichas:
+            ficha.descartada.setChecked(True)
 
     def _no_descartar_ninguna(self) -> None:
         for ficha in self.fichas:

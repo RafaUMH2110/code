@@ -22,16 +22,98 @@ if [ ! -f recursos/icono.icns ] && [ -f recursos/icono.png ]; then
 fi
 
 rm -rf build dist ./*.spec
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Las plantillas que viajan dentro de la app
+# ─────────────────────────────────────────────────────────────────────────────
+# Las incorporadas están en motor/plantillas/, pero las que hayas creado tú
+# viven en tu carpeta de plantillas, fuera del programa. En otro Mac esa carpeta
+# no existe, así que se juntan aquí las dos en una carpeta de preparación y es
+# esa la que se empaqueta: la app se lleva TODAS las plantillas que ves ahora.
+# Fuera de build/: ahí dentro manda PyInstaller y no conviene dejarle cosas.
+PREPARADAS=".empaquetado/plantillas"
+rm -rf .empaquetado && mkdir -p "$PREPARADAS"
+cp -R motor/plantillas/. "$PREPARADAS"/
+
+# La carpeta que usa la app de verdad está en sus preferencias; si no se puede
+# leer (otro equipo, QSettings vacío), vale la que trae el motor por defecto.
+MIAS=$(python -c "import ajustes; print(ajustes.Ajustes().carpeta('carpeta_plantillas'))" 2>/dev/null \
+       || python -c "import motor; print(motor.DIR_PLANTILLAS)" 2>/dev/null || true)
+if [ -n "$MIAS" ] && [ -d "$MIAS" ]; then
+  # `find`, no `cp *.json`: si no hay ninguna, un glob sin expandir rompería.
+  CUANTAS=$(find "$MIAS" -maxdepth 1 -name "*.json" | wc -l | tr -d " ")
+  if [ "$CUANTAS" -gt 0 ]; then
+    find "$MIAS" -maxdepth 1 -name "*.json" -exec cp {} "$PREPARADAS"/ \;
+    echo "Se llevan $CUANTAS plantilla(s) tuya(s) de $MIAS"
+  fi
+  if [ -d "$MIAS/perfiles" ]; then
+    mkdir -p "$PREPARADAS/perfiles"
+    find "$MIAS/perfiles" -maxdepth 1 -name "*.json" -exec cp {} "$PREPARADAS/perfiles"/ \;
+    echo "…y tus perfiles"
+  fi
+fi
+echo "Plantillas que irán dentro de la app: $(find "$PREPARADAS" -maxdepth 1 -name "*.json" | wc -l | tr -d " ")"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Lo que tiene que viajar dentro de la app
+# ─────────────────────────────────────────────────────────────────────────────
+# Cada línea es «origen:destino dentro del paquete». Se comprueba ANTES de
+# construir que el origen existe: si falta, es que la copia de trabajo está
+# incompleta, y más vale enterarse aquí que con la app ya hecha.
+#
+# Sin comentarios dentro del array de argumentos: según la versión de bash,
+# un «#» ahí dentro puede no tratarse como comentario, y entonces acaba como
+# argumento de pyinstaller.
+DATOS=(
+  "$PREPARADAS:motor/plantillas"
+  "motor/plantillas_pptx:motor/plantillas_pptx"
+  "MANUAL.md:."
+  "MANUAL_VSCODE.md:."
+  "docs:docs"
+)
+
+FALTAN=0
+for PAR in "${DATOS[@]}"; do
+  ORIGEN="${PAR%%:*}"
+  if [ ! -e "$ORIGEN" ]; then
+    echo "✖ No encuentro «$ORIGEN», que tiene que ir dentro de la app."
+    FALTAN=1
+  fi
+done
+if [ "$FALTAN" -ne 0 ]; then
+  echo
+  echo "La copia de trabajo está incompleta: vuelve a descomprimir el zip"
+  echo "entero sobre $(pwd) y repite."
+  exit 1
+fi
+
 ARGS=(--noconfirm --clean --windowed
       --name "PDF a PPTX"
-      --osx-bundle-identifier es.umh.isa.pdf-a-pptx
-      --add-data "motor/plantillas:motor/plantillas"
-      # python-pptx lleva sus propias plantillas XML (templates/notesMaster.xml
-      # y compañía) como datos del paquete. PyInstaller no las ve al analizar
-      # el código, así que sin esto la app empaquetada se construye bien pero
-      # revienta al escribir las notas del ponente:
-      #   FileNotFoundError: .../pptx/oxml/../templates/notesMaster.xml
-      --collect-data pptx)
+      --osx-bundle-identifier es.umh.isa.pdf-a-pptx)
+for PAR in "${DATOS[@]}"; do
+  ARGS+=(--add-data "$PAR")
+done
+
+# Las plantillas de python-pptx incrustadas se importan dentro de un try, para
+# que el motor valga igual como script suelto. PyInstaller analiza los imports
+# del código y no ve los que están dentro de un try: hay que nombrárselo o se
+# quedaría fuera, que es justo lo que no queremos que vuelva a pasar.
+ARGS+=(--hidden-import motor.plantillas_pptx_incrustadas)
+
+# python-pptx guarda sus plantillas XML (templates/notesMaster.xml y compañía)
+# como DATOS del paquete y las abre en tiempo de ejecución a partir de
+# `__file__`. `--collect-data pptx` las mete en el paquete, pero en un .app de
+# macOS pueden acabar en Contents/Resources mientras el código va a
+# Contents/Frameworks, que es donde python-pptx mira: la app se construye bien
+# y falla al escribir las notas del ponente. Con destino explícito van justo
+# donde se las espera. (El motor sabe buscarlas en los dos sitios de todas
+# formas; esto es para que no tenga que hacerlo.)
+PLANTILLAS_PPTX=$(python -c "import os.path, pptx; print(os.path.join(os.path.dirname(pptx.__file__), 'templates'))")
+if [ -d "$PLANTILLAS_PPTX" ]; then
+  ARGS+=(--add-data "$PLANTILLAS_PPTX:pptx/templates")
+else
+  echo "Aviso: no encuentro las plantillas de python-pptx; las notas del ponente podrían no salir."
+fi
 
 # PyMuPDF se importa a propósito de forma dinámica (es opcional), así que
 # PyInstaller no lo ve al analizar el código: hay que nombrarlo a mano o la
@@ -45,12 +127,68 @@ fi
 
 pyinstaller "${ARGS[@]}" main.py
 
-# Firma ad-hoc: suficiente para ejecutarla en ESTE Mac. Para repartirla a otros
-# Macs hace falta una cuenta de desarrollador de Apple y notarización aparte.
-codesign --force --deep --sign - "dist/PDF a PPTX.app"
+# ─────────────────────────────────────────────────────────────────────────────
+# Firma
+# ─────────────────────────────────────────────────────────────────────────────
+# Sin identidad de desarrollador, firma ad-hoc: vale para ESTE Mac. Con ella,
+# firma de verdad y, si además hay perfil de notarización, se notariza, que es
+# lo único que hace que la app se abra en otro Mac con un doble clic.
+#
+#   IDENTIDAD_FIRMA="Developer ID Application: Nombre (EQUIPO)" ./construir_app.sh
+#   PERFIL_NOTARIZACION=mi-perfil IDENTIDAD_FIRMA="…" ./construir_app.sh
+#
+# El perfil se crea una vez con:
+#   xcrun notarytool store-credentials mi-perfil --apple-id … --team-id … \
+#         --password <contraseña de aplicación>
+APP="dist/PDF a PPTX.app"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Comprobar lo que ha acabado DENTRO del .app
+# ─────────────────────────────────────────────────────────────────────────────
+# Esto existe por una tarde entera de arreglos que parecían no funcionar: la
+# app se construía «correctamente» y le faltaban ficheros dentro, y no había
+# forma de saberlo hasta usarla. Ahora, si falta algo, el script no termina.
+echo
+echo "Comprobando el contenido del paquete…"
+ESENCIALES=(
+  "motor/plantillas_pptx/notesMaster.xml"
+  "motor/plantillas/clasica.json"
+  "MANUAL.md"
+  "MANUAL_VSCODE.md"
+)
+PERDIDOS=0
+for RELATIVO in "${ESENCIALES[@]}"; do
+  # Pueden estar en Resources o en Frameworks según la versión de PyInstaller,
+  # y una de las dos suele ser un enlace a la otra: vale con encontrarlo.
+  if [ -e "$APP/Contents/Resources/$RELATIVO" ] || [ -e "$APP/Contents/Frameworks/$RELATIVO" ]; then
+    echo "  ✓ $RELATIVO"
+  else
+    echo "  ✖ $RELATIVO  — NO está dentro de la app"
+    PERDIDOS=1
+  fi
+done
+if [ "$PERDIDOS" -ne 0 ]; then
+  echo
+  echo "La app está incompleta, así que no la doy por buena. Lo que hay dentro:"
+  find "$APP/Contents/Resources" -maxdepth 2 | head -40
+  exit 1
+fi
+
+IDENTIDAD_FIRMA="${IDENTIDAD_FIRMA:-}"
+PERFIL_NOTARIZACION="${PERFIL_NOTARIZACION:-}"
+
+if [ -n "$IDENTIDAD_FIRMA" ]; then
+  echo "Firmando con «$IDENTIDAD_FIRMA»…"
+  # --options runtime (runtime endurecido) es obligatorio para notarizar.
+  codesign --force --deep --timestamp --options runtime \
+           --sign "$IDENTIDAD_FIRMA" "$APP"
+  codesign --verify --strict --verbose=2 "$APP"
+else
+  codesign --force --deep --sign - "$APP"
+fi
 
 echo
-echo "Listo: dist/PDF a PPTX.app"
+echo "Listo: $APP"
 
 # Si ya hay una copia instalada, hay que sustituirla: construir deja la nueva en
 # dist/, y quien abre la app desde el Launchpad sigue ejecutando la vieja. Es
@@ -67,14 +205,50 @@ if [ -d "$INSTALADA" ]; then
   case "${RESPUESTA:-S}" in
     [SsYy]*)
       rm -rf "$INSTALADA"
-      cp -R "dist/PDF a PPTX.app" "$INSTALADA"
+      cp -R "$APP" "$INSTALADA"
       echo "Sustituida: $INSTALADA"
       ;;
     *)
       echo "No la he tocado. Para hacerlo a mano:"
-      echo "  rm -rf \"$INSTALADA\" && cp -R \"$PWD/dist/PDF a PPTX.app\" \"$INSTALADA\""
+      echo "  rm -rf \"$INSTALADA\" && cp -R \"$PWD/$APP\" \"$INSTALADA\""
       ;;
   esac
+fi
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Para llevarla a otro Mac
+# ─────────────────────────────────────────────────────────────────────────────
+# Se empaqueta con `ditto`, no con `zip`: un .app lleva enlaces simbólicos y
+# atributos que `zip` se come, y al descomprimirlo en el otro Mac la app no
+# arranca.
+PAQUETE="dist/PDF a PPTX.zip"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$PAQUETE"
+echo "Para copiar a otro Mac: $PAQUETE"
+
+if [ -n "$PERFIL_NOTARIZACION" ] && [ -n "$IDENTIDAD_FIRMA" ]; then
+  echo
+  echo "Notarizando (esto tarda unos minutos)…"
+  if xcrun notarytool submit "$PAQUETE" --keychain-profile "$PERFIL_NOTARIZACION" --wait; then
+    # La grapa va en la app, y luego se vuelve a empaquetar para que el .zip
+    # la lleve: así el otro Mac no necesita conexión para comprobarla.
+    xcrun stapler staple "$APP"
+    rm -f "$PAQUETE"
+    ditto -c -k --sequesterRsrc --keepParent "$APP" "$PAQUETE"
+    echo "Notarizada y grapada. En otro Mac se abre con doble clic."
+  else
+    echo "La notarización ha fallado; mira el informe que da notarytool."
+  fi
+elif [ -n "$IDENTIDAD_FIRMA" ]; then
+  echo
+  echo "Firmada pero SIN notarizar: macOS seguirá avisando en otro Mac."
+  echo "Para notarizarla, vuelve a lanzar esto con PERFIL_NOTARIZACION=…"
+else
+  echo
+  echo "Firma ad-hoc. En otro Mac, macOS la bloqueará la primera vez; ahí hay que:"
+  echo "  · abrirla con clic derecho → Abrir, y confirmar; o bien"
+  echo "  · quitarle la cuarentena:  xattr -dr com.apple.quarantine \"/ruta/PDF a PPTX.app\""
+  echo "Para que se abra con doble clic hace falta cuenta de desarrollador de"
+  echo "Apple: IDENTIDAD_FIRMA=… PERFIL_NOTARIZACION=… ./construir_app.sh"
 fi
 
 open dist

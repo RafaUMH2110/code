@@ -462,6 +462,65 @@ costó una conversión entera ya pagada, así que hay tres defensas y no una: el
 perderla. La prueba «6 novodecies» quita la plantilla a propósito y comprueba que el
 `.pptx` se escribe igual.
 
+**Lo que acabó funcionando: convertir el dato en código.** La pista decisiva fue «desde
+VS Code sí funciona, empaquetada no»: el problema no era *dónde* acababan los datos, sino
+que no acababan. Un empaquetador trata distinto el código y los datos: el código siempre
+viaja —si no, la app ni arrancaría—, los datos pueden quedarse fuera. Así que las tres
+plantillas XML de python-pptx están ahora **dentro de un `.py`**,
+`motor/plantillas_pptx_incrustadas.py`, generado desde los XML de
+`motor/plantillas_pptx/` por `generar_incrustadas.py`. La prueba «6 novodecies» compara
+los dos byte a byte, así que no pueden separarse sin que salte, y además monta una
+presentación con notas sin ninguna carpeta a mano.
+
+El import va dentro de un `try` (el motor vale también como script suelto, donde el módulo
+está en otro sitio), y PyInstaller **a veces** no ve los imports dentro de un `try`: por eso
+`construir_app.sh` lo nombra con `--hidden-import`. Comprobado que llega al paquete.
+
+**Lo que no acabó de funcionar: no depender del empaquetador.** Dos intentos se fueron al
+traste por dar por bueno dónde deja PyInstaller los datos de python-pptx. La app lleva
+ahora su propia copia de esas tres plantillas XML en `motor/plantillas_pptx/`, que viaja
+por el mismo `--add-data` que `motor/plantillas/` — el único camino que sabemos que
+funciona dentro del `.app`, porque las plantillas de diseño nunca han fallado ahí. Lo
+demás son refuerzos, no la defensa principal.
+
+`--collect-data pptx` **no bastó**: en un `.app` de macOS los datos pueden acabar en
+`Contents/Resources/pptx/templates` mientras el código va a `Contents/Frameworks`, que es
+lo que `__file__` apunta y donde python-pptx mira. Lo que sí funciona —y es lo que ya se
+hacía con `motor/plantillas/`— es `--add-data` con destino explícito. Además,
+`instalar_respaldo_pptx()` enseña a python-pptx a mirar también en `sys._MEIPASS` y en
+`Contents/Resources`, parcheando `parse_from_template` solo si sus plantillas no están
+donde él cree. Ojo: `pptx.oxml.slide` y `pptx.oxml.theme` importan esa función **por su
+nombre**, así que hay que sustituirla en los tres módulos, no solo en `pptx.oxml`.
+
+**Dentro de la app y junto a la app no son lo mismo.** `ajustes.carpeta_de_recursos()`
+devuelve `sys._MEIPASS` cuando está congelada (ahí viajan los manuales) y
+`carpeta_junto_a_la_app()` sube desde `sys.executable` hasta la carpeta que contiene el
+`.app` (ahí busca el usuario su `.env`; dentro del bundle no vale, va firmado y es de solo
+lectura). Antes las dos eran `Path(__file__).parent`, y por eso el menú Ayuda no
+encontraba nada en una app copiada a `~/Applications`.
+
+**El script comprueba lo que empaqueta, dos veces.** Lo que tiene que viajar dentro del
+`.app` se declara una sola vez en el array `DATOS`; antes de construir se comprueba que
+cada origen existe (si falta, la copia de trabajo está incompleta y más vale enterarse
+ahí), y después de construir se comprueba que los ficheros esenciales están **dentro** del
+bundle, mirando en `Contents/Resources` y en `Contents/Frameworks`. Si falta alguno, el
+script sale con error y enseña lo que sí hay. Esto nació de una tarde de arreglos que
+parecían no funcionar: la app se construía «correctamente» y le faltaban ficheros dentro,
+y no había forma de saberlo hasta usarla.
+
+**Nada de comentarios dentro de un array de argumentos.** Según la versión de bash, un `#`
+dentro de `ARGS=( … )` puede no tratarse como comentario y acabar como argumento de
+`pyinstaller`. Los comentarios van encima del array. La prueba 22 lo comprueba.
+
+**La carpeta de preparación va fuera de `build/`.** Dentro de `build/` manda PyInstaller
+(`--clean` la vacía), así que las plantillas que se juntan para empaquetar se preparan en
+`.empaquetado/`, que está en el `.gitignore`.
+
+**La versión se enseña al convertir.** `nucleo.VERSION` sale en la primera línea del
+registro, con «(empaquetada)» si lo está. Sin eso no hay manera de saber, desde una
+captura de pantalla, si lo que se está ejecutando lleva el arreglo o es la copia de
+`~/Applications` de hace media hora.
+
 **La copia instalada no se actualiza sola.** `construir_app.sh` deja la app en `dist/`;
 quien la abre desde el Launchpad usa la de `~/Applications`. Reconstruir sin sustituirla
 hace creer que el arreglo no ha funcionado. Por eso el script, al terminar, se ofrece a

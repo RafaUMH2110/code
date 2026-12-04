@@ -186,8 +186,16 @@ class DialogoPreferencias(QDialog):
         pagina = QWidget()
         formulario = estilo.formulario()
         pagina.setLayout(formulario)
-        self.carpeta_plantillas = CampoCarpeta(str(self.ajustes.carpeta("carpeta_plantillas")))
-        self.carpeta_salidas = CampoCarpeta(str(self.ajustes.carpeta("carpeta_salidas")))
+        plantillas = self.ajustes.carpeta("carpeta_plantillas")
+        salidas = self.ajustes.carpeta("carpeta_salidas")
+        self.carpeta_plantillas = CampoCarpeta(str(plantillas) if plantillas else "")
+        self.carpeta_plantillas.campo.setPlaceholderText(
+            "Opcional · sin ella se usan las plantillas que trae el programa"
+        )
+        self.carpeta_salidas = CampoCarpeta(str(salidas) if salidas else "")
+        self.carpeta_salidas.campo.setPlaceholderText(
+            "Opcional · sin ella, cada presentación se guarda junto a su PDF"
+        )
         formulario.addRow("Plantillas:", self.carpeta_plantillas)
         formulario.addRow("Presentaciones generadas:", self.carpeta_salidas)
         nota = QLabel(

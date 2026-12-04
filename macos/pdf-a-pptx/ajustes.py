@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QSettings
 
 import motor
-from motor import AUTORIA, DIR_PLANTILLAS, DIR_SALIDAS, EFFORT, MAX_TOKENS, MODELO
+from motor import AUTORIA, EFFORT, MAX_TOKENS, MODELO
 
 ORGANIZACION: str = "UMH · Ingeniería de Sistemas y Automática"
 DOMINIO: str = "es.umh.isa"
@@ -31,8 +32,11 @@ VARIABLE_CLAVE: str = "ANTHROPIC_API_KEY"
 # Valor por defecto de cada preferencia. El tipo de este diccionario manda al
 # leer, porque QSettings en macOS devuelve casi todo como texto.
 POR_DEFECTO: dict[str, Any] = {
-    "carpeta_plantillas": str(DIR_PLANTILLAS),
-    "carpeta_salidas": str(DIR_SALIDAS),
+    # Vacías a propósito: un programa recién instalado no da por hecho
+    # carpetas de nadie. Sin carpeta de plantillas se usan las que trae la
+    # app; sin carpeta de salidas, cada presentación se guarda junto a su PDF.
+    "carpeta_plantillas": "",
+    "carpeta_salidas": "",
     "plantilla": "",
     "modelo": MODELO,
     "effort": EFFORT or "high",
@@ -112,8 +116,10 @@ class Ajustes:
 
     # ── Rutas ───────────────────────────────────────────────────────────────
 
-    def carpeta(self, clave: str) -> Path:
-        return Path(str(self.obtener(clave))).expanduser()
+    def carpeta(self, clave: str) -> Path | None:
+        """La carpeta guardada, o None si no se ha puesto ninguna."""
+        texto = str(self.obtener(clave)).strip()
+        return Path(texto).expanduser() if texto else None
 
     # ── Geometría de la ventana ─────────────────────────────────────────────
     #
@@ -227,6 +233,33 @@ def borrar_clave_llavero(cuenta: str = "") -> tuple[bool, str]:
     if resultado.returncode != 0:
         return False, "No había ninguna clave guardada."
     return True, "Clave borrada del llavero."
+
+
+def carpeta_de_recursos() -> Path:
+    """
+    Dónde viven los ficheros que viajan **dentro** de la app: los manuales.
+
+    Sin empaquetar es la carpeta del programa. Empaquetada, PyInstaller los
+    deja en una carpeta temporal cuyo camino deja en `sys._MEIPASS`.
+    """
+    base = getattr(sys, "_MEIPASS", "")
+    return Path(base) if base else Path(__file__).resolve().parent
+
+
+def carpeta_junto_a_la_app() -> Path:
+    """
+    Dónde mira el usuario: la carpeta que **contiene** la app.
+
+    Es donde tiene sentido buscar un `.env` suyo. Dentro del `.app` no vale:
+    va firmado y es de solo lectura, así que nadie pone ahí sus cosas.
+    """
+    if getattr(sys, "frozen", False):
+        try:
+            # …/PDF a PPTX.app/Contents/MacOS/PDF a PPTX → la carpeta de arriba
+            return Path(sys.executable).resolve().parents[3]
+        except IndexError:
+            return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
 
 
 def cargar_env(directorio: Path) -> None:

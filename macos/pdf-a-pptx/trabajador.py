@@ -13,6 +13,7 @@ import contextlib
 import io
 import logging
 import re
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -305,6 +306,10 @@ class Trabajador(QObject):
         # Un paso por lote, uno para el marco y otro para el montaje.
         self.total = len(lotes) + 2
         self.registro.emit(
+            f"PDF a PPTX {nucleo.VERSION}"
+            + ("  (empaquetada)" if getattr(sys, "frozen", False) else "")
+        )
+        self.registro.emit(
             f"PDF: {info.paginas} páginas, {info.megabytes:.1f} MB, "
             f"~{info.caracteres_por_pagina:.0f} caracteres por página"
         )
@@ -437,11 +442,19 @@ class Trabajador(QObject):
         if p.origen_plantilla is None:
             raise nucleo.ErrorDeUso("No has elegido ninguna presentación.")
         self.total = 1
-        destino = p.carpeta_plantillas or nucleo.DIR_PLANTILLAS
+        destino = p.carpeta_plantillas or nucleo.carpeta_para_plantillas_nuevas()
+        if destino is None:
+            raise nucleo.ErrorDeUso(
+                "No hay carpeta de plantillas. Las que vienen con el programa no "
+                "se tocan: elige una carpeta tuya en Archivo → Preferencias → "
+                "Carpetas y vuelve a intentarlo."
+            )
         try:
             destino.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            destino = nucleo.DIR_PLANTILLAS_LOCAL
+        except OSError as exc:
+            raise nucleo.ErrorDeUso(
+                f"No puedo escribir en la carpeta de plantillas:\n{destino}\n{exc}"
+            ) from exc
 
         # El motor cuenta lo que ha deducido por la salida estándar; la
         # recogemos para enseñarla en el registro de la app.
