@@ -121,7 +121,25 @@ class DialogoCola(QDialog):
             "asignatura suele tener los apuntes arriba y los recursos debajo."
         )
         self.casilla_recursivo.toggled.connect(self._buscar_pdfs)
-        caja.addWidget(self.casilla_recursivo)
+
+        self.casilla_lote = QCheckBox("Enviar por lotes (la mitad de precio)")
+        self.casilla_lote.setToolTip(
+            "Manda todo junto a la Batch API en vez de llamada a llamada. Cuesta la\n"
+            "mitad, pero no responde al momento: casi siempre menos de una hora, y el\n"
+            "tope son 24. En este modo no se repescan las páginas que se queden sin\n"
+            "diapositiva; el aviso sigue saliendo."
+        )
+        self.casilla_lote.setChecked(bool(getattr(self.peticion, "modo_lote", False)))
+        self.casilla_lote.toggled.connect(self._al_cambiar_lote)
+
+        fila_opciones = QHBoxLayout()
+        fila_opciones.setContentsMargins(0, 0, 0, 0)
+        fila_opciones.addWidget(self.casilla_recursivo)
+        fila_opciones.addWidget(self.casilla_lote)
+        fila_opciones.addStretch(1)
+        envoltorio = QWidget()
+        envoltorio.setLayout(fila_opciones)
+        caja.addWidget(envoltorio)
 
         self.tabla = QTableWidget(0, len(COLUMNAS))
         self.tabla.setHorizontalHeaderLabels(COLUMNAS)
@@ -202,11 +220,17 @@ class DialogoCola(QDialog):
             return
         self.boton_convertir.setEnabled(self.hilo is None)
         if not self.resultados:
-            self.estado.setText(
+            texto = (
                 f"<b>{len(self.rutas)} PDF</b> en «{self.carpeta.name}». Se convierten con los "
                 "parámetros que tengas puestos en la ventana: modelo, plantilla, idioma, "
                 "figuras y todo lo demás."
             )
+            if self.casilla_lote.isChecked():
+                texto += (
+                    " <b>Por lotes:</b> se manda todo junto y se recoge cuando esté, "
+                    "normalmente en menos de una hora."
+                )
+            self.estado.setText(texto)
             return
         bien = sum(1 for r in self.resultados.values() if r.bien)
         mal = len(self.resultados) - bien
@@ -239,6 +263,7 @@ class DialogoCola(QDialog):
         self.boton_fallidos.setEnabled(False)
         self.boton_cerrar.setEnabled(False)
         self.casilla_recursivo.setEnabled(False)
+        self.casilla_lote.setEnabled(False)
 
         self.hilo = QThread(self)
         self.trabajador = TrabajadorCola(self.peticion, pendientes)
@@ -252,6 +277,11 @@ class DialogoCola(QDialog):
         self.trabajador.fallo.connect(self.hilo.quit)
         self.hilo.finished.connect(self._al_acabar_hilo)
         self.hilo.start()
+
+    def _al_cambiar_lote(self, puesto: bool) -> None:
+        """La casilla viaja en la petición, que es lo que ve el motor."""
+        self.peticion.modo_lote = puesto
+        self._actualizar_estado()
 
     def _parar(self) -> None:
         if self.trabajador is not None:
@@ -330,6 +360,7 @@ class DialogoCola(QDialog):
         self.boton_convertir.setEnabled(True)
         self.boton_cerrar.setEnabled(True)
         self.casilla_recursivo.setEnabled(True)
+        self.casilla_lote.setEnabled(True)
         self.boton_fallidos.setEnabled(
             any(not r.bien for r in self.resultados.values())
         )

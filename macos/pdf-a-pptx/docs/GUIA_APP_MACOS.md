@@ -360,6 +360,56 @@ caché es el único que la pide.
 
 ---
 
+## 9 undecies. El modo lote: por qué por rondas y no de golpe
+
+La Batch API invita a mandar las cuarenta llamadas de una carpeta en un solo envío. No se
+puede: `prompt_lote()` le pasa a cada lote los títulos ya generados para que no repita, de
+modo que el lote 3 de un PDF depende del 1 y el 2. Mandados a la vez, ninguno tendría ese
+contexto y los guiones saldrían con ideas repetidas.
+
+De ahí las **rondas**: la ronda k manda el lote k de CADA PDF. Dentro de un PDF se
+conserva el orden y el contexto; entre PDF se aprovecha el envío en grupo. Con diez PDF de
+cuatro lotes son cinco envíos (cuatro de contenido más el de portadas) en vez de cincuenta
+llamadas.
+
+Detalles que conviene no deshacer:
+
+- **La espera se trocea.** `_esperar_envio()` consulta cada `ESPERA_LOTE` segundos, pero
+  duerme de 0,25 en 0,25 comprobando `cfg.cancelado`. Sin eso, «Parar» tardaría veinte
+  segundos en responder.
+- **Cancelar cancela en la API**, con `batches.cancel()`, no solo aquí. Si no, se seguiría
+  pagando por un trabajo que ya nadie va a recoger.
+- **Una petición fallida no se lleva la ronda.** `enviar_ronda()` devuelve solo lo que
+  salió; quien llama decide si eso es grave, que no es lo mismo un lote perdido en medio de
+  un PDF que el de preguntas de repaso.
+- **No se repesca.** Haría falta otra ronda por PDF y la espera se dispararía. El aviso de
+  `revisar_guion()` sigue saliendo.
+
+El coste va a mitad de precio con `Contador.coste(modelo, por_lotes=True)`, y en el
+historial se reparte a partes iguales entre los PDF del envío: el contador es uno solo
+para toda la ronda y no hay forma honesta de atribuirlo mejor.
+
+---
+
+## 9 duodecies. El editor de plantillas: dos trampas de Qt
+
+**La señal propia del botón de color.** `BotonColor` tiene `cambiado` en vez de reutilizar
+`clicked`. Con `clicked` conectado al selector de color, cambiar el color desde el código
+volvería a abrir el selector, y en una prueba sin pantalla el diálogo se queda colgado
+esperando a que alguien lo cierre. Costó un cuelgue descubrirlo.
+
+**La validación, separada de los diálogos.** `comprobar_nombre()` es un método estático
+que devuelve `(destino, título, explicación)` sin tocar la interfaz; `guardar()` solo
+enseña lo que aquella decide. Un `QMessageBox` dentro de la lógica hace que la lógica no
+se pueda comprobar sin una pantalla delante.
+
+El contraste se calcula con la fórmula de luminancia relativa de la WCAG, la misma que se
+usó para diseñar las plantillas que vienen con el programa. Las parejas que se miden están
+en `PAREJAS` y son solo las que de verdad acaban una encima de otra: medir todas contra
+todas daría avisos de combinaciones que nunca se ven juntas.
+
+---
+
 ## 10. Pruebas
 
 No hay pruebas con `pytest` dentro de esta carpeta: se reutiliza el cliente de API simulado de `pruebas/probar.py` (en la raíz del repositorio de pruebas, fuera de este repositorio de código), que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales. La tarea **«Ejecutar las pruebas (motor + app)»** lo lanza.
