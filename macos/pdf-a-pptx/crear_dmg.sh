@@ -44,14 +44,14 @@ if [ -f recursos/icono.icns ] && command -v SetFile >/dev/null 2>&1; then
 fi
 
 # ── El .dmg, comprimido y de solo lectura ───────────────────────────────────
-echo "Creando $DMG…"
+echo "Creando ${DMG}…"
 hdiutil create -volname "$NOMBRE" -srcfolder "$PREPARADO" \
         -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "$DMG" >/dev/null
 rm -rf "$PREPARADO"
 
 # ── Firma ───────────────────────────────────────────────────────────────────
 if [ -n "$IDENTIDAD_FIRMA" ]; then
-  echo "Firmando el .dmg con «$IDENTIDAD_FIRMA»…"
+  echo "Firmando el .dmg con «${IDENTIDAD_FIRMA}»…"
   codesign --force --timestamp --sign "$IDENTIDAD_FIRMA" "$DMG"
   codesign --verify --verbose=2 "$DMG"
 fi

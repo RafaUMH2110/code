@@ -76,7 +76,7 @@ FALTAN=0
 for PAR in "${DATOS[@]}"; do
   ORIGEN="${PAR%%:*}"
   if [ ! -e "$ORIGEN" ]; then
-    echo "✖ No encuentro «$ORIGEN», que tiene que ir dentro de la app."
+    echo "✖ No encuentro «${ORIGEN}», que tiene que ir dentro de la app."
     FALTAN=1
   fi
 done
@@ -178,7 +178,7 @@ IDENTIDAD_FIRMA="${IDENTIDAD_FIRMA:-}"
 PERFIL_NOTARIZACION="${PERFIL_NOTARIZACION:-}"
 
 if [ -n "$IDENTIDAD_FIRMA" ]; then
-  echo "Firmando con «$IDENTIDAD_FIRMA»…"
+  echo "Firmando con «${IDENTIDAD_FIRMA}»…"
   # --options runtime (runtime endurecido) es obligatorio para notarizar.
   codesign --force --deep --timestamp --options runtime \
            --sign "$IDENTIDAD_FIRMA" "$APP"
