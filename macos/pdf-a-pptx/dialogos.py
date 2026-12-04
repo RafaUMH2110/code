@@ -1,14 +1,14 @@
 """
-Diálogos de la app: preferencias, «acerca de» y creación de plantillas.
+Diálogos de la app: preferencias, «acerca de», creación de plantillas,
+historial de conversiones y bloques temáticos.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -20,9 +20,12 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QHeaderView,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -400,6 +403,164 @@ class DialogoNuevaPlantilla(QDialog):
 
     def datos(self) -> tuple[Path, str]:
         return Path(self.origen.text().strip()), self.nombre.text().strip()
+
+
+class DialogoHistorial(QDialog):
+    """
+    Las conversiones hechas, con lo que llevas gastado este mes.
+
+    Al cabo de un cuatrimestre lo que se quiere saber es sencillo: qué convertí,
+    con qué modelo, cuánto costó, dónde quedó, y cuánto llevo este mes. El
+    historial del motor es un fichero de una línea por conversión; esto solo lo
+    enseña ordenado.
+    """
+
+    COLUMNAS = ("Fecha", "PDF", "Modelo", "Diap.", "Coste", "Dónde quedó")
+
+    def __init__(self, padre) -> None:
+        super().__init__(padre)
+        self.setWindowTitle("Historial de conversiones")
+        self.apuntes: list = []
+
+        caja = QVBoxLayout(self)
+
+        self.total = QLabel()
+        self.total.setWordWrap(True)
+        caja.addWidget(self.total)
+
+        self.tabla = QTableWidget(0, len(self.COLUMNAS))
+        self.tabla.setHorizontalHeaderLabels(self.COLUMNAS)
+        self.tabla.verticalHeader().setVisible(False)
+        self.tabla.setAlternatingRowColors(True)
+        self.tabla.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.tabla.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabla.setSortingEnabled(True)
+        cabecera = self.tabla.horizontalHeader()
+        cabecera.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        cabecera.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        self.tabla.doubleClicked.connect(self.abrir_carpeta)
+        caja.addWidget(self.tabla, 1)
+
+        fila = QHBoxLayout()
+        self.boton_abrir = QPushButton("Abrir su carpeta")
+        self.boton_abrir.setAutoDefault(False)
+        self.boton_abrir.setToolTip("Abre la carpeta de la presentación elegida (o doble clic en su fila)")
+        self.boton_abrir.clicked.connect(self.abrir_carpeta)
+        fila.addWidget(self.boton_abrir)
+        boton_vaciar = QPushButton("Vaciar el historial")
+        boton_vaciar.setAutoDefault(False)
+        boton_vaciar.clicked.connect(self.vaciar)
+        fila.addWidget(boton_vaciar)
+        fila.addStretch(1)
+        caja.addLayout(fila)
+
+        botones = QDialogButtonBox()
+        botones.addButton("Cerrar", QDialogButtonBox.ButtonRole.RejectRole)
+        botones.rejected.connect(self.reject)
+        caja.addWidget(botones)
+
+        self.recargar()
+        self.resize(940, 540)
+
+    def recargar(self) -> None:
+        """Vuelve a leer el fichero y repinta la tabla."""
+        self.apuntes = nucleo.leer_historial()
+        self.tabla.setSortingEnabled(False)
+        self.tabla.setRowCount(len(self.apuntes))
+        for fila, apunte in enumerate(self.apuntes):
+            salida = Path(apunte.salida)
+            celdas = [
+                apunte.fecha[:16].replace("T", " "),
+                apunte.pdf,
+                apunte.modelo.removeprefix("claude-"),
+                str(apunte.diapositivas),
+                apunte.coste_escrito(),
+                salida.name or apunte.salida,
+            ]
+            for columna, texto in enumerate(celdas):
+                celda = QTableWidgetItem(texto)
+                if columna in (3, 4):
+                    celda.setTextAlignment(
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                    )
+                if columna == 5:
+                    # La ruta entera va al tooltip: en la celda solo cabe el
+                    # nombre, y es la ruta la que hace falta para encontrarlo.
+                    celda.setToolTip(apunte.salida)
+                    if not salida.exists():
+                        celda.setToolTip(f"{apunte.salida}\n(ya no está ahí)")
+                self.tabla.setItem(fila, columna, celda)
+        self.tabla.setSortingEnabled(True)
+        # La fecha lleva día y hora: si no se ajusta, Qt la corta en «2026-12-04 …».
+        self.tabla.resizeColumnsToContents()
+        # Con una fila elegida de entrada, «Abrir su carpeta» hace algo desde el
+        # primer momento; sin ella el botón está encendido y no responde.
+        if self.apuntes:
+            self.tabla.selectRow(0)
+        self.boton_abrir.setEnabled(bool(self.apuntes))
+        self._actualizar_total()
+
+    def _actualizar_total(self) -> None:
+        if not self.apuntes:
+            self.total.setText(
+                "Todavía no hay conversiones anotadas. Se anota una línea por conversión "
+                "en cuanto se guarda el .pptx."
+            )
+            return
+        cuantas, total, incompleto = nucleo.resumen_de_mes(self.apuntes)
+        cifra = f"{total:.2f} $".replace(".", ",")
+        coletilla = " (alguna sin tarifa conocida)" if incompleto else ""
+        self.total.setText(
+            f"<b>{len(self.apuntes)} conversión(es)</b> anotadas. "
+            f"Este mes: <b>{cuantas}</b> por <b>{cifra}</b>{coletilla}. "
+            "Los costes son aproximados, con la tarifa del día de cada conversión."
+        )
+
+    def _elegido(self):
+        fila = self.tabla.currentRow()
+        if 0 <= fila < len(self.apuntes):
+            # Con la tabla ordenada por otra columna, la fila visible no es el
+            # índice del apunte: se busca por lo que enseña la celda de salida.
+            celda = self.tabla.item(fila, 5)
+            if celda is not None and celda.toolTip():
+                ruta = celda.toolTip().split("\n")[0]
+                for apunte in self.apuntes:
+                    if apunte.salida == ruta:
+                        return apunte
+            return self.apuntes[fila]
+        return None
+
+    def abrir_carpeta(self) -> None:
+        """Abre en el Finder la carpeta de la presentación elegida."""
+        apunte = self._elegido()
+        if apunte is None:
+            return
+        carpeta = Path(apunte.salida).parent
+        if not carpeta.is_dir():
+            QMessageBox.information(
+                self,
+                "Ya no está ahí",
+                f"La carpeta {carpeta} ya no existe. Puede que la hayas movido o borrado.",
+            )
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(carpeta)))
+
+    def vaciar(self) -> None:
+        """Borra el historial, preguntando antes."""
+        if not self.apuntes:
+            return
+        respuesta = QMessageBox.question(
+            self,
+            "Vaciar el historial",
+            f"¿Borro los {len(self.apuntes)} apuntes del historial?\n\n"
+            "No se borra ninguna presentación: solo la lista de lo convertido.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if respuesta != QMessageBox.StandardButton.Yes:
+            return
+        nucleo.borrar_historial()
+        self.recargar()
 
 
 class DialogoBloques(QDialog):

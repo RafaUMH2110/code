@@ -114,6 +114,11 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--listar-bloques` | — | Muestra los bloques que trae el índice del PDF y termina |
 | `--rehacer N` | — | Rehace la diapositiva N de un guion (`--desde-guion`) y lo vuelve a guardar |
 | `--matiz` | — | Qué cambiar al rehacer: un atajo o una frase |
+| `--preguntas N` | `0` | Añade N preguntas de repaso por bloque al final |
+| `--preguntas-destino` | `diapositivas` | `diapositivas`, `documento` (.md aparte) o `ambos` |
+| `--historial` | — | Muestra las conversiones anotadas y el total del mes, y termina |
+| `--borrar-historial` | — | Vacía el historial y termina |
+| `--sin-historial` | — | No anota esta conversión |
 | `--estimar` | — | Calcula lo que costaría la conversión, sin llamar a la API, y termina |
 | `--listar-figuras` | — | Lista las figuras detectadas, con página y puntuación, y termina |
 | `--exportar-figuras CARPETA` | — | Además de listarlas, las guarda como PNG ahí |
@@ -425,6 +430,63 @@ Al modelo se le dan la diapositiva actual entera y las de alrededor: sin eso, lo
 que vuelve encaja mal con lo que tiene al lado o repite lo de la anterior. Lo
 que se decidió a mano —su bloque, su página, si lleva figura y cuál— no lo
 cambia el modelo.
+
+## 4 sexies. Preguntas de repaso (`--preguntas`)
+
+Tres o cuatro preguntas por bloque, generadas **del guion ya escrito**, no del
+PDF. Es la diferencia que importa: así no sale una pregunta sobre algo que
+estaba en el documento pero no se contó en clase.
+
+```bash
+python pdf_a_pptx.py apuntes.pdf --preguntas 3 --preguntas-destino ambos
+```
+
+Cada pregunta lleva cuatro opciones con una sola correcta, y las tres falsas han
+de ser verosímiles —errores que de verdad se cometen—. Cuando algo se entiende
+mejor razonándolo que eligiendo, el modelo deja la pregunta abierta, para
+lanzarla en clase.
+
+**La respuesta nunca va en la diapositiva**: va a las notas del ponente, que es
+quien la lee. Proyectar la pregunta con la respuesta debajo no sirve de nada.
+
+`--preguntas-destino` decide dónde acaban:
+
+| Valor | Qué hace |
+|---|---|
+| `diapositivas` | Las añade al final del `.pptx`, tras un separador «Preguntas de repaso» |
+| `documento` | Escribe un `.md` junto al `.pptx`, con los enunciados arriba y las respuestas al final |
+| `ambos` | Las dos cosas |
+
+El `.md` es Markdown corriente, listo para subir a isa.umh.es o a GitHub Pages
+sin convertir nada.
+
+Las preguntas se guardan también en el JSON del guion, así que sobreviven a
+`--guion-salida` / `--desde-guion`.
+
+## 4 septies. Historial de conversiones (`--historial`)
+
+Una línea por conversión, en `historial.jsonl` junto a las plantillas. Al cabo
+de un cuatrimestre lo que se quiere saber es sencillo:
+
+```
+$ python pdf_a_pptx.py --historial
+
+4 conversión(es) anotadas en /Users/rafa/Programas/tmp/plantillas_pptx/historial.jsonl:
+
+  Fecha            PDF                           Modelo               Diap.     Coste
+  2026-12-04 09:58 TranspSCTR_Procesos.pdf       sonnet-5-5              18    0,17 $
+  2026-12-03 18:22 GRAFCET_tema3.pdf             opus-5                  11    0,41 $
+  2026-12-02 11:05 Moda_IA_sesion2.pdf           haiku-5-5               22   <0,01 $
+
+Este mes (2026-12): 3 conversión(es), 0,59 $.
+```
+
+El fichero es *append-only* y de una línea por apunte a propósito: dos
+conversiones a la vez no se pisan, y una línea a medio escribir se salta sin
+perder el resto. Se guardan los 2.000 apuntes más recientes.
+
+`--sin-historial` no anota esta conversión; `--borrar-historial` lo vacía. En la
+app, **Archivo → Historial de conversiones…** (`Ctrl+Shift+H`).
 
 ## 5. Cómo funciona por dentro
 

@@ -51,7 +51,7 @@ import sys
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Final, Iterable, Sequence
 
@@ -402,6 +402,38 @@ class Diapositiva:
 
 
 @dataclass(slots=True)
+class Pregunta:
+    """
+    Una pregunta de repaso sobre el material.
+
+    Con `opciones` es de elección múltiple y `correcta` dice cuál lo es (desde
+    0); sin ellas es abierta, para lanzarla en clase y que la contesten. En los
+    dos casos `porque` es la justificación, que va a las notas del ponente: en
+    la diapositiva no se enseña la respuesta.
+    """
+
+    enunciado: str = ""
+    opciones: list[str] = field(default_factory=list)
+    correcta: int = 0
+    porque: str = ""
+    bloque: str = ""
+    pagina: int = 0
+
+    @property
+    def abierta(self) -> bool:
+        return not self.opciones
+
+    def respuesta(self) -> str:
+        """La respuesta, escrita para leerla."""
+        if self.abierta:
+            return self.porque
+        if 0 <= self.correcta < len(self.opciones):
+            letra = chr(ord("a") + self.correcta)
+            return f"{letra}) {self.opciones[self.correcta]}"
+        return self.opciones[0] if self.opciones else ""
+
+
+@dataclass(slots=True)
 class Guion:
     """Guion completo: portada, cuerpo y cierre."""
 
@@ -412,6 +444,7 @@ class Guion:
     cierre_titulo: str = ""
     cierre_puntos: list[str] = field(default_factory=list)
     origen: str = ""  # nombre del PDF de partida
+    preguntas: list[Pregunta] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -502,6 +535,9 @@ class Config:
     # Bloques temáticos decididos de antemano. Si están, el modelo reparte el
     # contenido entre ellos en vez de inventarse los suyos lote a lote.
     bloques: list[str] = field(default_factory=list)
+    historial: bool = True  # anotar la conversión al terminar
+    preguntas: int = 0  # preguntas de repaso por bloque (0 = ninguna)
+    preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
     plantilla: Plantilla = field(default_factory=Plantilla)
     color: str = ""  # si se indica, sustituye al color principal de la plantilla
     guion_salida: Path | None = None
@@ -901,6 +937,206 @@ class Perfil:
             cfg.tono = self.tono
         if self.instrucciones:
             cfg.instrucciones = self.instrucciones
+
+
+# ── Historial de conversiones ────────────────────────────────────────────────
+#
+# Una línea JSON por conversión, en un fichero que solo crece por el final. Al
+# cabo de un cuatrimestre lo que se quiere saber es sencillo: qué convertí, con
+# qué modelo, cuánto me costó y dónde quedó, y cuánto llevo este mes.
+#
+# Append-only y una línea por apunte a propósito: dos conversiones a la vez no
+# se pisan, y una línea corrupta se salta sin perder el resto del fichero.
+
+# Tope de apuntes que se guardan. Al pasarse se recortan los más antiguos: un
+# historial de dos mil conversiones ya ha dejado de ser un historial.
+MAX_APUNTES: Final[int] = 2_000
+
+
+@dataclass(frozen=True, slots=True)
+class Apunte:
+    """Una conversión, tal como queda anotada en el historial."""
+
+    fecha: str  # ISO 8601 con zona, para poder ordenar y agrupar por mes
+    pdf: str
+    paginas: int
+    diapositivas: int
+    modelo: str
+    modo: str
+    plantilla: str
+    salida: str
+    entrada: int
+    salida_tokens: int
+    coste: float | None
+    segundos: float
+
+    def a_json(self) -> dict[str, Any]:
+        return {
+            "fecha": self.fecha,
+            "pdf": self.pdf,
+            "paginas": self.paginas,
+            "diapositivas": self.diapositivas,
+            "modelo": self.modelo,
+            "modo": self.modo,
+            "plantilla": self.plantilla,
+            "salida": self.salida,
+            "entrada": self.entrada,
+            "salida_tokens": self.salida_tokens,
+            "coste": self.coste,
+            "segundos": round(self.segundos, 1),
+        }
+
+    @staticmethod
+    def desde_json(datos: dict[str, Any]) -> Apunte:
+        return Apunte(
+            fecha=str(datos.get("fecha") or ""),
+            pdf=str(datos.get("pdf") or ""),
+            paginas=int(datos.get("paginas") or 0),
+            diapositivas=int(datos.get("diapositivas") or 0),
+            modelo=str(datos.get("modelo") or ""),
+            modo=str(datos.get("modo") or ""),
+            plantilla=str(datos.get("plantilla") or ""),
+            salida=str(datos.get("salida") or ""),
+            entrada=int(datos.get("entrada") or 0),
+            salida_tokens=int(datos.get("salida_tokens") or 0),
+            coste=None if datos.get("coste") is None else float(datos["coste"]),
+            segundos=float(datos.get("segundos") or 0.0),
+        )
+
+    @property
+    def mes(self) -> str:
+        """«2026-12», para agrupar. Vacío si la fecha no se entiende."""
+        return self.fecha[:7] if len(self.fecha) >= 7 else ""
+
+    def coste_escrito(self) -> str:
+        if self.coste is None:
+            return "—"
+        if self.coste < 0.01:
+            return "<0,01 $"
+        return f"{self.coste:.2f} $".replace(".", ",")
+
+
+def ruta_historial() -> Path:
+    """El fichero del historial, junto a las plantillas y los perfiles."""
+    carpeta = DIR_PLANTILLAS.expanduser()
+    if not carpeta.is_dir():
+        carpeta = DIR_PLANTILLAS_LOCAL
+    return carpeta / "historial.jsonl"
+
+
+def anotar_en_historial(apunte: Apunte, ruta: Path | None = None) -> Path | None:
+    """
+    Añade un apunte al historial. Nunca interrumpe una conversión.
+
+    Si el fichero no se puede escribir —carpeta de solo lectura, disco lleno—
+    se avisa y se sigue: el historial es una comodidad, no parte del trabajo.
+    """
+    destino = ruta or ruta_historial()
+    try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        with destino.open("a", encoding="utf-8") as fichero:
+            fichero.write(json.dumps(apunte.a_json(), ensure_ascii=False) + "\n")
+    except OSError as exc:
+        log.debug("No he podido anotar en el historial (%s): %s", destino, exc)
+        return None
+    _recortar_historial(destino)
+    return destino
+
+
+def _recortar_historial(ruta: Path) -> None:
+    """Deja solo los MAX_APUNTES más recientes, si se ha pasado."""
+    try:
+        lineas = ruta.read_text(encoding="utf-8").splitlines()
+        if len(lineas) <= MAX_APUNTES:
+            return
+        ruta.write_text("\n".join(lineas[-MAX_APUNTES:]) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def leer_historial(ruta: Path | None = None) -> list[Apunte]:
+    """
+    Los apuntes del historial, del más reciente al más antiguo.
+
+    Una línea que no se entienda se salta: un fichero a medio escribir no debe
+    impedir ver las cien conversiones anteriores.
+    """
+    origen = ruta or ruta_historial()
+    if not origen.is_file():
+        return []
+    apuntes: list[Apunte] = []
+    try:
+        lineas = origen.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        log.debug("No he podido leer el historial: %s", exc)
+        return []
+    for linea in lineas:
+        linea = linea.strip()
+        if not linea:
+            continue
+        try:
+            datos = json.loads(linea)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(datos, dict):
+            apuntes.append(Apunte.desde_json(datos))
+    apuntes.sort(key=lambda a: a.fecha, reverse=True)
+    return apuntes
+
+
+def borrar_historial(ruta: Path | None = None) -> bool:
+    """Vacía el historial. Devuelve si había algo que borrar."""
+    destino = ruta or ruta_historial()
+    if not destino.is_file():
+        return False
+    try:
+        destino.unlink()
+    except OSError:
+        return False
+    return True
+
+
+def resumen_de_mes(apuntes: Sequence[Apunte], mes: str = "") -> tuple[int, float, bool]:
+    """
+    Cuántas conversiones y cuánto en ese mes («2026-12»; vacío = el actual).
+
+    El tercer valor dice si algún apunte no tenía coste conocido (un modelo sin
+    tarifa en su día), para no dar por exacto un total que no lo es.
+    """
+    objetivo = mes or datetime.now().strftime("%Y-%m")
+    delmes = [a for a in apuntes if a.mes == objetivo]
+    total = sum(a.coste for a in delmes if a.coste is not None)
+    incompleto = any(a.coste is None for a in delmes)
+    return len(delmes), total, incompleto
+
+
+def anotar_conversion(
+    cfg: Config, guion: Guion, salida: Path, segundos: float, paginas: int = 0
+) -> Path | None:
+    """
+    Anota en el historial una conversión que acaba de terminar bien.
+
+    Toma el nombre del PDF de la propia Config para que la pueda llamar
+    cualquiera de los caminos que acaban en un .pptx —conversión entera, guion
+    repasado, reconstrucción desde JSON— sin arrastrar un InfoPdf hasta allí.
+    """
+    if not cfg.historial:
+        return None
+    apunte = Apunte(
+        fecha=datetime.now().astimezone().isoformat(timespec="seconds"),
+        pdf=cfg.pdf.name if cfg.pdf else (guion.origen or "—"),
+        paginas=paginas,
+        diapositivas=len(guion.diapositivas),
+        modelo=cfg.modelo,
+        modo=cfg.modo,
+        plantilla=str(getattr(cfg.plantilla, "nombre", "") or ""),
+        salida=str(salida),
+        entrada=cfg.contador.entrada,
+        salida_tokens=cfg.contador.salida,
+        coste=cfg.contador.coste(cfg.modelo),
+        segundos=segundos,
+    )
+    return anotar_en_historial(apunte)
 
 
 def carpeta_perfiles() -> Path:
@@ -2580,6 +2816,201 @@ def rehacer_diapositiva(
     return rehecha
 
 
+# ── Preguntas de repaso ──────────────────────────────────────────────────────
+#
+# Del mismo guion, sin volver a mirar el PDF: lo que se pregunta es lo que se
+# ha contado, no todo lo que había en el documento. Así las preguntas no
+# aparecen sobre algo que no se dio en clase, y la llamada es corta.
+
+PREGUNTAS_POR_BLOQUE: Final[int] = 3
+MAX_PREGUNTAS: Final[int] = 40
+TITULO_PREGUNTAS: Final[str] = "Preguntas de repaso"
+
+ESQUEMA_PREGUNTAS: Final[dict[str, Any]] = {
+    "type": "object",
+    "properties": {
+        "preguntas": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "enunciado": {"type": "string"},
+                    "opciones": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": 0,
+                        "maxItems": 4,
+                    },
+                    "correcta": {"type": "integer", "minimum": 0, "maximum": 3},
+                    "porque": {"type": "string"},
+                    "bloque": {"type": "string"},
+                    "pagina": {"type": "integer", "minimum": 0},
+                },
+                "required": ["enunciado", "opciones", "correcta", "porque", "bloque", "pagina"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["preguntas"],
+    "additionalProperties": False,
+}
+
+
+def prompt_preguntas(cfg: Config, guion: Guion, por_bloque: int) -> str:
+    """
+    Pide preguntas de repaso sobre lo que dice el guion, bloque a bloque.
+
+    Se le pasa el guion escrito, no el PDF: preguntar sobre lo que no se ha
+    contado en clase es el fallo que hay que evitar, y de paso la llamada es
+    mucho más corta que la conversión.
+    """
+    bloques = bloques_del_guion(guion)
+    resumen: list[str] = []
+    for bloque, diapositivas in bloques.items():
+        resumen.append(f"\n### {bloque or 'Sin bloque'}")
+        for d in diapositivas:
+            linea = f"- ({d.pagina or '?'}) {d.titulo}"
+            if d.puntos:
+                linea += ": " + "; ".join(p.texto for p in d.puntos[:4])
+            resumen.append(linea)
+
+    cuantas = min(MAX_PREGUNTAS, max(1, por_bloque) * max(1, len(bloques)))
+    return f"""A partir del guion de esta presentación, escribe preguntas de repaso
+para los asistentes.
+
+Reglas:
+1. {por_bloque} preguntas por cada bloque, en el orden en que están. Como mucho
+   {cuantas} en total.
+2. Pregunta SOLO sobre lo que dice el guion. Si algo no está contado ahí, no se
+   pregunta: estas preguntas se ponen al final de esa misma presentación.
+3. Cada pregunta lleva cuatro opciones y una sola correcta. Las tres falsas han
+   de ser verosímiles —errores que de verdad se cometen—, no absurdas ni más
+   cortas que la buena. No uses «todas las anteriores» ni «ninguna».
+4. Si algo se entiende mejor razonándolo que eligiendo, deja «opciones» vacía:
+   será una pregunta abierta para lanzar en clase.
+5. «porque» justifica la respuesta en una o dos frases, con lo que dice el
+   guion. Va a las notas del ponente, no a la diapositiva.
+6. «bloque» es el nombre del bloque tal como aparece arriba, y «pagina» la
+   página del documento de la que sale lo preguntado.
+7. Pregunta por lo que importa: relaciones, condiciones, consecuencias y
+   criterios de decisión. Nada de preguntas sobre una cifra suelta que se
+   contesten recordando un número.
+8. Mismo idioma que el guion ({cfg.idioma}).
+
+Guion:
+{chr(10).join(resumen)}"""
+
+
+def bloques_del_guion(guion: Guion) -> dict[str, list[Diapositiva]]:
+    """Las diapositivas de contenido agrupadas por su bloque, en orden."""
+    grupos: dict[str, list[Diapositiva]] = {}
+    for d in guion.diapositivas:
+        if d.tipo == "seccion" or not (d.titulo or d.puntos):
+            continue
+        grupos.setdefault(d.seccion, []).append(d)
+    return grupos
+
+
+def generar_preguntas(
+    cliente: anthropic.Anthropic, cfg: Config, guion: Guion, por_bloque: int = 0
+) -> list[Pregunta]:
+    """Pide al modelo las preguntas de repaso del guion ya escrito."""
+    cuantas = por_bloque or cfg.preguntas or PREGUNTAS_POR_BLOQUE
+    instrucciones = prompt_preguntas(cfg, guion, cuantas)
+    datos = llamar_modelo(
+        cliente,
+        cfg,
+        sistema=prompt_sistema(cfg),
+        contenido=[{"type": "text", "text": instrucciones}],
+        esquema=ESQUEMA_PREGUNTAS,
+        etiqueta="preguntas de repaso",
+    )
+    preguntas = convertir_preguntas(datos.get("preguntas"))[:MAX_PREGUNTAS]
+    log.info(
+        "%d pregunta(s) de repaso sobre %d bloque(s).",
+        len(preguntas),
+        len({p.bloque for p in preguntas}),
+    )
+    return preguntas
+
+
+def preguntas_a_diapositivas(preguntas: Sequence[Pregunta]) -> list[Diapositiva]:
+    """
+    Las preguntas, como diapositivas para el final de la presentación.
+
+    La respuesta nunca va en la diapositiva: va a las notas del ponente, que es
+    quien la lee. Proyectar la pregunta con la respuesta debajo no sirve de nada.
+    """
+    if not preguntas:
+        return []
+    hechas: list[Diapositiva] = [
+        Diapositiva(tipo="seccion", titulo=TITULO_PREGUNTAS, subtitulo="Para comprobar lo visto")
+    ]
+    for numero, pregunta in enumerate(preguntas, 1):
+        puntos = [
+            Punto(texto=f"{chr(ord('a') + i)}) {opcion}", nivel=0)
+            for i, opcion in enumerate(pregunta.opciones)
+        ]
+        notas = f"Respuesta: {pregunta.respuesta()}"
+        if pregunta.porque and not pregunta.abierta:
+            notas += f"\n{pregunta.porque}"
+        if pregunta.bloque:
+            notas += f"\n(Bloque: {pregunta.bloque})"
+        hechas.append(
+            Diapositiva(
+                tipo="contenido",
+                titulo=f"{numero}. {pregunta.enunciado}",
+                subtitulo="",
+                puntos=puntos,
+                notas=notas,
+                pagina=0,  # sin página: estas no llevan figura del documento
+                seccion=TITULO_PREGUNTAS,
+                sin_figura=True,
+            )
+        )
+    return hechas
+
+
+def preguntas_a_markdown(guion: Guion, preguntas: Sequence[Pregunta]) -> str:
+    """
+    Las preguntas como documento aparte, con las respuestas al final.
+
+    En Markdown porque es lo que se sube a isa.umh.es o a GitHub Pages sin
+    convertir nada, y se lee tal cual en el editor.
+    """
+    lineas = [f"# {TITULO_PREGUNTAS}: {guion.titulo}", ""]
+    if guion.origen:
+        lineas += [f"Sobre *{guion.origen}*.", ""]
+
+    bloque_actual = object()
+    for numero, pregunta in enumerate(preguntas, 1):
+        if pregunta.bloque != bloque_actual:
+            bloque_actual = pregunta.bloque
+            if bloque_actual:
+                lineas += [f"## {bloque_actual}", ""]
+        lineas.append(f"**{numero}.** {pregunta.enunciado}")
+        lineas.append("")
+        for i, opcion in enumerate(pregunta.opciones):
+            lineas.append(f"- {chr(ord('a') + i)}) {opcion}")
+        if pregunta.opciones:
+            lineas.append("")
+
+    lineas += ["---", "", "## Respuestas", ""]
+    for numero, pregunta in enumerate(preguntas, 1):
+        lineas.append(f"**{numero}.** {pregunta.respuesta()}")
+        if pregunta.porque and not pregunta.abierta:
+            lineas.append(f"  {pregunta.porque}")
+        lineas.append("")
+    return "\n".join(lineas).rstrip() + "\n"
+
+
+def guardar_preguntas(guion: Guion, preguntas: Sequence[Pregunta], salida: Path) -> Path:
+    """Escribe el documento de preguntas junto al .pptx."""
+    destino = ruta_libre(salida.with_name(salida.stem + "-preguntas.md"))
+    destino.write_text(preguntas_a_markdown(guion, preguntas), encoding="utf-8")
+    return destino
+
+
 def paginas_sin_cubrir(guion: Guion, lotes: Sequence[tuple[int, int]]) -> list[int]:
     """Páginas que se pidieron convertir y no han dado ninguna diapositiva."""
     pedidas = {p for desde, hasta in lotes for p in range(desde, hasta + 1)}
@@ -3399,6 +3830,16 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     guion.cierre_puntos = [
         normalizar_texto(x) for x in marco.get("cierre_puntos") or [] if normalizar_texto(x)
     ]
+
+    # Las preguntas se piden al final, con el guion entero escrito: así solo
+    # preguntan por lo que se ha contado, y no por todo lo que había en el PDF.
+    if cfg.preguntas:
+        comprobar_cancelacion(cfg)
+        log.info("→ preguntas de repaso")
+        guion.preguntas = generar_preguntas(cliente, cfg, guion)
+        if guion.preguntas and cfg.preguntas_destino in ("diapositivas", "ambos"):
+            guion.diapositivas.extend(preguntas_a_diapositivas(guion.preguntas))
+
     return guion
 
 
@@ -4183,6 +4624,23 @@ def guion_a_json(guion: Guion) -> dict[str, Any]:
         "indice": guion.indice,
         "cierre_titulo": guion.cierre_titulo,
         "cierre_puntos": guion.cierre_puntos,
+        **(
+            {
+                "preguntas": [
+                    {
+                        "enunciado": p.enunciado,
+                        "opciones": p.opciones,
+                        "correcta": p.correcta,
+                        "porque": p.porque,
+                        "bloque": p.bloque,
+                        "pagina": p.pagina,
+                    }
+                    for p in guion.preguntas
+                ]
+            }
+            if guion.preguntas
+            else {}
+        ),
         "diapositivas": [
             {
                 "tipo": d.tipo,
@@ -4213,9 +4671,36 @@ def json_a_guion(datos: dict[str, Any]) -> Guion:
             normalizar_texto(x) for x in datos.get("cierre_puntos") or [] if normalizar_texto(x)
         ],
         origen=normalizar_texto(datos.get("origen")),
+        preguntas=convertir_preguntas(datos.get("preguntas")),
     )
     marcar_secciones(guion.diapositivas)
     return guion
+
+
+def convertir_preguntas(crudas: Any) -> list[Pregunta]:
+    """Preguntas del JSON (del modelo o editadas a mano) a objetos."""
+    preguntas: list[Pregunta] = []
+    for item in crudas or []:
+        if not isinstance(item, dict):
+            continue
+        enunciado = normalizar_texto(item.get("enunciado"))
+        if not enunciado:
+            continue
+        opciones = [normalizar_texto(o) for o in item.get("opciones") or [] if normalizar_texto(o)]
+        correcta = int(item.get("correcta") or 0)
+        if not 0 <= correcta < max(1, len(opciones)):
+            correcta = 0
+        preguntas.append(
+            Pregunta(
+                enunciado=enunciado,
+                opciones=opciones,
+                correcta=correcta,
+                porque=normalizar_texto(item.get("porque")),
+                bloque=normalizar_texto(item.get("bloque")),
+                pagina=int(item.get("pagina") or 0),
+            )
+        )
+    return preguntas
 
 
 def guardar_guion(guion: Guion, ruta: Path, sobrescribir: bool = False) -> Path:
@@ -4537,6 +5022,34 @@ def construir_parser() -> argparse.ArgumentParser:
         help="en vez de la imagen, deja un marco vacío con su forma para pegarla a mano",
     )
     g.add_argument(
+        "--preguntas",
+        metavar="N",
+        type=int,
+        default=0,
+        help="añade N preguntas de repaso por bloque al final (0 = ninguna)",
+    )
+    g.add_argument(
+        "--preguntas-destino",
+        choices=("diapositivas", "documento", "ambos"),
+        default="diapositivas",
+        help="dónde van las preguntas: al final del .pptx, en un .md aparte, o las dos cosas",
+    )
+    g.add_argument(
+        "--historial",
+        action="store_true",
+        help="muestra el historial de conversiones con el total del mes, y termina",
+    )
+    g.add_argument(
+        "--borrar-historial",
+        action="store_true",
+        help="vacía el historial de conversiones y termina",
+    )
+    g.add_argument(
+        "--sin-historial",
+        action="store_true",
+        help="no anota esta conversión en el historial",
+    )
+    g.add_argument(
         "--bloques",
         default="",
         metavar="\"A | B | C\"",
@@ -4630,6 +5143,9 @@ def configurar(args: argparse.Namespace) -> Config:
         verificar=not args.sin_verificar,
         instrucciones=args.instrucciones,
         bloques=[b.strip() for b in args.bloques.split("|") if b.strip()],
+        historial=not args.sin_historial,
+        preguntas=max(0, args.preguntas),
+        preguntas_destino=args.preguntas_destino,
         plantilla=cargar_plantilla(args.plantilla),
         color=args.color,
         guion_salida=args.guion_salida,
@@ -4691,6 +5207,47 @@ def resolver_salida(indicada: Path | None, por_defecto: Path) -> Path:
     except OSError as exc:
         log.debug("No puedo usar la carpeta de salidas %s: %s", carpeta, exc)
         return por_defecto.parent / nombre
+
+
+def listar_historial() -> int:
+    """Enseña las conversiones anotadas y lo que llevas gastado este mes."""
+    apuntes = leer_historial()
+    if not apuntes:
+        print(
+            f"\nEl historial está vacío ({ruta_historial()}).\n"
+            "Se anota una línea por conversión; con --sin-historial no se anota.\n"
+        )
+        return 0
+
+    print(f"\n{len(apuntes)} conversión(es) anotadas en {ruta_historial()}:\n")
+    print(f"  {'Fecha':<17}{'PDF':<30}{'Modelo':<20}{'Diap.':>6}{'Coste':>10}")
+    for apunte in apuntes[:40]:
+        fecha = apunte.fecha[:16].replace("T", " ")
+        pdf = apunte.pdf if len(apunte.pdf) <= 28 else apunte.pdf[:27] + "…"
+        modelo = apunte.modelo.removeprefix("claude-")
+        print(
+            f"  {fecha:<17}{pdf:<30}{modelo:<20}"
+            f"{apunte.diapositivas:>6}{apunte.coste_escrito():>10}"
+        )
+    if len(apuntes) > 40:
+        print(f"  … y {len(apuntes) - 40} más.")
+
+    cuantas, total, incompleto = resumen_de_mes(apuntes)
+    mes = datetime.now().strftime("%Y-%m")
+    cifra = f"{total:.2f} $".replace(".", ",")
+    coletilla = " (alguna sin tarifa conocida)" if incompleto else ""
+    print(f"\nEste mes ({mes}): {cuantas} conversión(es), {cifra}{coletilla}.")
+    print("Los costes son aproximados, con la tarifa del día de cada conversión.\n")
+    return 0
+
+
+def vaciar_historial() -> int:
+    """Borra el historial de conversiones."""
+    if borrar_historial():
+        print(f"\nHistorial vaciado ({ruta_historial()}).\n")
+    else:
+        print("\nNo había historial que vaciar.\n")
+    return 0
 
 
 def listar_bloques(cfg: Config) -> int:
@@ -4840,6 +5397,12 @@ def ejecutar(cfg: Config) -> int:
     coste = cfg.contador.coste_escrito(cfg.modelo)
     if coste:
         log.info("  %s", coste)
+
+    if guion.preguntas and cfg.preguntas_destino in ("documento", "ambos"):
+        documento = guardar_preguntas(guion, guion.preguntas, salida)
+        log.info("  %d preguntas de repaso en %s", len(guion.preguntas), documento.name)
+
+    anotar_conversion(cfg, guion, salida, time.monotonic() - inicio, info.paginas)
     log.info("  Revisa el resultado antes de usarlo: lo ha redactado un modelo de lenguaje.")
     return 0
 
@@ -4871,6 +5434,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.listar_bloques:
             return listar_bloques(cfg)
+        if args.historial:
+            return listar_historial()
+        if args.borrar_historial:
+            return vaciar_historial()
         if args.rehacer:
             return rehacer_desde_argumentos(cfg, args)
         if args.estimar:
