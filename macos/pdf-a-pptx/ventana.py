@@ -754,6 +754,9 @@ class Ventana(QMainWindow):
 
         self.menu_plantillas = barra.addMenu("&Plantillas")
         self.menu_plantillas.aboutToShow.connect(self._rellenar_menu_plantillas)
+        self.menu_plantillas.addAction(
+            self._accion("Editar la plantilla elegida…", self.editar_plantilla, "Ctrl+Shift+E")
+        )
 
         ejecutar = barra.addMenu("&Ejecutar")
         ejecutar.addAction(self._accion("Convertir", self.convertir, "Ctrl+R"))
@@ -1091,6 +1094,25 @@ class Ventana(QMainWindow):
             return
         borradas = nucleo.vaciar_cache()
         self._al_registrar(f"Caché vaciada: {borradas} conversión(es).")
+
+    def editar_plantilla(self) -> None:
+        """Abre el editor con la plantilla que está puesta ahora."""
+        from editor_plantilla import DialogoEditorPlantilla
+
+        try:
+            plantilla = nucleo.cargar_plantilla(self.combo_plantilla.currentText())
+        except ErrorDeUso as exc:
+            QMessageBox.warning(self, "Plantilla", str(exc))
+            return
+        dialogo = DialogoEditorPlantilla(self, plantilla)
+        if not dialogo.exec() or dialogo.guardada is None:
+            return
+        nombre = dialogo.guardada.stem
+        self._al_registrar(f"Plantilla «{nombre}» guardada en {dialogo.guardada}")
+        self.recargar_plantillas()
+        posicion = self.combo_plantilla.findText(nombre)
+        if posicion >= 0:
+            self.combo_plantilla.setCurrentIndex(posicion)
 
     def ver_historial(self) -> None:
         """Abre el historial de conversiones."""

@@ -114,6 +114,7 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--listar-bloques` | — | Muestra los bloques que trae el índice del PDF y termina |
 | `--rehacer N` | — | Rehace la diapositiva N de un guion (`--desde-guion`) y lo vuelve a guardar |
 | `--matiz` | — | Qué cambiar al rehacer: un atajo o una frase |
+| `--modo-lote` | — | Manda el trabajo por la Batch API: la mitad de precio, sin respuesta inmediata |
 | `--recursivo` | — | Al convertir una carpeta, baja también a sus subcarpetas |
 | `--sin-cache` | — | No reutiliza ni guarda lo ya generado |
 | `--limpiar-cache` | — | Vacía la caché de conversiones y termina |
@@ -606,6 +607,70 @@ nada, editarlo sí.
 La caché vive en `cache/` junto a las plantillas, guarda las 60 conversiones
 más recientes y se vacía con `--limpiar-cache` o desde **Archivo → Vaciar la
 caché…**. Para no usarla en una conversión concreta, `--sin-cache`.
+
+## 4 duodecies. Modo lote: la mitad de precio (`--modo-lote`)
+
+Convertir una asignatura entera no suele correr prisa. La Batch API cobra **la
+mitad** a cambio de no responder al momento: se manda todo junto y se recoge
+cuando esté, normalmente en menos de una hora (el tope son 24).
+
+```bash
+python pdf_a_pptx.py ~/Asignaturas/ARP/apuntes --modo-lote
+```
+
+### Por rondas, no todo de golpe
+
+Los lotes de un mismo PDF **no son independientes**: a cada uno se le dicen los
+títulos ya generados para que no repita. Mandarlos todos a la vez perdería ese
+contexto y el guion saldría con ideas repetidas.
+
+La solución es mandar **la ronda k = el lote k de cada PDF**:
+
+```
+Modo lote: 10 PDF · 4 ronda(s) de contenido más la de portadas · a mitad de precio.
+→ ronda 1/4 · 10 petición(es) enviadas (msgbatch_01…)
+   ronda 1/4: 7 listas, 3 en curso…
+   10 de 10 respuesta(s) aprovechables
+```
+
+Con diez PDF de cuatro lotes son **cinco envíos** en vez de cincuenta llamadas,
+y ninguno pierde el contexto de los suyos.
+
+### Lo que cambia
+
+- **No se repescan** las páginas que se queden sin diapositiva: haría falta otra
+  ronda por PDF y la espera se dispararía. El aviso sigue saliendo.
+- Una petición que falle no se lleva la ronda: se avisa y lo que dependiera de
+  ella queda incompleto.
+- La caché funciona igual: lo ya generado no se vuelve a enviar.
+- Cancelar cancela el envío en la API, no solo en local.
+
+En la app, la casilla **«Enviar por lotes»** de la ventana de convertir una
+carpeta.
+
+## 4 terdecies. Editor de plantillas
+
+Cambiar el azul de una plantilla obligaba a abrir su JSON, acertar con el nombre
+de la clave y volver a convertir para ver el resultado. **Plantillas → Editar la
+plantilla elegida…** (`Ctrl+Shift+E`) lo hace con la miniatura actualizándose en
+vivo: once colores con su selector, las dos tipografías, los diez tamaños de
+letra, los interruptores de estilo, las viñetas y el pie.
+
+**El contraste se mide mientras editas.** Cada pareja de colores que acaba junta
+—el cuerpo sobre el fondo, el texto sobre los separadores, el remate dentro de su
+banda— se compara con el mínimo de la WCAG (4,5:1) y lo que no llega se avisa con
+su cifra:
+
+```
+3 combinación(es) por debajo de 4.5:1
+  · el cuerpo sobre el fondo: 1.6:1
+  · el cuerpo dentro de una tarjeta: 1.5:1
+Se ve bien en la pantalla del portátil y mal proyectado en un aula con luz.
+```
+
+Las plantillas **incorporadas no se sobrescriben**: editarlas y guardarlas con
+otro nombre crea una tuya. Las que has hecho tú sí se sustituyen, preguntando
+antes.
 
 ## 5. Cómo funciona por dentro
 

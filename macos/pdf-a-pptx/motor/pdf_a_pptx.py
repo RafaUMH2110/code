@@ -128,6 +128,7 @@ MAX_TOKENS_RESPALDO: Final[int] = 64_000  # para un modelo que no esté en la ta
 # Tarifa de claude.com/pricing consultada el 3 de diciembre de 2026; los precios
 # cambian, así que el coste se presenta siempre como aproximado. Si cambian,
 # basta con corregir esta tabla y la fecha de al lado.
+DESCUENTO_LOTE: Final[float] = 0.5  # la Batch API cobra la mitad de la tarifa
 FECHA_TARIFA: Final[str] = "3-12-2026"
 PRECIOS: Final[dict[str, tuple[float, float, float, float]]] = {
     "claude-opus-5-5": (4.0, 20.0, 5.0, 0.20),
@@ -474,27 +475,30 @@ class Contador:
             f"caché escrita {self.cache_escritura:,} · leída {self.cache_lectura:,}"
         ).replace(",", ".")
 
-    def coste(self, modelo: str) -> float | None:
+    def coste(self, modelo: str, por_lotes: bool = False) -> float | None:
         """
         Coste aproximado en dólares, o None si no se conoce la tarifa.
 
         La caché leída es mucho más barata que la entrada normal, y por eso se
         cuenta aparte: en una conversión de varios lotes es la mayor parte.
+
+        `por_lotes` aplica el descuento de la Batch API, que cobra la mitad.
         """
         tarifa = PRECIOS.get(modelo)
         if tarifa is None:
             return None
         entrada, salida, escritura, lectura = tarifa
-        return (
+        bruto = (
             self.entrada * entrada
             + self.salida * salida
             + self.cache_escritura * escritura
             + self.cache_lectura * lectura
         ) / 1_000_000
+        return bruto * DESCUENTO_LOTE if por_lotes else bruto
 
-    def coste_escrito(self, modelo: str) -> str:
+    def coste_escrito(self, modelo: str, por_lotes: bool = False) -> str:
         """El coste, listo para enseñarlo; cadena vacía si no se sabe."""
-        dolares = self.coste(modelo)
+        dolares = self.coste(modelo, por_lotes)
         if dolares is None:
             return ""
         if dolares < 0.01:
@@ -542,6 +546,7 @@ class Config:
     bloques: list[str] = field(default_factory=list)
     historial: bool = True  # anotar la conversión al terminar
     cache: bool = True  # reutilizar y guardar lo ya generado
+    modo_lote: bool = False  # mandar por la Batch API: mitad de precio, sin prisa
     preguntas: int = 0  # preguntas de repaso por bloque (0 = ninguna)
     preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
     extras: list[str] = field(default_factory=list)  # ver EXTRAS
@@ -3962,6 +3967,363 @@ def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tupl
             log.warning("   Puede ser un error del modelo o una cita de otra parte: compruébalo.")
 
 
+# ── Modo lote: la Batch API, a mitad de precio ───────────────────────────────
+#
+# Convertir una asignatura entera no suele correr prisa. La Batch API cobra la
+# mitad a cambio de no responder al momento: se manda todo junto y se recoge
+# cuando esté (casi siempre en menos de una hora; el tope son 24).
+#
+# El problema a resolver es que los lotes de un mismo PDF NO son independientes:
+# a cada uno se le dicen los títulos ya generados para que no repita. Mandarlos
+# todos a la vez perdería ese contexto. Se arregla por rondas: la ronda k manda
+# el lote k de CADA PDF. Con diez PDF de cuatro lotes son cuatro envíos en vez
+# de cuarenta llamadas, y ninguno pierde el contexto de los suyos.
+
+ESPERA_LOTE: Final[float] = 20.0  # segundos entre consultas del estado
+MAX_PETICIONES_ENVIO: Final[int] = 100_000  # tope de la API por envío
+
+
+def _peticion_de_lote(
+    cfg: Config, identificador: str, sistema: str, contenido: list[dict[str, Any]], esquema: dict[str, Any]
+) -> dict[str, Any]:
+    """Una petición del envío, con los mismos parámetros que una llamada suelta."""
+    parametros = _parametros_llamada(cfg, cfg.max_tokens, esquema)
+    if not cfg.effort:
+        parametros["output_config"].pop("effort", None)
+    return {
+        "custom_id": identificador,
+        "params": {
+            **parametros,
+            "system": [
+                {"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}
+            ],
+            "messages": [{"role": "user", "content": contenido}],
+        },
+    }
+
+
+def enviar_ronda(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    peticiones: list[dict[str, Any]],
+    etiqueta: str,
+    progreso: Callable[[str], None] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """
+    Manda una ronda de peticiones y espera a que estén todas.
+
+    Devuelve {custom_id: JSON de la respuesta}. Las que fallen no salen en el
+    resultado: quien llama decide si eso es grave o no, que no es lo mismo un
+    lote perdido en medio de un PDF que el de preguntas de repaso.
+    """
+    if not peticiones:
+        return {}
+    if len(peticiones) > MAX_PETICIONES_ENVIO:
+        raise ErrorDeUso(
+            f"Son {len(peticiones)} peticiones de golpe y el tope por envío es "
+            f"{MAX_PETICIONES_ENVIO}. Convierte la carpeta por partes."
+        )
+
+    envio = cliente.messages.batches.create(requests=peticiones)
+    log.info("→ %s · %d petición(es) enviadas (%s)", etiqueta, len(peticiones), envio.id)
+    if progreso is not None:
+        progreso(f"{etiqueta}: {len(peticiones)} enviadas, esperando…")
+
+    estado = _esperar_envio(cliente, cfg, envio.id, etiqueta, progreso)
+    if estado is None:
+        raise Cancelado("Envío por lotes cancelado.")
+
+    resultados: dict[str, dict[str, Any]] = {}
+    problemas = 0
+    for fila in cliente.messages.batches.results(envio.id):
+        salida = fila.result
+        tipo = getattr(salida, "type", "")
+        if tipo != "succeeded":
+            problemas += 1
+            log.warning("   ⚠ %s: %s", fila.custom_id, tipo or "sin resultado")
+            continue
+        mensaje = salida.message
+        cfg.contador.sumar(mensaje.usage)
+        if getattr(mensaje, "stop_reason", "") == "max_tokens":
+            problemas += 1
+            log.warning("   ⚠ %s: respuesta truncada (sube --max-tokens)", fila.custom_id)
+            continue
+        texto = next((b.text for b in mensaje.content if getattr(b, "type", "") == "text"), "")
+        try:
+            resultados[fila.custom_id] = json.loads(texto)
+        except json.JSONDecodeError:
+            problemas += 1
+            log.warning("   ⚠ %s: la respuesta no es JSON válido", fila.custom_id)
+
+    log.info("   %d de %d respuesta(s) aprovechables", len(resultados), len(peticiones))
+    if problemas:
+        log.warning(
+            "   %d petición(es) de esta ronda no han salido; lo que dependiera de ellas "
+            "quedará incompleto.",
+            problemas,
+        )
+    return resultados
+
+
+def _esperar_envio(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    identificador: str,
+    etiqueta: str,
+    progreso: Callable[[str], None] | None,
+) -> Any:
+    """
+    Espera a que el envío termine, o lo cancela si se pide parar.
+
+    Se consulta cada ESPERA_LOTE segundos, pero la espera se trocea para que el
+    botón de cancelar responda en el acto y no al cabo de veinte segundos.
+    """
+    while True:
+        estado = cliente.messages.batches.retrieve(identificador)
+        if estado.processing_status == "ended":
+            return estado
+
+        cuentas = getattr(estado, "request_counts", None)
+        if cuentas is not None and progreso is not None:
+            hechas = (getattr(cuentas, "succeeded", 0) or 0) + (getattr(cuentas, "errored", 0) or 0)
+            progreso(f"{etiqueta}: {hechas} listas, {getattr(cuentas, 'processing', 0)} en curso…")
+
+        esperado = 0.0
+        while esperado < ESPERA_LOTE:
+            if cfg.cancelado is not None and cfg.cancelado():
+                log.warning("Cancelando el envío %s…", identificador)
+                try:
+                    cliente.messages.batches.cancel(identificador)
+                except Exception as exc:  # noqa: BLE001 - puede haber terminado ya
+                    log.debug("No he podido cancelar el envío: %s", exc)
+                return None
+            time.sleep(0.25)
+            esperado += 0.25
+
+
+@dataclass(slots=True)
+class _EnCurso:
+    """Lo que hay que ir arrastrando de cada PDF durante las rondas."""
+
+    ruta: Path
+    info: InfoPdf
+    modo: str
+    lotes: list[tuple[int, int]]
+    cupo: int
+    guion: Guion
+    indice_bloques: list[tuple[str, int]]
+    clave: str
+    guardado: dict[str, Any]
+    error: str = ""
+
+
+def generar_guiones_por_lotes(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    rutas: Sequence[Path],
+    progreso: Callable[[str], None] | None = None,
+) -> dict[Path, Guion]:
+    """
+    Genera los guiones de varios PDF con la Batch API, por rondas.
+
+    La ronda k manda el lote k de cada PDF, de modo que dentro de un PDF se
+    conserva el contexto de los lotes anteriores —los títulos ya generados— y
+    entre PDF se aprovecha el envío en grupo. Después van la ronda del marco y,
+    si se piden, la de las preguntas.
+
+    En modo lote NO se repescan las páginas que se queden sin diapositiva: haría
+    falta otra ronda por PDF y la espera se dispararía. El aviso sigue saliendo.
+    """
+    enCurso: list[_EnCurso] = []
+    for ruta in rutas:
+        suyo = replace(cfg, pdf=ruta)
+        try:
+            info = analizar_pdf(ruta, cfg.contrasena)
+            modo = decidir_modo(info, cfg.modo)
+            lotes = partir_en_lotes(info.paginas, cfg.paginas_por_lote, cfg.paginas)
+            clave = clave_de_conversion(suyo, info, modo) if cfg.cache else ""
+            enCurso.append(
+                _EnCurso(
+                    ruta=ruta,
+                    info=info,
+                    modo=modo,
+                    lotes=lotes,
+                    cupo=max(2, math.ceil(cfg.max_diapositivas / len(lotes))),
+                    guion=Guion(origen=ruta.name),
+                    indice_bloques=bloques_del_pdf(ruta, cfg.contrasena) if cfg.bloques else [],
+                    clave=clave,
+                    guardado=leer_cache(clave) if clave else {},
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - un PDF ilegible no para el envío
+            log.warning("⚠ %s: %s", ruta.name, exc)
+
+    if not enCurso:
+        return {}
+
+    sistema = prompt_sistema(cfg)
+    rondas = max(len(x.lotes) for x in enCurso)
+    extras = ["portadas"] + (["preguntas"] if cfg.preguntas else [])
+    log.info(
+        "Modo lote: %d PDF · %d ronda(s) de contenido más la de %s · a mitad de precio.",
+        len(enCurso),
+        rondas,
+        " y la de ".join(extras),
+    )
+
+    # ── Rondas de contenido: la ronda k es el lote k de cada PDF ────────────
+    for k in range(rondas):
+        comprobar_cancelacion(cfg)
+        peticiones: list[dict[str, Any]] = []
+        quienes: dict[str, _EnCurso] = {}
+        for numero, trabajo in enumerate(enCurso):
+            if k >= len(trabajo.lotes) or trabajo.error:
+                continue
+            if len(trabajo.guion.diapositivas) >= cfg.max_diapositivas:
+                continue
+            desde, hasta = trabajo.lotes[k]
+            apartado = f"{desde}-{hasta}"
+            hechos = trabajo.guardado.get("lotes") or {}
+            if apartado in hechos:
+                _aplicar_lote(trabajo, hechos[apartado])
+                continue
+            identificador = f"l{k}p{numero}"
+            instrucciones = prompt_lote(
+                cfg,
+                desde,
+                hasta,
+                trabajo.info.paginas,
+                trabajo.cupo,
+                [d.titulo for d in trabajo.guion.diapositivas],
+                bloques_en_paginas(cfg.bloques, trabajo.indice_bloques, desde, hasta)
+                if cfg.bloques
+                else (),
+            )
+            suyo = replace(cfg, pdf=trabajo.ruta)
+            contenido = construir_contenido(suyo, trabajo.modo, desde, hasta, instrucciones)
+            peticiones.append(
+                _peticion_de_lote(cfg, identificador, sistema, contenido, ESQUEMA_LOTE)
+            )
+            quienes[identificador] = trabajo
+
+        respuestas = enviar_ronda(
+            cliente, cfg, peticiones, f"ronda {k + 1}/{rondas}", progreso
+        )
+        for identificador, trabajo in quienes.items():
+            datos = respuestas.get(identificador)
+            if datos is None:
+                continue
+            _aplicar_lote(trabajo, datos)
+            if trabajo.clave:
+                desde, hasta = trabajo.lotes[k]
+                hechos = dict(trabajo.guardado.get("lotes") or {})
+                hechos[f"{desde}-{hasta}"] = datos
+                trabajo.guardado = {**trabajo.guardado, "lotes": hechos, "pdf": trabajo.ruta.name}
+                escribir_cache(trabajo.clave, trabajo.guardado)
+
+    # ── Ronda del marco ─────────────────────────────────────────────────────
+    comprobar_cancelacion(cfg)
+    for trabajo in enCurso:
+        trabajo.guion.diapositivas = dividir_largas(
+            trabajo.guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA
+        )
+        marcar_secciones(trabajo.guion.diapositivas)
+        if len(trabajo.guion.diapositivas) > cfg.max_diapositivas:
+            trabajo.guion.diapositivas = trabajo.guion.diapositivas[: cfg.max_diapositivas]
+
+    peticiones = []
+    quienes = {}
+    for numero, trabajo in enumerate(enCurso):
+        guardado_marco = trabajo.guardado.get("marco") if trabajo.clave else None
+        if guardado_marco:
+            _aplicar_marco(trabajo, guardado_marco)
+            continue
+        identificador = f"m{numero}"
+        suyo = replace(cfg, pdf=trabajo.ruta)
+        peticiones.append(
+            _peticion_de_lote(
+                cfg,
+                identificador,
+                sistema,
+                [{"type": "text", "text": prompt_marco(suyo, trabajo.guion, trabajo.info)}],
+                ESQUEMA_MARCO,
+            )
+        )
+        quienes[identificador] = trabajo
+    respuestas = enviar_ronda(cliente, cfg, peticiones, "portadas e índices", progreso)
+    for identificador, trabajo in quienes.items():
+        datos = respuestas.get(identificador)
+        if datos is None:
+            continue
+        _aplicar_marco(trabajo, datos)
+        if trabajo.clave:
+            trabajo.guardado = {**trabajo.guardado, "marco": datos}
+            escribir_cache(trabajo.clave, trabajo.guardado)
+
+    # ── Ronda de preguntas ──────────────────────────────────────────────────
+    if cfg.preguntas:
+        comprobar_cancelacion(cfg)
+        peticiones = []
+        quienes = {}
+        for numero, trabajo in enumerate(enCurso):
+            crudas = trabajo.guardado.get("preguntas") if trabajo.clave else None
+            if crudas:
+                trabajo.guion.preguntas = convertir_preguntas(crudas)
+                continue
+            identificador = f"q{numero}"
+            peticiones.append(
+                _peticion_de_lote(
+                    cfg,
+                    identificador,
+                    sistema,
+                    [
+                        {
+                            "type": "text",
+                            "text": prompt_preguntas(cfg, trabajo.guion, cfg.preguntas),
+                        }
+                    ],
+                    ESQUEMA_PREGUNTAS,
+                )
+            )
+            quienes[identificador] = trabajo
+        respuestas = enviar_ronda(cliente, cfg, peticiones, "preguntas de repaso", progreso)
+        for identificador, trabajo in quienes.items():
+            datos = respuestas.get(identificador)
+            if datos is None:
+                continue
+            trabajo.guion.preguntas = convertir_preguntas(datos.get("preguntas"))
+            if trabajo.clave:
+                trabajo.guardado = {**trabajo.guardado, "preguntas": datos.get("preguntas", [])}
+                escribir_cache(trabajo.clave, trabajo.guardado)
+
+    # ── Cierre por PDF: las preguntas a diapositivas y los avisos ───────────
+    guiones: dict[Path, Guion] = {}
+    for trabajo in enCurso:
+        if trabajo.guion.preguntas and cfg.preguntas_destino in ("diapositivas", "ambos"):
+            trabajo.guion.diapositivas.extend(preguntas_a_diapositivas(trabajo.guion.preguntas))
+        suyo = replace(cfg, pdf=trabajo.ruta)
+        revisar_guion(trabajo.guion, suyo, trabajo.info, trabajo.lotes)
+        guiones[trabajo.ruta] = trabajo.guion
+    return guiones
+
+
+def _aplicar_lote(trabajo: _EnCurso, datos: dict[str, Any]) -> None:
+    """Añade al guion las diapositivas que ha devuelto un lote."""
+    trabajo.guion.diapositivas.extend(convertir_diapositivas(datos.get("diapositivas")))
+
+
+def _aplicar_marco(trabajo: _EnCurso, marco: dict[str, Any]) -> None:
+    """Pone portada, índice y cierre en el guion."""
+    guion, info = trabajo.guion, trabajo.info
+    guion.titulo = normalizar_texto(marco.get("titulo")) or info.titulo_metadatos or info.ruta.stem
+    guion.subtitulo = normalizar_texto(marco.get("subtitulo"))
+    guion.indice = [normalizar_texto(x) for x in marco.get("indice") or [] if normalizar_texto(x)]
+    guion.cierre_titulo = normalizar_texto(marco.get("cierre_titulo")) or "Para recordar"
+    guion.cierre_puntos = [
+        normalizar_texto(x) for x in marco.get("cierre_puntos") or [] if normalizar_texto(x)
+    ]
+
+
 # ── Caché de lo ya generado, y reanudación ───────────────────────────────────
 #
 # Lo caro de una conversión son las llamadas, y son deterministas respecto a lo
@@ -5452,6 +5814,11 @@ def construir_parser() -> argparse.ArgumentParser:
         help="en vez de la imagen, deja un marco vacío con su forma para pegarla a mano",
     )
     g.add_argument(
+        "--modo-lote",
+        action="store_true",
+        help="manda el trabajo por la Batch API: la mitad de precio, pero sin respuesta inmediata",
+    )
+    g.add_argument(
         "--recursivo",
         action="store_true",
         help="al convertir una carpeta, baja también a sus subcarpetas",
@@ -5607,6 +5974,7 @@ def configurar(args: argparse.Namespace) -> Config:
         bloques=[b.strip() for b in args.bloques.split("|") if b.strip()],
         historial=not args.sin_historial,
         cache=not args.sin_cache,
+        modo_lote=args.modo_lote,
         preguntas=max(0, args.preguntas),
         preguntas_destino=args.preguntas_destino,
         extras=[
@@ -5938,6 +6306,9 @@ def convertir_carpeta(
     anota y se sigue: en una cola de diez, pararse en el tercero sería lo peor
     que podría pasar.
     """
+    if cfg.modo_lote:
+        return _convertir_carpeta_por_lotes(cfg, rutas, progreso, al_acabar)
+
     resultados: list[ResultadoDeFichero] = []
     for numero, ruta in enumerate(rutas, 1):
         comprobar_cancelacion(cfg)
@@ -5974,6 +6345,70 @@ def convertir_carpeta(
     return resultados
 
 
+def _convertir_carpeta_por_lotes(
+    cfg: Config,
+    rutas: Sequence[Path],
+    progreso: Callable[[int, int, Path], None] | None,
+    al_acabar: Callable[[ResultadoDeFichero], None] | None,
+) -> list[ResultadoDeFichero]:
+    """
+    Lo mismo que `convertir_carpeta`, pero con la Batch API: mitad de precio.
+
+    El reparto del trabajo cambia por completo: primero se generan TODOS los
+    guiones por rondas de envío, y solo después se montan las presentaciones.
+    Montar no cuesta nada y es rápido, así que no merece la pena intercalarlo.
+    """
+    inicio = time.monotonic()
+    cliente = crear_cliente(cfg.clave)
+    guiones = generar_guiones_por_lotes(
+        cliente,
+        cfg,
+        rutas,
+        progreso=lambda texto: log.info("   %s", texto),
+    )
+
+    resultados: list[ResultadoDeFichero] = []
+    reparto = (time.monotonic() - inicio) / max(1, len(guiones))
+    # El contador es uno solo para todo el envío; se reparte a partes iguales
+    # para que cada fichero tenga una cifra orientativa en el historial.
+    coste_total = cfg.contador.coste(cfg.modelo, por_lotes=True)
+    por_fichero = (coste_total / len(guiones)) if (coste_total and guiones) else None
+
+    for numero, ruta in enumerate(rutas, 1):
+        if progreso is not None:
+            progreso(numero, len(rutas), ruta)
+        guion = guiones.get(ruta)
+        if guion is None:
+            resultado = ResultadoDeFichero(pdf=ruta, error="No he podido generar su guion.")
+        else:
+            suyo = replace(cfg, pdf=ruta, salida=None, contador=Contador())
+            try:
+                constructor = ConstructorPptx(suyo)
+                constructor.construir(guion)
+                salida = constructor.guardar(
+                    resolver_salida(suyo.salida, ruta.with_suffix(".pptx"))
+                )
+                if guion.preguntas and cfg.preguntas_destino in ("documento", "ambos"):
+                    guardar_preguntas(guion, guion.preguntas, salida)
+                guardar_extras(suyo, guion, salida)
+                anotar_conversion(suyo, guion, salida, reparto, 0)
+                resultado = ResultadoDeFichero(
+                    pdf=ruta,
+                    salida=salida,
+                    diapositivas=len(constructor.presentacion.slides),
+                    coste=por_fichero,
+                    segundos=reparto,
+                )
+                log.info("   ✓ %s · %d diapositivas", salida.name, resultado.diapositivas)
+            except Exception as exc:  # noqa: BLE001 - un montaje fallido no para el resto
+                log.warning("   ⚠ %s: %s", ruta.name, exc)
+                resultado = ResultadoDeFichero(pdf=ruta, error=str(exc))
+        resultados.append(resultado)
+        if al_acabar is not None:
+            al_acabar(resultado)
+    return resultados
+
+
 def resumen_de_carpeta(resultados: Sequence[ResultadoDeFichero]) -> str:
     """Una línea con cómo ha ido la cola entera."""
     bien = [r for r in resultados if r.bien]
@@ -5995,6 +6430,12 @@ def ejecutar_carpeta(cfg: Config, args: argparse.Namespace) -> int:
         print(f"\nNo hay ningún PDF en «{cfg.pdf}» {donde}.\n")
         return 0
 
+    if cfg.modo_lote:
+        print(
+            "\nModo lote: se manda todo junto a la Batch API y se recoge cuando esté.\n"
+            "Cuesta la mitad; casi siempre tarda menos de una hora, y el tope son 24.\n"
+            "En modo lote no se repescan las páginas que se queden sin diapositiva."
+        )
     print(f"\n{len(rutas)} PDF por convertir en «{cfg.pdf.name}»:\n")
     for ruta in rutas:
         print(f"  · {ruta.name}")

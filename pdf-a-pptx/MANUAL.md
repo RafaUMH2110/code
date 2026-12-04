@@ -26,8 +26,10 @@ El [README](README.md) es la referencia breve; este manual explica el día a dí
 11 quater. Tu propia figura, y recortarla
 11 quinquies. Un guion, varias salidas
 11 sexies. Convertir una asignatura entera
+11 septies. Modo lote: la mitad de precio
 12. Plantillas de diseño
 13. Crear una plantilla a partir de una presentación tuya
+13 bis. Editar una plantilla con la vista previa
 14. Personalizar lo que no está en la plantilla
 15. Coste y consumo de tokens
 15 bis. Lo que el script repasa solo: páginas perdidas y cifras
@@ -598,6 +600,32 @@ En consola, basta con dar una carpeta como entrada: `python pdf_a_pptx.py ~/ARP/
 
 ---
 
+## 11 septies. Modo lote: la mitad de precio
+
+Convertir una asignatura entera no suele correr prisa. La casilla **«Enviar por lotes»** de
+la ventana de convertir una carpeta manda todo junto a la Batch API, que cobra **la mitad**
+a cambio de no responder al momento: casi siempre menos de una hora, y el tope son 24.
+
+Lo que pasa por dentro importa, porque explica lo que verás. Los lotes de un mismo PDF no
+son independientes —a cada uno se le dicen los títulos ya generados para que no repita—,
+así que no se puede mandar todo de golpe sin perder calidad. Se manda **la ronda k = el
+lote k de cada PDF**: con diez PDF de cuatro lotes son cinco envíos en vez de cincuenta
+llamadas, y ninguno pierde su contexto.
+
+Dos diferencias con la conversión normal:
+
+- **No se repescan** las páginas que se queden sin diapositiva (haría falta otra ronda por
+  PDF y la espera se dispararía). El aviso sigue saliendo, así que sabrás cuáles mirar.
+- Si una petición falla, el resto de la ronda sigue; lo que dependiera de ella quedará
+  incompleto y se avisa.
+
+Cancelar cancela el envío **en la API**, no solo aquí, así que no sigues pagando por un
+trabajo que ya no quieres.
+
+En consola: `--modo-lote`.
+
+---
+
 ## 12. Plantillas de diseño
 
 Una plantilla es un **fichero JSON con el aspecto** de la presentación. Decide los colores,
@@ -723,6 +751,39 @@ Termina escribiendo el JSON en la carpeta de plantillas y resumiendo lo que ha d
 tarjetas con iconos, las flechas entre bloques o las tablas de la presentación original no
 se replican, porque el script dibuja sus propios tipos de diapositiva. Abre el JSON y ajusta
 lo que no encaje, sobre todo los tamaños de letra.
+
+---
+
+## 13 bis. Editar una plantilla con la vista previa
+
+**Plantillas → Editar la plantilla elegida…** (`Ctrl+Shift+E`) abre la que tengas puesta y
+deja cambiarla con la miniatura actualizándose al instante: los once colores con su
+selector, las dos tipografías, los diez tamaños de letra, los interruptores de estilo
+(portada oscura, filete, tarjetas…), las viñetas y el pie.
+
+### El contraste, mientras editas
+
+Una combinación que se ve bien en la pantalla del portátil puede ser ilegible proyectada
+en un aula con luz. Cada pareja de colores que acaba junta —el cuerpo sobre el fondo, el
+texto sobre los separadores, el remate dentro de su banda— se compara con el mínimo de la
+WCAG (4,5:1) y lo que no llega sale avisado con su cifra:
+
+```
+3 combinación(es) por debajo de 4.5:1
+  · el cuerpo sobre el fondo: 1.6:1
+  · el cuerpo dentro de una tarjeta: 1.5:1
+```
+
+No impide guardar —a veces sabes lo que haces—, pero te enteras antes de proyectar.
+
+### Guardar
+
+El nombre va en minúsculas, con guiones y sin acentos: así se escribe luego en
+`--plantilla`. Las plantillas **incorporadas no se sobrescriben**: si editas una de ellas,
+ponle otro nombre y se guarda como tuya. Las que has hecho tú sí se sustituyen,
+preguntando antes.
+
+Al guardar, la plantilla aparece en la lista y queda elegida.
 
 ---
 
