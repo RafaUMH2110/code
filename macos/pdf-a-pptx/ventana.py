@@ -509,6 +509,17 @@ class Ventana(QMainWindow):
         self.combo_idioma.activated.connect(self._al_elegir_idioma)
         formulario.addRow("Idioma:", self.combo_idioma)
 
+        # La etiqueta que PowerPoint usará para corregir la ortografía: se ve
+        # al momento, no solo en el registro después de convertir.
+        self.etiqueta_idioma = QLabel()
+        self.etiqueta_idioma.setWordWrap(True)
+        self._ajustar_alto(self.etiqueta_idioma)
+        estilo.atenuar(self.etiqueta_idioma)
+        formulario.addRow(self.etiqueta_idioma)
+        self.combo_idioma.editTextChanged.connect(self._actualizar_etiqueta_idioma)
+        self.combo_idioma.currentIndexChanged.connect(self._actualizar_etiqueta_idioma)
+        self._actualizar_etiqueta_idioma()
+
         self.campo_publico = QLineEdit()
         self.campo_publico.setMinimumWidth(ANCHO_TEXTO)
         self.campo_publico.setToolTip("Cambia el nivel de detalle y el vocabulario")
@@ -740,6 +751,7 @@ class Ventana(QMainWindow):
                     estilo.atenuar(etiqueta)
             self._pintar_info_pdf(*self._ultima_info)
             self._poner_estado(*self._ultimo_estado)
+            self._actualizar_etiqueta_idioma()
 
     def _poner_estado(self, texto: str, tono: str = "atenuado") -> None:
         """Línea de estado con un punto de color delante."""
@@ -1568,6 +1580,28 @@ class Ventana(QMainWindow):
         # «Otro…» es una invitación a escribir, no un idioma: si se queda sin
         # tocar, vale como no haber puesto nada.
         return "" if texto == voc.OTRO_IDIOMA else texto
+
+    def _actualizar_etiqueta_idioma(self, *_) -> None:
+        """
+        «PowerPoint corregirá en es-ES», o el aviso de que no se reconoce.
+
+        Es la misma función que usa el motor al construir el .pptx, así que lo
+        que se lee aquí es exactamente lo que se escribirá en las diapositivas.
+        """
+        texto = self._idioma()
+        etiqueta = nucleo.etiqueta_de_idioma(texto)
+        if not texto:
+            self.etiqueta_idioma.setText("Sin idioma: PowerPoint aplicará el suyo.")
+            estilo.atenuar(self.etiqueta_idioma)
+        elif etiqueta:
+            self.etiqueta_idioma.setText(f"Etiqueta en el .pptx: {etiqueta} (corrector de PowerPoint)")
+            estilo.atenuar(self.etiqueta_idioma)
+        else:
+            self.etiqueta_idioma.setText(
+                f"⚠ No reconozco «{texto}»: los textos irán sin etiqueta y PowerPoint "
+                "aplicará su idioma. Prueba con el nombre habitual (Francés) o un código (fr-FR)."
+            )
+            estilo.pintar(self.etiqueta_idioma, estilo.color("aviso", self))
 
     @Slot(int)
     def _al_elegir_idioma(self, indice: int) -> None:

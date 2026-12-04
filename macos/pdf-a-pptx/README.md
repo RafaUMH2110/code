@@ -71,6 +71,7 @@ pdf-a-pptx/
 ├── ajustes.py                   ← QSettings + Llavero de macOS
 ├── estilo.py                     ← colores con contraste comprobado, claro y oscuro
 ├── vocabulario.py                 ← los textos de los desplegables, y qué valor envía cada uno
+├── dependencias.py                ← versiones fijadas: requirements.lock (fijar / comprobar)
 ├── diagnostico.py                 ← «Ayuda → Copiar diagnóstico»: versiones, sistema y registro, sin claves
 ├── motor/
 │   ├── pdf_a_pptx.py             ← copia del motor (ver convención arriba)

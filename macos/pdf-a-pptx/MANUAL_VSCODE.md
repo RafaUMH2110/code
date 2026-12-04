@@ -28,6 +28,17 @@ pip install -r requirements.txt
 
 O con la tarea: `Cmd+Shift+P` → *Tasks: Run Task* → **Instalar dependencias**.
 
+### 1.4 Fijar las versiones (cuando todo funciona)
+
+`requirements.txt` solo dice «con tope de versión mayor» (`anthropic>=2.13,<3`). Para que la app salga siempre con las mismas versiones —importa con un Python tan nuevo como el 3.15 y con PyInstaller, que empaqueta lo que ve en el entorno— fíjalas una vez que lo tengas funcionando:
+
+```bash
+.venv/bin/python3 dependencias.py fijar       # escribe requirements.lock (súbelo al repositorio)
+.venv/bin/python3 dependencias.py comprobar   # ¿el entorno coincide con el .lock?
+```
+
+`construir_app.sh` instala desde `requirements.lock` si existe (y, si no, lo avisa). `./ejecutar.sh --comprobar` y *Ayuda → Copiar diagnóstico* dicen si las versiones instaladas coinciden con el .lock. Para actualizar una dependencia: `pip install -U paquete`, probar, y volver a ejecutar `fijar`.
+
 Luego selecciona el intérprete: `Cmd+Shift+P` → *Python: Select Interpreter* → `./.venv/bin/python` (ya es el valor por defecto en `settings.json`).
 
 ### 1.4 La clave de la API de Anthropic
@@ -102,7 +113,7 @@ VS Code con la app empaquetada.
 ./construir_app.sh
 ```
 
-Esto crea un `.venv` propio, instala `pyinstaller`, genera `recursos/icono.icns` a partir de `recursos/icono.png` (si existe), construye `dist/PDF a PPTX.app` con PyInstaller (identificador `es.umh.isa.pdf-a-pptx`, el mismo dominio que usa `ajustes.py` para `QSettings`) y lo firma con firma *ad-hoc* — suficiente para abrirlo en el Mac donde se construyó. Para repartirlo a otros Macs hace falta una cuenta de desarrollador de Apple y notarización (ver `docs/GUIA_APP_MACOS.md`).
+Esto crea un `.venv` propio, instala las dependencias (las de `requirements.lock` si existe, §1.4) y `pyinstaller`, genera `recursos/icono.icns` a partir de `recursos/icono.png` (si existe), construye `dist/PDF a PPTX.app` con PyInstaller (identificador `es.umh.isa.pdf-a-pptx`, el mismo dominio que usa `ajustes.py` para `QSettings`) y lo firma con firma *ad-hoc* — suficiente para abrirlo en el Mac donde se construyó. Para repartirlo a otros Macs hace falta una cuenta de desarrollador de Apple y notarización (ver `docs/GUIA_APP_MACOS.md`).
 
 Las plantillas incorporadas (`motor/plantillas/*.json`) se empaquetan dentro del `.app`; si no encuentra la carpeta configurada en Preferencias, la app sigue funcionando con ellas.
 
