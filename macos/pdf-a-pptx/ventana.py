@@ -17,6 +17,7 @@ from datetime import datetime
 import platform
 import re
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -110,6 +111,12 @@ class Ventana(QMainWindow):
         self.ajustes = ajustes
         self.carpeta_app = carpeta_app
         self.hilo: QThread | None = None
+        # Reloj de la conversión: cuándo empezó y un temporizador que repinta
+        # el estado cada segundo para que se vea el tiempo transcurrido.
+        self._t_inicio: float | None = None
+        self._reloj = QTimer(self)
+        self._reloj.setInterval(1000)
+        self._reloj.timeout.connect(lambda: self._poner_estado(*self._ultimo_estado))
         self.trabajador: Trabajador | None = None
         # Hilo aparte para comprobar una clave: es una llamada corta, pero con
         # la red de por medio no debe congelar la ventana.
@@ -701,10 +708,32 @@ class Ventana(QMainWindow):
         """Línea de estado con un punto de color delante."""
         self._ultimo_estado = (texto, tono)
         color = estilo.atenuado(self) if tono == "atenuado" else estilo.color(tono, self)
+        visible = texto
+        if self._t_inicio is not None:
+            visible += f" · {self._tiempo(time.monotonic() - self._t_inicio)}"
         self.estado.setText(
             f'<span style="color:{color.name()}">●</span> '
-            f'<span style="color:{estilo.atenuado(self).name()}">{html.escape(texto)}</span>'
+            f'<span style="color:{estilo.atenuado(self).name()}">{html.escape(visible)}</span>'
         )
+
+    @staticmethod
+    def _tiempo(segundos: float) -> str:
+        """«42 s», «1 min 05 s», «1 h 02 min»."""
+        total = int(segundos)
+        horas, resto = divmod(total, 3600)
+        minutos, seg = divmod(resto, 60)
+        if horas:
+            return f"{horas} h {minutos:02d} min"
+        if minutos:
+            return f"{minutos} min {seg:02d} s"
+        return f"{seg} s"
+
+    def _parar_reloj(self) -> str:
+        """Detiene el reloj y devuelve el tiempo total de la conversión."""
+        self._reloj.stop()
+        total = time.monotonic() - self._t_inicio if self._t_inicio is not None else 0.0
+        self._t_inicio = None
+        return self._tiempo(total)
 
     def _pintar_info_pdf(self, texto: str, tono: str) -> None:
         """Datos del PDF elegido, con color según lo que haya que advertir."""
@@ -1201,8 +1230,8 @@ class Ventana(QMainWindow):
 
         coste = estimacion.escrito(cfg.modelo)
         texto = (
-            f"Previsión: {estimacion.paginas} página(s) en {estimacion.lotes} lote(s), "
-            f"modo «{estimacion.modo}»"
+            f"Previsión: {estimacion.paginas} página(s) en {estimacion.lotes} lote(s) · "
+            f"Modo «{estimacion.modo}»"
         )
         if coste:
             texto += f" · {coste}"
@@ -1749,6 +1778,8 @@ class Ventana(QMainWindow):
         """Monta el hilo, conecta las señales y pone la interfaz en marcha."""
         self.registro.clear()
         self.ultima_salida = None
+        self._t_inicio = time.monotonic()
+        self._reloj.start()
         self.boton_abrir.setEnabled(False)
         self.boton_finder.setEnabled(False)
         self._bloquear(True)
@@ -1773,10 +1804,11 @@ class Ventana(QMainWindow):
         self._marcar("Inicio")
         self.hilo.start()
 
-    def _marcar(self, etiqueta: str) -> None:
+    def _marcar(self, etiqueta: str, total: str = "") -> None:
         """Una línea del registro con la fecha y la hora: inicio o fin."""
         ahora = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-        self._al_registrar(f"{etiqueta}: {ahora}")
+        extra = f" · Tiempo total: {total}" if total else ""
+        self._al_registrar(f"{etiqueta}: {ahora}{extra}")
 
     def cancelar(self) -> None:
         if self.trabajador is not None and self.hilo is not None and self.hilo.isRunning():
@@ -1836,6 +1868,7 @@ class Ventana(QMainWindow):
     @Slot(dict)
     def _al_terminar(self, resultado: dict[str, Any]) -> None:
         self.barra.setVisible(False)
+        total = self._parar_reloj()
         tarea = resultado.get("tarea")
 
         if tarea == "crear_plantilla":
@@ -1872,7 +1905,7 @@ class Ventana(QMainWindow):
             self.boton_abrir.setEnabled(True)
             self.boton_finder.setEnabled(True)
             self._al_registrar("")
-            self._marcar("Fin")
+            self._marcar("Fin", total)
             self._al_registrar(
                 f"✓ {salida.name} · {resultado.get('diapositivas', 0)} diapositivas · "
                 f"plantilla «{resultado.get('plantilla', '')}» · {resultado.get('segundos', 0)} s"
@@ -1883,7 +1916,7 @@ class Ventana(QMainWindow):
                 self._al_registrar(f"  {resultado['coste']}")
             self._al_registrar("  Revisa el resultado: lo ha redactado un modelo de lenguaje.")
             self._poner_estado(
-                f"Listo · {resultado.get('diapositivas', 0)} diapositivas en {resultado.get('segundos', 0)} s",
+                f"Listo · {resultado.get('diapositivas', 0)} diapositivas · tiempo total {total}",
                 "exito",
             )
             self.statusBar().showMessage(f"Listo: {salida.name}", 10_000)
@@ -1948,20 +1981,22 @@ class Ventana(QMainWindow):
     @Slot(str)
     def _al_fallar(self, mensaje: str) -> None:
         self.barra.setVisible(False)
+        total = self._parar_reloj()
         self._al_registrar("")
-        self._marcar("Fin")
+        self._marcar("Fin", total)
         self._al_registrar(f"✖ {mensaje}")
-        self._poner_estado("Ha fallado", "error")
+        self._poner_estado(f"Ha fallado · tiempo total {total}", "error")
         self.statusBar().showMessage("Ha fallado", 8000)
         QMessageBox.warning(self, "No he podido terminar", mensaje)
 
     @Slot()
     def _al_detener(self) -> None:
         self.barra.setVisible(False)
+        total = self._parar_reloj()
         self._al_registrar("")
-        self._marcar("Fin")
+        self._marcar("Fin", total)
         self._al_registrar("■ Cancelado. No se ha escrito ninguna presentación.")
-        self._poner_estado("Cancelado", "aviso")
+        self._poner_estado(f"Cancelado · tiempo total {total}", "aviso")
         self.statusBar().showMessage("Cancelado", 6000)
 
     @Slot()

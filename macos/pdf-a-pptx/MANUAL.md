@@ -226,7 +226,7 @@ montar nada; *Cancelar* detiene lo que esté en marcha.
 **La previsión**, justo debajo:
 
 ```
-Previsión: 24 página(s) en 2 lote(s), modo «documento» · entre 0,12 y 0,25 $ (con haiku-5-5, ~0,01 $)
+Previsión: 24 página(s) en 2 lote(s) · Modo «documento» · entre 0,12 y 0,25 $ (con haiku-5-5, ~0,01 $)
 ```
 
 Es un cálculo local, sin llamar a la API, y se recalcula sola al cambiar de
@@ -237,6 +237,12 @@ escribir. **El coste real sale al terminar.**
 **El registro** cuenta lo que va pasando, incluidos los avisos: páginas que no
 han dado diapositiva, diapositivas sin notas, cifras que no cuadran con el PDF.
 Se puede copiar entero desde *Edición*.
+
+Empieza con «Inicio: fecha y hora» y acaba con «Fin: fecha y hora · Tiempo
+total», también si se cancela o falla. Mientras convierte, la línea de estado
+(el punto de color de la columna de Convertir) suma el **tiempo transcurrido**
+(«Lote 1/2 (págs. 1-12) · 1 min 05 s») y al terminar deja el total («Listo · 12
+diapositivas · tiempo total 1 min 05 s»).
 
 **Al terminar**, se encienden *Abrir presentación* y *Mostrar en el Finder*. Si
 tienes puesta la preferencia correspondiente, la presentación se abre sola.
