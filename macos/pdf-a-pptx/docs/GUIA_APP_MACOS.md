@@ -492,6 +492,19 @@ hacía con `motor/plantillas/`— es `--add-data` con destino explícito. Ademá
 donde él cree. Ojo: `pptx.oxml.slide` y `pptx.oxml.theme` importan esa función **por su
 nombre**, así que hay que sustituirla en los tres módulos, no solo en `pptx.oxml`.
 
+**La causa de verdad (Python 3.15.2 + PyInstaller).** Nada de lo anterior arreglaba las
+notas porque el parche se saltaba el caso «las plantillas existen». En la app, el código
+de `pptx.oxml` va dentro del archivo comprimido: su `__file__` apunta a una carpeta
+`oxml/` que **no existe en disco**, y python-pptx abre `<__file__>/../templates/…`. El
+sistema falla al pasar por `oxml/` aunque `pptx/templates/notesMaster.xml` esté en su sitio
+(por eso `Presentation()`, que usa `pptx/templates/default.pptx` sin pasar por `oxml/`,
+sí funcionaba). La comprobación «¿están donde deben?» miraba la ruta directa, decía que sí
+y no instalaba nada. Moraleja: **no se comprueba si el dato existe, se comprueba si lo que
+lo carga funciona**. Ahora el respaldo se instala siempre (llama primero a la función
+original y solo si falla busca en otro sitio, y al final en las plantillas incrustadas) y
+es idempotente. La prueba 26 de `probar.py` finge esa ruta rota con `pptx.oxml.__file__`;
+las anteriores tocaban `pptx.__file__`, que no es la que cuenta, y por eso pasaban.
+
 **Dentro de la app y junto a la app no son lo mismo.** `ajustes.carpeta_de_recursos()`
 devuelve `sys._MEIPASS` cuando está congelada (ahí viajan los manuales) y
 `carpeta_junto_a_la_app()` sube desde `sys.executable` hasta la carpeta que contiene el

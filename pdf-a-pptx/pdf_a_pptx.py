@@ -1011,16 +1011,29 @@ def _plantillas_incrustadas() -> dict[str, bytes]:
 
 def instalar_respaldo_pptx() -> bool:
     """
-    Hace que python-pptx encuentre sus plantillas aunque estén en otro sitio.
+    Hace que python-pptx encuentre sus plantillas aunque su ruta esté rota.
 
-    `pptx.oxml.parse_from_template()` las abre a partir de `__file__`. Si ahí
-    no están —app empaquetada— falla al crear la vista de notas y, hasta que
-    se puso la red de seguridad, se llevaba por delante la conversión entera.
-    Esto le enseña dónde mirar. Devuelve si ha hecho falta parchear; si las
-    plantillas están donde deben, no se toca nada.
+    `pptx.oxml.parse_from_template()` abre `<__file__>/../templates/NOMBRE.xml`.
+    En una instalación normal funciona. En una app empaquetada con PyInstaller
+    no: el código de `pptx.oxml` va dentro del archivo comprimido, así que su
+    `__file__` apunta a una carpeta `oxml/` que **no existe en disco**, y el
+    sistema falla al pasar por ella aunque `pptx/templates/` esté perfectamente
+    en su sitio. Falla al crear la vista de notas y, hasta que se puso la red de
+    seguridad, se llevaba por delante la conversión entera.
+
+    Por eso aquí NO se comprueba si las plantillas «están donde deben»: esa
+    comprobación mira la ruta directa, que sí existe, y se queda tranquila
+    mientras python-pptx sigue fallando por la suya. El respaldo se instala
+    siempre; es inocuo, porque primero se llama a la función original y solo si
+    esta falla se busca en otro sitio:
+
+    1. las carpetas candidatas (`_carpetas_con_plantillas_pptx`);
+    2. las plantillas que viajan dentro del propio código, que ningún
+       empaquetado puede dejar atrás.
+
+    Es idempotente. Devuelve si el respaldo queda instalado.
     """
     try:
-        import pptx  # noqa: PLC0415
         import pptx.oxml as oxml  # noqa: PLC0415
         import pptx.oxml.slide as oxml_slide  # noqa: PLC0415
         import pptx.oxml.theme as oxml_tema  # noqa: PLC0415
@@ -1028,35 +1041,36 @@ def instalar_respaldo_pptx() -> bool:
         log.debug("No he podido preparar el respaldo de python-pptx: %s", exc)
         return False
 
-    propia = Path(pptx.__file__).resolve().parent / "templates"
-    if (propia / "notesMaster.xml").is_file():
-        return False  # todo en su sitio
-
-    carpeta = _carpeta_de_plantillas_pptx()
-    incrustadas = _plantillas_incrustadas()
-    if carpeta is None and not incrustadas:
-        return False  # no están en ninguna parte: avisa `aviso_notas()`
+    if getattr(oxml.parse_from_template, "_respaldo_pptx", False):
+        return True  # ya instalado
 
     original = oxml.parse_from_template
 
     def desde_donde_sea(nombre: str):
         try:
             return original(nombre)
-        except OSError:
-            if carpeta is not None:
+        except OSError as fallo:
+            for carpeta in _carpetas_con_plantillas_pptx():
                 fichero = carpeta / f"{nombre}.xml"
-                if fichero.is_file():
-                    return oxml.parse_xml(fichero.read_bytes())
-            # Último recurso, y el único que ningún empaquetado puede
-            # estropear: las plantillas que viajan dentro del código.
-            return oxml.parse_xml(incrustadas[nombre])
+                try:
+                    if fichero.is_file():
+                        return oxml.parse_xml(fichero.read_bytes())
+                except OSError:
+                    continue
+            incrustada = _plantillas_incrustadas().get(nombre)
+            if incrustada is not None:
+                return oxml.parse_xml(incrustada)
+            raise fallo
+
+    desde_donde_sea._respaldo_pptx = True  # type: ignore[attr-defined]
+    desde_donde_sea.__wrapped__ = original  # type: ignore[attr-defined]
 
     # `oxml.slide` y `oxml.theme` importan la función por su nombre, así que
     # cambiar solo `oxml.parse_from_template` no les llegaría.
     for modulo in (oxml, oxml_slide, oxml_tema):
         if getattr(modulo, "parse_from_template", None) is original:
             modulo.parse_from_template = desde_donde_sea
-    log.debug("Plantillas de python-pptx tomadas de %s", carpeta or "el propio código")
+    log.debug("Respaldo de las plantillas de python-pptx instalado")
     return True
 
 
