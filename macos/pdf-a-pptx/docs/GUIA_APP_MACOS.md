@@ -443,7 +443,7 @@ el nombre de dentro y `cargar_perfil()` acepta los dos, así que la lista, la l�
 
 ## 10. Pruebas
 
-No hay pruebas con `pytest` dentro de esta carpeta: se reutiliza el cliente de API simulado de `pruebas/probar.py` (en la raíz del repositorio de pruebas, fuera de este repositorio de código), que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales. La tarea **«Ejecutar las pruebas (motor + app)»** lo lanza.
+Las pruebas viven en [`pruebas/`](../pruebas/) (no usan `pytest`: son dos guiones, `probar.py` para el motor y `probar_app.py` para la app). Comparten un cliente de API simulado que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales ni gasto. `crear_pdfs.py` genera los PDF de ejemplo la primera vez (`pruebas/entradas/` y `pruebas/salidas/` no se versionan; hace falta `reportlab`). La tarea **«Ejecutar las pruebas (motor + app)»** las lanza, y en GitHub las ejecuta el flujo `.github/workflows/pdf-a-pptx.yml` en cada PR que toque `pdf-a-pptx/` o `macos/pdf-a-pptx/`: pruebas, `bash -n` de los scripts, que el motor y su copia sean idénticos y la auditoría del repositorio.
 
 Para probar la interfaz sin un Mac ni pantalla, usa `QT_QPA_PLATFORM=offscreen` (ya configurado en la tarea y en el `launch.json` correspondiente). Dos cosas no se pueden probar así:
 

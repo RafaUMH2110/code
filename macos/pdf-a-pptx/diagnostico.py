@@ -1,0 +1,109 @@
+"""
+Diagnóstico: todo lo que hace falta saber para entender un fallo, en un clic.
+
+«Ayuda ▸ Copiar diagnóstico» pone en el portapapeles un texto listo para pegar
+en un correo o en un chat: versiones, sistema, con qué intérprete corre la app,
+si las notas del orador funcionan aquí y el registro de la sesión.
+
+Nunca incluye claves de API: las que aparezcan en el registro se tachan.
+"""
+
+from __future__ import annotations
+
+import importlib
+import platform
+import re
+import sys
+from datetime import datetime
+from pathlib import Path
+
+# (nombre que se muestra, módulo que se importa, ¿obligatorio?)
+PAQUETES: tuple[tuple[str, str, bool], ...] = (
+    ("PySide6", "PySide6", True),
+    ("anthropic", "anthropic", True),
+    ("pypdf", "pypdf", True),
+    ("python-pptx", "pptx", True),
+    ("Pillow", "PIL", False),
+    ("pymupdf", "pymupdf", False),
+)
+
+_CLAVE = re.compile(r"sk-ant-[A-Za-z0-9_\-]{6,}|sk-[A-Za-z0-9_\-]{20,}")
+
+
+def tachar_claves(texto: str) -> str:
+    """Sustituye cualquier cosa con forma de clave de API por «sk-…(tachada)»."""
+    return _CLAVE.sub("sk-…(tachada)", texto)
+
+
+def _sin_usuario(texto: str) -> str:
+    """Cambia la carpeta personal por «~» para no repartir el nombre de usuario."""
+    casa = str(Path.home())
+    return texto.replace(casa, "~") if casa and casa != "/" else texto
+
+
+def _version(modulo: str) -> str | None:
+    """La versión de un módulo, o None si no está instalado."""
+    try:
+        mod = importlib.import_module(modulo)
+    except Exception:  # noqa: BLE001 - un módulo roto cuenta como «no disponible»
+        return None
+    return str(getattr(mod, "__version__", None) or getattr(mod, "VersionBind", None) or "?")
+
+
+def donde_corre() -> str:
+    """«dentro de la app», «entorno virtual .venv» o «sin entorno virtual»."""
+    if getattr(sys, "frozen", False):
+        return "dentro de la app"
+    if sys.prefix != getattr(sys, "base_prefix", sys.prefix):
+        return f"entorno virtual {Path(sys.prefix).name}"
+    return "sin entorno virtual"
+
+
+def entorno_breve() -> str:
+    """«Python 3.13.1 · .venv · python-pptx 1.0.2»: la línea que va al registro."""
+    version_pptx = _version("pptx") or "no instalado"
+    return f"Python {platform.python_version()} · {donde_corre()} · python-pptx {version_pptx}"
+
+
+def probar_notas() -> str:
+    """
+    Comprueba que aquí se pueden escribir notas del orador.
+
+    Es exactamente lo que falló en la app empaquetada: python-pptx no encontraba
+    su plantilla de notas. Se hace con una presentación en memoria.
+    """
+    try:
+        from pptx import Presentation
+
+        presentacion = Presentation()
+        diapositiva = presentacion.slides.add_slide(presentacion.slide_layouts[6])
+        diapositiva.notes_slide.notes_text_frame.text = "prueba"
+    except Exception as exc:  # noqa: BLE001 - es justo lo que se quiere averiguar
+        return f"FALLA ({type(exc).__name__}: {exc})"
+    return "funcionan"
+
+
+def texto_diagnostico(version_app: str, registro: str = "", version_motor: str = "?") -> str:
+    """El diagnóstico completo, en texto plano."""
+    lineas = [
+        "Diagnóstico de PDF a PPTX",
+        f"Fecha: {datetime.now():%d/%m/%Y %H:%M:%S}",
+        "",
+        f"App: {version_app} · motor {version_motor}",
+        f"Sistema: {platform.platform()}",
+        f"Python: {platform.python_version()} ({platform.python_implementation()}) · {donde_corre()}",
+        f"Ejecutable: {_sin_usuario(sys.executable)}",
+        "",
+        "Paquetes:",
+    ]
+    for nombre, modulo, obligatorio in PAQUETES:
+        version = _version(modulo)
+        if version is None:
+            version = "NO INSTALADO" if obligatorio else "no instalado (opcional)"
+        lineas.append(f"  {nombre}: {version}")
+    lineas += ["", f"Notas del orador: {probar_notas()}"]
+    if registro.strip():
+        lineas += ["", "Registro de la sesión:", registro.rstrip()]
+    else:
+        lineas += ["", "Registro de la sesión: (vacío)"]
+    return tachar_claves(_sin_usuario("\n".join(lineas))) + "\n"
