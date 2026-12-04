@@ -72,6 +72,12 @@ Desde la propia app: *Archivo → Preferencias… → Clave de API → Guardar e
 | **PDF a PPTX (sin pantalla, para probar)** | Igual, con `QT_QPA_PLATFORM=offscreen` (sin ventana visible; útil en CI o sin Mac) |
 | **Motor: pdf_a_pptx.py (línea de órdenes)** | Lanza el motor directamente con `--help`, para probar la copia de `motor/` |
 
+**Fuera de VS Code:** `./ejecutar.sh` abre la app con ese mismo `.venv` (no crea ni
+instala nada; si falta una dependencia, dice cuál). `./ejecutar.sh --comprobar`
+solo revisa el entorno. El registro de cada conversión dice con qué corre
+(«Python 3.13.1 · entorno virtual .venv · python-pptx 1.0.2»), útil para comparar
+VS Code con la app empaquetada.
+
 **Atajos de depuración:** `F5` iniciar/continuar · `Ctrl+F5` ejecutar sin depurar · `F9` punto de interrupción · `F10`/`F11` paso por encima/al interior · `Shift+F5` detener.
 
 **Flujo típico:** pon un punto de interrupción en `Trabajador._convertir` o en el manejador de una señal en `ventana.py`, pulsa `F5`, arrastra un PDF a la ventana y usa la app con normalidad; VS Code se detiene al llegar a esa línea.
@@ -130,6 +136,12 @@ Un `.app` no se depura con `F5`. Si no arranca o falla algo:
 
 `construir_app.sh` deja siempre un **`dist/PDF a PPTX.zip`** hecho con `ditto`, no con `zip`: un `.app` lleva enlaces simbólicos y atributos extendidos que `zip` se come, y la app descomprimida no arranca. Ese `.zip` es lo que se copia.
 
+## El instalador (.dmg)
+
+Al terminar, `construir_app.sh` lanza `crear_dmg.sh` y deja **`dist/PDF a PPTX.dmg`**: al abrirlo se ven la app y un acceso a *Aplicaciones*, y se instala arrastrando una sobre la otra. Va comprimido y, antes de darlo por bueno, el script lo monta y comprueba que lleva la app y el acceso.
+
+Para rehacer solo el `.dmg` sin reconstruir la app: `./crear_dmg.sh` (usa la `dist/PDF a PPTX.app` que ya haya). Hereda la firma de la app y, con las mismas variables de abajo, **firma y notariza también el `.dmg`** (primero la app, luego el instalador). Sin cuenta de desarrollador sale sin firmar, y en otro Mac pasa lo mismo que con el `.zip`: tras arrastrar la app a Aplicaciones, clic derecho → Abrir la primera vez.
+
 Lo que pasa en el otro Mac depende de cómo esté firmada:
 
 | Cómo se construyó | En el otro Mac |
@@ -153,7 +165,7 @@ IDENTIDAD_FIRMA="Developer ID Application: Tu Nombre (EQUIPO)" \
 PERFIL_NOTARIZACION=mi-perfil ./construir_app.sh
 ```
 
-El script firma con *runtime endurecido* (obligatorio para notarizar), envía el `.zip`, espera, **grapa** el resultado en la app y vuelve a empaquetar, para que el otro Mac no necesite conexión al abrirla.
+El script firma con *runtime endurecido* (obligatorio para notarizar), envía el `.zip`, espera, **grapa** el resultado en la app y vuelve a empaquetar, para que el otro Mac no necesite conexión al abrirla. Después hace lo mismo con el `.dmg`.
 
 Sin cuenta de desarrollador, la vía honrada es la primera: avisa a quien la reciba de que tendrá que hacer clic derecho → Abrir la primera vez.
 | «Comprobar que el motor está al día» avisa de diferencias | Se editó un lado sin replicar en el otro | Copia los cambios entre `pdf-a-pptx/pdf_a_pptx.py` y `macos/pdf-a-pptx/motor/pdf_a_pptx.py` |

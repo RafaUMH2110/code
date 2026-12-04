@@ -92,7 +92,7 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--paginas-por-lote` | `12` | Páginas que se envían en cada llamada |
 | `--contrasena` | — | Si el PDF está protegido |
 | `--max-diapositivas` | `30` | Sin contar portada, índice y cierre |
-| `--idioma` | `español` | Idioma de la presentación |
+| `--idioma` | `español` | Idioma de la presentación. Además de redactarla en ese idioma, se etiqueta en el .pptx (diapositivas, notas del ponente y propiedades del documento) para que PowerPoint corrija con el diccionario correcto. Acepta el nombre («Francés», «Català», «English UK») o un código («fr-FR», «pt-BR») |
 | `--publico` | `alumnado universitario` | A quién va dirigida (cambia el nivel de detalle) |
 | `--tono` | `docente, claro y concreto` | Cómo se redacta |
 | `--sin-notas` / `--sin-indice` / `--sin-cierre` | — | Quitan esas partes |

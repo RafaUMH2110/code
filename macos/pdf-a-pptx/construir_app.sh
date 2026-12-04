@@ -251,4 +251,13 @@ else
   echo "Apple: IDENTIDAD_FIRMA=… PERFIL_NOTARIZACION=… ./construir_app.sh"
 fi
 
+# ─────────────────────────────────────────────────────────────────────────────
+# El instalador (.dmg)
+# ─────────────────────────────────────────────────────────────────────────────
+# Con la app ya firmada (y notarizada y grapada, si se pidió), se mete en un .dmg
+# con un acceso a Aplicaciones. Lleva la misma firma y el mismo perfil.
+export IDENTIDAD_FIRMA PERFIL_NOTARIZACION
+echo
+./crear_dmg.sh
+
 open dist

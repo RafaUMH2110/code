@@ -226,7 +226,7 @@ montar nada; *Cancelar* detiene lo que esté en marcha.
 **La previsión**, justo debajo:
 
 ```
-Previsión: 24 página(s) en 2 lote(s), modo «documento» · entre 0,12 y 0,25 $ (con haiku-5-5, ~0,01 $)
+Previsión: 24 página(s) en 2 lote(s) · Modo «documento» · entre 0,12 y 0,25 $ (con haiku-5-5, ~0,01 $)
 ```
 
 Es un cálculo local, sin llamar a la API, y se recalcula sola al cambiar de
@@ -237,6 +237,18 @@ escribir. **El coste real sale al terminar.**
 **El registro** cuenta lo que va pasando, incluidos los avisos: páginas que no
 han dado diapositiva, diapositivas sin notas, cifras que no cuadran con el PDF.
 Se puede copiar entero desde *Edición*.
+
+Empieza con «Inicio: fecha y hora» y acaba con «Fin: fecha y hora · Tiempo
+total», también si se cancela o falla. Mientras convierte, la línea de estado
+(el punto de color de la columna de Convertir) suma el **tiempo transcurrido**
+(«Lote 1/2 (págs. 1-12) · 1 min 05 s») y al terminar deja el total («Listo · 12
+diapositivas · tiempo total 1 min 05 s»).
+
+Con *Repasar el guion antes de montar*, la conversión se parte en dos: las
+consultas al modelo y, después de revisar, el montaje. El tiempo que pasas
+revisando **no cuenta**; el de las consultas **se conserva** y se suma al del
+montaje. El registro sigue en el mismo sitio y la segunda parte empieza con
+«Reanudado: fecha y hora». El historial anota ese mismo total.
 
 **Al terminar**, se encienden *Abrir presentación* y *Mostrar en el Finder*. Si
 tienes puesta la preferencia correspondiente, la presentación se abre sola.
@@ -249,7 +261,13 @@ tienes puesta la preferencia correspondiente, la presentación se abre sola.
 2. **Mira la previsión.** Si el modelo caro no compensa para este documento, se
    ve aquí, antes de gastar nada.
 3. **Ajusta el contenido**: idioma, público, tono. Si das esta asignatura todos
-   los años, guárdalo como perfil y ya no lo vuelves a escribir.
+   los años, guárdalo como perfil y ya no lo vuelves a escribir. El idioma no
+   solo decide en qué se redacta: se **etiqueta** en el .pptx (diapositivas,
+   notas del ponente y propiedades del documento), así PowerPoint corrige con el
+   diccionario de ese idioma y no subraya en rojo un texto bien escrito. Vale
+   cualquier idioma: elige «Otro…» y escribe su nombre («Francés», «Català»,
+   «English UK») o un código («fr-FR», «pt-BR»). Si no lo reconoce, el registro
+   lo avisa y los textos salen sin etiqueta.
 4. **Decide los bloques** si el PDF trae índice (§7.3). Es lo que evita que
    salgan veinte diapositivas con la misma etiqueta de sección.
 5. **Mira las figuras** con *Ver las figuras…* y descarta lo que no sirva.
@@ -701,8 +719,9 @@ pagada. Si te pasa con una app vieja, el guion en JSON está guardado;
 *Archivo → Construir desde un guion…* monta la presentación sin volver a pagar.
 
 **Quiero pasarle la app a otro profesor.**
-Al construirla queda también un `dist/PDF a PPTX.zip` listo para copiar, y
-dentro van **todas las plantillas y perfiles que tengas ahora**, no solo los
+Al construirla quedan también un `dist/PDF a PPTX.zip` listo para copiar y un
+`dist/PDF a PPTX.dmg` para instalarla arrastrándola a *Aplicaciones* (§11 bis de
+`MANUAL_VSCODE.md`). Dentro de la app van **todas las plantillas y perfiles que tengas ahora**, no solo los
 que vienen con el programa: en el otro Mac tu carpeta de plantillas no existe,
 así que la app usa las que lleva dentro. En ese Mac, la primera vez hay que
 abrirla con **clic derecho → Abrir** y confirmar: macOS bloquea con doble clic
