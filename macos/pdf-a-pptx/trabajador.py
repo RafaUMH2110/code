@@ -309,6 +309,9 @@ class Trabajador(QObject):
             f"~{info.caracteres_por_pagina:.0f} caracteres por página"
         )
 
+        if aviso := nucleo.aviso_notas(cfg):
+            self.registro.emit(aviso)
+
         cliente = nucleo.crear_cliente()
         guion = nucleo.generar_guion(cliente, cfg, info, modo)
 

@@ -670,11 +670,17 @@ instalada, PowerPoint pondrá otra. La miniatura te avisa de cuáles te faltan a
 Vuelve a lanzarla igual: los lotes ya pagados están en la caché y no se repiten
 (§7.9).
 
-**Falla al terminar con un error de `notesMaster.xml`.**
-Le pasaba a las versiones empaquetadas antes del 4-12-2026: al `.app` le faltaba
-una plantilla interna de python-pptx y reventaba justo al escribir las notas del
-ponente. Vuelve a construirla con `./construir_app.sh`. Si no puedes, desmarca
-*Notas del ponente* y la conversión termina.
+**Avisa de que no puede escribir las notas del ponente.**
+A python-pptx le falta una plantilla interna suya (`templates/notesMaster.xml`).
+La presentación se monta igual, sin notas —el *guion de clase* sí las lleva—, y
+el aviso sale **antes** de llamar a la API, así que puedes cancelar. Se arregla
+reconstruyendo la app con `./construir_app.sh`, que ahora se ofrece a sustituir
+la copia de `~/Applications`: si no la sustituyes, sigues abriendo la de antes y
+parece que el arreglo no ha servido.
+
+Las versiones empaquetadas anteriores al 4-12-2026 no avisaban: se caían al
+final, con la conversión ya pagada. Si te pasa, el guion en JSON está guardado;
+*Archivo → Construir desde un guion…* monta la presentación sin volver a pagar.
 
 **Algo va raro y no sé qué.**
 *Edición → Copiar el registro* y *Copiar la orden equivalente*: con esas dos
@@ -693,6 +699,9 @@ cosas se puede reproducir el problema.
 | La caché | `cache/`, junto a las plantillas |
 | La clave | El llavero de macOS, como «pdf-a-pptx · Anthropic API» |
 | Las preferencias | Las de macOS, con el resto de apps |
+
+En la barra de abajo, a la derecha, está siempre **el nombre de la clave que se
+va a usar**. De dónde sale y en qué cuatro caracteres termina, en su tooltip.
 
 ---
 

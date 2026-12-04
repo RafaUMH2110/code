@@ -452,4 +452,19 @@ Para probar la interfaz sin un Mac ni pantalla, usa `QT_QPA_PLATFORM=offscreen` 
 
 ## 11. Empaquetado: PyInstaller, no py2app
 
+**Los datos de un paquete no son su código.** `python-pptx` guarda sus plantillas XML
+(`templates/notesMaster.xml` y compañía) como datos del paquete y las abre en tiempo de
+ejecución; PyInstaller no las ve al analizar los `import`, así que sin `--collect-data pptx`
+la app se construye perfectamente y revienta al escribir las notas del ponente. Ese fallo
+costó una conversión entera ya pagada, así que hay tres defensas y no una: el
+`--collect-data`, un aviso **antes** de llamar a la API (`aviso_notas()`) y un
+`try/except` en `ConstructorPptx._notas()` que monta la presentación sin notas en vez de
+perderla. La prueba «6 novodecies» quita la plantilla a propósito y comprueba que el
+`.pptx` se escribe igual.
+
+**La copia instalada no se actualiza sola.** `construir_app.sh` deja la app en `dist/`;
+quien la abre desde el Launchpad usa la de `~/Applications`. Reconstruir sin sustituirla
+hace creer que el arreglo no ha funcionado. Por eso el script, al terminar, se ofrece a
+sustituirla, y si no hay terminal (lo lanza otra cosa) imprime la orden para hacerlo a mano.
+
 Las demás apps PySide6 del repositorio (`macos/notas-rapidas/app_pyside6`) también usan **PyInstaller**, no `py2app`: con Qt, PyInstaller detecta mejor los *plugins* nativos (plataforma, estilos, códecs de imagen) sin configuración adicional. `construir_app.sh` sigue el mismo patrón que esa app: entorno virtual propio, conversión de icono con `sips`/`iconutil`, `pyinstaller --windowed`, firma *ad-hoc* con `codesign`. Para distribuir el `.app` a otros Macs (fuera del que lo construyó) hace falta una cuenta de desarrollador de Apple, firma con certificado real y notarización — fuera del alcance de este script.
