@@ -94,6 +94,12 @@ for PAR in "${DATOS[@]}"; do
   ARGS+=(--add-data "$PAR")
 done
 
+# Las plantillas de python-pptx incrustadas se importan dentro de un try, para
+# que el motor valga igual como script suelto. PyInstaller analiza los imports
+# del código y no ve los que están dentro de un try: hay que nombrárselo o se
+# quedaría fuera, que es justo lo que no queremos que vuelva a pasar.
+ARGS+=(--hidden-import motor.plantillas_pptx_incrustadas)
+
 # python-pptx guarda sus plantillas XML (templates/notesMaster.xml y compañía)
 # como DATOS del paquete y las abre en tiempo de ejecución a partir de
 # `__file__`. `--collect-data pptx` las mete en el paquete, pero en un .app de

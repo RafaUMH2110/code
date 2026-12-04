@@ -462,7 +462,21 @@ costó una conversión entera ya pagada, así que hay tres defensas y no una: el
 perderla. La prueba «6 novodecies» quita la plantilla a propósito y comprueba que el
 `.pptx` se escribe igual.
 
-**Lo que acabó funcionando: no depender del empaquetador.** Dos intentos se fueron al
+**Lo que acabó funcionando: convertir el dato en código.** La pista decisiva fue «desde
+VS Code sí funciona, empaquetada no»: el problema no era *dónde* acababan los datos, sino
+que no acababan. Un empaquetador trata distinto el código y los datos: el código siempre
+viaja —si no, la app ni arrancaría—, los datos pueden quedarse fuera. Así que las tres
+plantillas XML de python-pptx están ahora **dentro de un `.py`**,
+`motor/plantillas_pptx_incrustadas.py`, generado desde los XML de
+`motor/plantillas_pptx/` por `generar_incrustadas.py`. La prueba «6 novodecies» compara
+los dos byte a byte, así que no pueden separarse sin que salte, y además monta una
+presentación con notas sin ninguna carpeta a mano.
+
+El import va dentro de un `try` (el motor vale también como script suelto, donde el módulo
+está en otro sitio), y PyInstaller **a veces** no ve los imports dentro de un `try`: por eso
+`construir_app.sh` lo nombra con `--hidden-import`. Comprobado que llega al paquete.
+
+**Lo que no acabó de funcionar: no depender del empaquetador.** Dos intentos se fueron al
 traste por dar por bueno dónde deja PyInstaller los datos de python-pptx. La app lleva
 ahora su propia copia de esas tres plantillas XML en `motor/plantillas_pptx/`, que viaja
 por el mismo `--add-data` que `motor/plantillas/` — el único camino que sabemos que

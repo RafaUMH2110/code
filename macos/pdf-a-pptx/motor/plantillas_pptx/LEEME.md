@@ -36,6 +36,15 @@ print("Copiados de python-pptx", pptx.__version__)
 PY
 ```
 
+De estos XML sale también `motor/plantillas_pptx_incrustadas.py`, que los lleva
+dentro del **código**. Esa es la red que no puede fallar: un empaquetador puede
+dejarse datos por el camino, pero no código, porque entonces la app ni
+arrancaría. Si tocas los XML, regenera ese fichero:
+
+```bash
+python3 motor/plantillas_pptx/generar_incrustadas.py
+```
+
 La prueba «6 novodecies» comprueba que esta copia sirve: finge una app
 empaquetada sin las plantillas de python-pptx y verifica que la presentación
 sale **con** notas.

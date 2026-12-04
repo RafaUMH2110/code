@@ -958,6 +958,21 @@ def _carpeta_de_plantillas_pptx() -> Path | None:
     return None
 
 
+def _plantillas_incrustadas() -> dict[str, bytes]:
+    """Las plantillas que van dentro del propio código. {} si no están."""
+    try:
+        from plantillas_pptx_incrustadas import PLANTILLAS  # noqa: PLC0415
+
+        return dict(PLANTILLAS)
+    except Exception:  # noqa: BLE001 - el script suelto puede no llevarlas
+        try:
+            from motor.plantillas_pptx_incrustadas import PLANTILLAS  # noqa: PLC0415
+
+            return dict(PLANTILLAS)
+        except Exception:  # noqa: BLE001
+            return {}
+
+
 def instalar_respaldo_pptx() -> bool:
     """
     Hace que python-pptx encuentre sus plantillas aunque estén en otro sitio.
@@ -980,24 +995,32 @@ def instalar_respaldo_pptx() -> bool:
     propia = Path(pptx.__file__).resolve().parent / "templates"
     if (propia / "notesMaster.xml").is_file():
         return False  # todo en su sitio
+
     carpeta = _carpeta_de_plantillas_pptx()
-    if carpeta is None:
+    incrustadas = _plantillas_incrustadas()
+    if carpeta is None and not incrustadas:
         return False  # no están en ninguna parte: avisa `aviso_notas()`
 
     original = oxml.parse_from_template
 
-    def desde_la_carpeta_buena(nombre: str):
+    def desde_donde_sea(nombre: str):
         try:
             return original(nombre)
         except OSError:
-            return oxml.parse_xml((carpeta / f"{nombre}.xml").read_bytes())
+            if carpeta is not None:
+                fichero = carpeta / f"{nombre}.xml"
+                if fichero.is_file():
+                    return oxml.parse_xml(fichero.read_bytes())
+            # Último recurso, y el único que ningún empaquetado puede
+            # estropear: las plantillas que viajan dentro del código.
+            return oxml.parse_xml(incrustadas[nombre])
 
     # `oxml.slide` y `oxml.theme` importan la función por su nombre, así que
     # cambiar solo `oxml.parse_from_template` no les llegaría.
     for modulo in (oxml, oxml_slide, oxml_tema):
         if getattr(modulo, "parse_from_template", None) is original:
-            modulo.parse_from_template = desde_la_carpeta_buena
-    log.debug("Plantillas de python-pptx tomadas de %s", carpeta)
+            modulo.parse_from_template = desde_donde_sea
+    log.debug("Plantillas de python-pptx tomadas de %s", carpeta or "el propio código")
     return True
 
 
@@ -1015,7 +1038,7 @@ def aviso_notas(cfg: Config) -> str:
         return ""
     try:
         instalar_respaldo_pptx()
-        if _carpeta_de_plantillas_pptx() is not None:
+        if _carpeta_de_plantillas_pptx() is not None or _plantillas_incrustadas():
             return ""
     except Exception as exc:  # noqa: BLE001 - informativo, nunca debe abortar
         log.debug("No he podido comprobar la plantilla de notas: %s", exc)
