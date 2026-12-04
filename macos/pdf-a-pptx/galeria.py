@@ -22,8 +22,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal, Slot
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, QThread, Signal, Slot
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -372,3 +372,176 @@ class DialogoElegirFigura(QDialog):
 
     def sizeHint(self) -> QSize:  # noqa: N802 - nombre de Qt
         return QSize(760, 560 if self.figuras else 160)
+
+
+class LienzoRecorte(QLabel):
+    """
+    La figura, para marcar encima el trozo que interesa arrastrando el ratón.
+
+    El recorte se guarda en proporciones de 0 a 1, no en píxeles de la
+    miniatura: así vale igual si la figura se vuelve a extraer a otra
+    resolución, que es lo que pasa al reabrir un guion guardado.
+    """
+
+    cambiado = Signal()
+
+    def __init__(self, mapa: QPixmap) -> None:
+        super().__init__()
+        self.mapa = mapa
+        self.setPixmap(mapa)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setFixedSize(mapa.size())
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self._desde: QPoint | None = None
+        self._hasta: QPoint | None = None
+
+    # ── Ratón ───────────────────────────────────────────────────────────────
+
+    def mousePressEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
+        self._desde = evento.position().toPoint()
+        self._hasta = self._desde
+        self.update()
+
+    def mouseMoveEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
+        if self._desde is not None:
+            self._hasta = evento.position().toPoint()
+            self.update()
+
+    def mouseReleaseEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
+        if self._desde is not None:
+            self._hasta = evento.position().toPoint()
+            self.update()
+            self.cambiado.emit()
+
+    # ── Dibujo ──────────────────────────────────────────────────────────────
+
+    def paintEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
+        super().paintEvent(evento)
+        marco = self._marco()
+        if marco is None:
+            return
+        pintor = QPainter(self)
+        # Lo de fuera, velado: se ve de un vistazo qué se queda y qué se va.
+        velo = QColor(0, 0, 0, 110)
+        for trozo in (
+            QRect(0, 0, self.width(), marco.top()),
+            QRect(0, marco.bottom() + 1, self.width(), self.height() - marco.bottom()),
+            QRect(0, marco.top(), marco.left(), marco.height()),
+            QRect(marco.right() + 1, marco.top(), self.width() - marco.right(), marco.height()),
+        ):
+            pintor.fillRect(trozo, velo)
+        # Doble línea, clara sobre oscura: un borde de un solo color desaparece
+        # contra una figura blanca o contra el velo, según dónde caiga.
+        pintor.setPen(QPen(QColor(0, 0, 0, 200), 3))
+        pintor.drawRect(marco)
+        pintor.setPen(QPen(QColor(255, 255, 255), 1))
+        pintor.drawRect(marco)
+        pintor.end()
+
+    def _marco(self) -> QRect | None:
+        if self._desde is None or self._hasta is None:
+            return None
+        marco = QRect(self._desde, self._hasta).normalized()
+        return marco.intersected(QRect(0, 0, self.width(), self.height()))
+
+    # ── Resultado ───────────────────────────────────────────────────────────
+
+    def recorte(self) -> list[float]:
+        """El trozo marcado, en proporciones de 0 a 1. Vacío si no hay nada."""
+        marco = self._marco()
+        if marco is None or marco.width() < 8 or marco.height() < 8:
+            return []
+        ancho, alto = float(self.width()), float(self.height())
+        return [
+            marco.left() / ancho,
+            marco.top() / alto,
+            marco.right() / ancho,
+            marco.bottom() / alto,
+        ]
+
+    def poner(self, recorte: list[float]) -> None:
+        """Dibuja un recorte que ya venía puesto."""
+        if len(recorte) != 4:
+            self.limpiar()
+            return
+        x0, y0, x1, y1 = recorte
+        self._desde = QPoint(round(x0 * self.width()), round(y0 * self.height()))
+        self._hasta = QPoint(round(x1 * self.width()), round(y1 * self.height()))
+        self.update()
+
+    def limpiar(self) -> None:
+        self._desde = self._hasta = None
+        self.update()
+        self.cambiado.emit()
+
+
+class DialogoRecorte(QDialog):
+    """Recorta a mano la figura de una diapositiva."""
+
+    ANCHO = 760
+    ALTO = 520
+
+    def __init__(self, padre: QWidget | None, datos: bytes, recorte: list[float] | None = None) -> None:
+        super().__init__(padre)
+        self.setWindowTitle("Recortar la figura")
+
+        imagen = QImage.fromData(datos)
+        mapa = QPixmap.fromImage(imagen).scaled(
+            self.ANCHO,
+            self.ALTO,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+
+        caja = QVBoxLayout(self)
+        caja.addWidget(
+            QLabel("Arrastra sobre la figura para quedarte solo con ese trozo.")
+        )
+
+        self.lienzo = LienzoRecorte(mapa)
+        self.lienzo.cambiado.connect(self._al_cambiar)
+        centrado = QHBoxLayout()
+        centrado.addStretch(1)
+        centrado.addWidget(self.lienzo)
+        centrado.addStretch(1)
+        caja.addLayout(centrado, 1)
+
+        self.estado = QLabel()
+        estilo.atenuar(self.estado)
+        caja.addWidget(self.estado)
+
+        fila = QHBoxLayout()
+        boton_todo = QPushButton("Sin recorte")
+        boton_todo.setAutoDefault(False)
+        boton_todo.setToolTip("Devuelve la figura entera")
+        boton_todo.clicked.connect(self.lienzo.limpiar)
+        fila.addWidget(boton_todo)
+        fila.addStretch(1)
+        caja.addLayout(fila)
+
+        botones = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        botones.button(QDialogButtonBox.StandardButton.Ok).setText("Aceptar")
+        botones.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        botones.accepted.connect(self.accept)
+        botones.rejected.connect(self.reject)
+        caja.addWidget(botones)
+
+        if recorte:
+            self.lienzo.poner(list(recorte))
+        self._al_cambiar()
+
+    def _al_cambiar(self) -> None:
+        recorte = self.lienzo.recorte()
+        if not recorte:
+            self.estado.setText("Sin recorte: se usa la figura entera.")
+            return
+        x0, y0, x1, y1 = recorte
+        self.estado.setText(
+            f"Te quedas con el {round((x1 - x0) * 100)} % del ancho y el "
+            f"{round((y1 - y0) * 100)} % del alto."
+        )
+
+    def recorte(self) -> list[float]:
+        return self.lienzo.recorte()

@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QFileDialog,
     QInputDialog,
     QLineEdit,
     QListWidget,
@@ -120,7 +121,7 @@ class DialogoRepaso(QDialog):
         self._rehacedor: Any = None
         self._cargando = False
         self._indice = -1
-        self._miniaturas: dict[tuple[int, int], QPixmap | None] = {}
+        self._miniaturas: dict[tuple, QPixmap | None] = {}
 
         self._construir()
         self._poblar_lista()
@@ -264,6 +265,29 @@ class DialogoRepaso(QDialog):
         contenedor_figura.setLayout(fila_figura)
         formulario.addRow(contenedor_figura)
 
+        self.boton_propia = QPushButton("Usar una imagen mía…")
+        self.boton_propia.setAutoDefault(False)
+        self.boton_propia.setToolTip(
+            "Sustituye la figura del PDF por una imagen tuya: la misma en mejor\n"
+            "calidad, o rehecha. Se guarda la ruta, así que si cambias el fichero\n"
+            "y vuelves a montar, se usa la versión nueva."
+        )
+        self.boton_propia.clicked.connect(self.usar_imagen_propia)
+        self.boton_recorte = QPushButton("Recortar…")
+        self.boton_recorte.setAutoDefault(False)
+        self.boton_recorte.setToolTip("Quédate solo con un trozo de la figura")
+        self.boton_recorte.clicked.connect(self.recortar)
+        fila_propia = QHBoxLayout()
+        fila_propia.setContentsMargins(0, 0, 0, 0)
+        self.etiqueta_propia = QLabel()
+        estilo.atenuar(self.etiqueta_propia)
+        fila_propia.addWidget(self.etiqueta_propia, 1)
+        fila_propia.addWidget(self.boton_propia)
+        fila_propia.addWidget(self.boton_recorte)
+        contenedor_propia = QWidget()
+        contenedor_propia.setLayout(fila_propia)
+        formulario.addRow(contenedor_propia)
+
         caja.addWidget(grupo)
 
         self.avisos = QLabel()
@@ -348,6 +372,9 @@ class DialogoRepaso(QDialog):
             self.boton_figura.setEnabled(
                 self.con_figuras and self.pdf is not None and bool(d.pagina) and not d.sin_figura
             )
+            for boton in (self.boton_propia, self.boton_recorte, self.etiqueta_propia):
+                boton.setVisible(self.con_figuras)
+            self._actualizar_propia(d)
         finally:
             self._cargando = False
         self._ajustar_a_tipo(d.tipo)
@@ -399,37 +426,52 @@ class DialogoRepaso(QDialog):
         )
 
     def _mostrar_figura(self, diapositiva: Any) -> None:
-        """Miniatura de la figura que llevaría, si la lleva."""
+        """
+        Miniatura de la figura que llevaría, con su recorte aplicado.
+
+        Lo que se ve aquí tiene que ser lo que acabe en el .pptx: si la
+        miniatura enseñara la figura entera y el montaje la recortara, el
+        recorte se haría a ciegas.
+        """
         self.figura.setVisible(self.con_figuras)
-        if not self.con_figuras or self.pdf is None or not diapositiva.pagina:
+        if not self.con_figuras:
             self.figura.setText("")
             return
         if diapositiva.sin_figura:
             self.figura.setText("Sin figura, por decisión tuya")
             estilo.atenuar(self.figura)
             return
-        mapa = self._miniatura(diapositiva.pagina, diapositiva.figura)
+        if not diapositiva.figura_propia and (self.pdf is None or not diapositiva.pagina):
+            self.figura.setText("")
+            return
+
+        mapa = self._miniatura(diapositiva)
         if mapa is None:
-            self.figura.setText(f"Sin figura aprovechable en la página {diapositiva.pagina}")
+            if diapositiva.figura_propia:
+                self.figura.setText(f"No he podido leer {Path(diapositiva.figura_propia).name}")
+            else:
+                self.figura.setText(f"Sin figura aprovechable en la página {diapositiva.pagina}")
             estilo.atenuar(self.figura)
         else:
             self.figura.setPixmap(mapa)
 
-    def _miniatura(self, pagina: int, elegida: int = 0) -> QPixmap | None:
-        """La figura de esa página, en pequeño y en caché."""
-        if (pagina, elegida) in self._miniaturas:
-            return self._miniaturas[(pagina, elegida)]
+    def _miniatura(self, diapositiva: Any) -> QPixmap | None:
+        """La figura de esta diapositiva, recortada, en pequeño y en caché."""
+        clave = (
+            diapositiva.figura_propia,
+            diapositiva.pagina,
+            diapositiva.figura,
+            tuple(diapositiva.recorte),
+        )
+        if clave in self._miniaturas:
+            return self._miniaturas[clave]
         mapa: QPixmap | None = None
         try:
-            figuras = (
-                nucleo.figuras_de_pagina(self.pdf, pagina, self.contrasena) if self.pdf else []
-            )
-            if elegida:
-                figuras = sorted(
-                    figuras, key=lambda f: not nucleo.misma_figura(f.huella, elegida)
-                )
-            if figuras:
-                imagen = QImage.fromData(figuras[0].datos)
+            datos = self._figura_sin_recortar(diapositiva)
+            if datos is not None:
+                if diapositiva.recorte:
+                    datos = nucleo.recortar_imagen(datos, diapositiva.recorte)
+                imagen = QImage.fromData(datos)
                 if not imagen.isNull():
                     mapa = QPixmap.fromImage(imagen).scaled(
                         420,
@@ -439,7 +481,7 @@ class DialogoRepaso(QDialog):
                     )
         except Exception:  # noqa: BLE001 - la miniatura es un extra, nunca un fallo
             mapa = None
-        self._miniaturas[(pagina, elegida)] = mapa
+        self._miniaturas[clave] = mapa
         return mapa
 
     def _al_cambiar_figura(self, *_) -> None:
@@ -452,6 +494,109 @@ class DialogoRepaso(QDialog):
             self.con_figuras and self.pdf is not None and bool(d.pagina) and not d.sin_figura
         )
         self._mostrar_figura(d)
+
+    def _actualizar_propia(self, diapositiva: Any) -> None:
+        """Deja a la vista si esta diapositiva lleva imagen propia o recorte."""
+        activos = self.con_figuras and not diapositiva.sin_figura
+        self.boton_propia.setEnabled(activos)
+        self.boton_recorte.setEnabled(
+            activos and (bool(diapositiva.figura_propia) or bool(diapositiva.pagina))
+        )
+        trozos = []
+        if diapositiva.figura_propia:
+            trozos.append(f"imagen tuya: {Path(diapositiva.figura_propia).name}")
+        if diapositiva.recorte:
+            x0, y0, x1, y1 = diapositiva.recorte
+            trozos.append(f"recortada al {round((x1 - x0) * 100)}×{round((y1 - y0) * 100)} %")
+        self.etiqueta_propia.setText(" · ".join(trozos))
+        self.etiqueta_propia.setToolTip(diapositiva.figura_propia or "")
+
+    def usar_imagen_propia(self) -> None:
+        """Sustituye la figura de esta diapositiva por una imagen del disco."""
+        if not 0 <= self._indice < len(self.guion.diapositivas):
+            return
+        d = self.guion.diapositivas[self._indice]
+        if d.figura_propia:
+            respuesta = QMessageBox.question(
+                self,
+                "Ya hay una imagen tuya",
+                f"Esta diapositiva usa «{Path(d.figura_propia).name}».\n\n"
+                "¿Elijo otra? (Para volver a la figura del PDF, responde «No» "
+                "y usa «Quitar la imagen».)",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if respuesta != QMessageBox.StandardButton.Yes:
+                self._quitar_imagen_propia(d)
+                return
+
+        formatos = " ".join(f"*{x}" for x in nucleo.FORMATOS_PROPIOS)
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Elige la imagen", str(Path.home()), f"Imágenes ({formatos})"
+        )
+        if not ruta:
+            return
+        try:
+            nucleo.cargar_figura_propia(ruta)  # si no vale, que se sepa ahora
+        except nucleo.ErrorDeUso as exc:
+            QMessageBox.warning(self, "Esa imagen no me vale", str(exc))
+            return
+        d.figura_propia = ruta
+        d.recorte = []  # el recorte era de la figura anterior
+        d.sin_figura = False
+        self.casilla_sin_figura.setChecked(False)
+        self._miniaturas.clear()
+        self._actualizar_propia(d)
+        self._mostrar_figura(d)
+
+    def _quitar_imagen_propia(self, diapositiva: Any) -> None:
+        """Vuelve a la figura que saca el motor del PDF."""
+        diapositiva.figura_propia = ""
+        diapositiva.recorte = []
+        self._miniaturas.clear()
+        self._actualizar_propia(diapositiva)
+        self._mostrar_figura(diapositiva)
+
+    def recortar(self) -> None:
+        """Marca a mano con qué trozo de la figura quedarse."""
+        if not 0 <= self._indice < len(self.guion.diapositivas):
+            return
+        d = self.guion.diapositivas[self._indice]
+        datos = self._figura_sin_recortar(d)
+        if datos is None:
+            QMessageBox.information(
+                self,
+                "Nada que recortar",
+                "Esta diapositiva no tiene todavía ninguna figura. Elige una del PDF "
+                "o usa una imagen tuya.",
+            )
+            return
+
+        from galeria import DialogoRecorte
+
+        dialogo = DialogoRecorte(self, datos, d.recorte)
+        if not dialogo.exec():
+            return
+        d.recorte = dialogo.recorte()
+        self._miniaturas.clear()
+        self._actualizar_propia(d)
+        self._mostrar_figura(d)
+
+    def _figura_sin_recortar(self, diapositiva: Any) -> bytes | None:
+        """Los bytes de la figura de esta diapositiva, antes de recortarla."""
+        try:
+            if diapositiva.figura_propia:
+                return nucleo.cargar_figura_propia(diapositiva.figura_propia)
+            if self.pdf is None or not diapositiva.pagina:
+                return None
+            figuras = nucleo.figuras_de_pagina(self.pdf, diapositiva.pagina, self.contrasena)
+            if diapositiva.figura:
+                figuras = sorted(
+                    figuras, key=lambda f: not nucleo.misma_figura(f.huella, diapositiva.figura)
+                )
+            return figuras[0].datos if figuras else None
+        except Exception:  # noqa: BLE001 - recortar es un extra, nunca un fallo
+            return None
 
     def elegir_figura(self) -> None:
         """Abre las figuras de esa página para escoger cuál lleva la diapositiva."""

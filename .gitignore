@@ -22,3 +22,6 @@ config.ini
 *.log
 *.db
 *.sqlite3
+
+# Historial de conversiones de pdf-a-pptx (local, se genera al usar la app)
+historial.jsonl

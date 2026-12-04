@@ -276,6 +276,53 @@ con el número de bloques lo desbordaría en cuanto se usen cinco o seis.
 
 ---
 
+## 9 octies. El cierre de una conversión vive en `_montar()`
+
+El documento de preguntas y el apunte del historial se escriben en
+`Trabajador._montar()`, no en `_convertir()`. No es casualidad: hay **tres** caminos que
+acaban en un `.pptx` —la conversión entera, el guion repasado en el panel y la
+reconstrucción desde un JSON—, y los tres pasan por `_montar()`. Puesto en cada uno, el
+siguiente camino que se añada se quedaría sin anotar y nadie lo notaría hasta echar de
+menos una línea en el historial.
+
+De ahí también `self._inicio` y `self._paginas` como estado del trabajador: `_montar()`
+no recibe el `InfoPdf`, y arrastrarlo hasta allí por tres firmas distintas solo para dos
+números sería peor.
+
+En el motor, `anotar_conversion()` toma el nombre del PDF de la propia `Config` por el
+mismo motivo: así la puede llamar cualquiera sin un `InfoPdf` a mano.
+
+**El historial nunca interrumpe una conversión.** Si el fichero no se puede escribir
+—carpeta de solo lectura, disco lleno—, `anotar_en_historial()` lo registra en el log de
+depuración y devuelve `None`. El trabajo ya está hecho y guardado; perder el apunte es
+molesto, perder la presentación sería inaceptable.
+
+---
+
+## 9 nonies. Recortes y rutas: dos decisiones que hay que entender
+
+**El recorte se guarda en proporciones, no en píxeles.** `LienzoRecorte` traduce el
+arrastre del ratón a cuatro números entre 0 y 1 antes de devolverlo. Es imprescindible: la
+miniatura del panel está a 420 px de ancho, la figura real se extrae a 200 ppp, y al
+reabrir un guion guardado se vuelve a extraer. Un recorte en píxeles de la miniatura
+señalaría otra cosa cada vez.
+
+**De la imagen propia se guarda la ruta, no una copia.** Así, si rehaces el diagrama y
+vuelves a montar, sale la versión nueva sin tocar el guion. El precio es que una imagen
+movida deja la diapositiva sin figura; por eso `_mostrar_figura` dice «no he podido leer
+X» en vez de callarse, y `cargar_figura_propia()` valida en cuanto se elige, no al montar.
+
+**La miniatura enseña lo que va a acabar en el `.pptx`**, con su recorte ya aplicado. Si
+enseñara la figura entera, el recorte se haría a ciegas. De ahí que la caché de miniaturas
+tenga por clave la tupla (imagen propia, página, figura elegida, recorte) y no solo la
+página: cualquiera de las cuatro cambia lo que se ve.
+
+**Los documentos extra se escriben en `_montar()`**, con el documento de preguntas y el
+apunte del historial, por el mismo motivo que aquellos: los tres caminos que acaban en un
+`.pptx` pasan por ahí.
+
+---
+
 ## 10. Pruebas
 
 No hay pruebas con `pytest` dentro de esta carpeta: se reutiliza el cliente de API simulado de `pruebas/probar.py` (en la raíz del repositorio de pruebas, fuera de este repositorio de código), que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales. La tarea **«Ejecutar las pruebas (motor + app)»** lo lanza.

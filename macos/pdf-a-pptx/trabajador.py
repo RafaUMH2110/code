@@ -57,6 +57,10 @@ class Peticion:
     cierre: bool = True
     figuras: bool = False
     figuras_hueco: bool = False
+    extras: list[str] = field(default_factory=list)  # ver nucleo.EXTRAS
+    preguntas: int = 0  # preguntas de repaso por bloque
+    preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
+    historial: bool = True
     # Bloques temáticos decididos antes de generar (ver DialogoBloques).
     bloques: list[str] = field(default_factory=list)
     # Decisiones de la galería de figuras, por huella (ver galeria.py).
@@ -146,6 +150,10 @@ def configuracion_de(p: Peticion) -> nucleo.Config:
         figuras_elegidas=dict(p.figuras_elegidas),
         instrucciones=p.instrucciones,
         bloques=list(p.bloques),
+        extras=list(p.extras),
+        preguntas=max(0, p.preguntas),
+        preguntas_destino=p.preguntas_destino,
+        historial=p.historial,
         plantilla=nucleo.cargar_plantilla(p.plantilla),
         color=p.color,
         contrasena=p.contrasena or None,
@@ -210,6 +218,8 @@ class Trabajador(QObject):
         self.total = 1
         self.hechos = 0
         self._cuenta = 0  # diapositivas del .pptx recién montado
+        self._inicio = 0.0  # cuándo empezó, para anotar la duración
+        self._paginas = 0  # páginas del PDF, para el apunte del historial
 
     # ── Control ─────────────────────────────────────────────────────────────
 
@@ -286,6 +296,8 @@ class Trabajador(QObject):
         info = nucleo.analizar_pdf(cfg.pdf, cfg.contrasena)
         modo = nucleo.decidir_modo(info, cfg.modo)
         lotes = nucleo.partir_en_lotes(info.paginas, cfg.paginas_por_lote, cfg.paginas)
+        self._inicio = time.monotonic()
+        self._paginas = info.paginas
         # Un paso por lote, uno para el marco y otro para el montaje.
         self.total = len(lotes) + 2
         self.registro.emit(
@@ -384,11 +396,33 @@ class Trabajador(QObject):
         }
 
     def _montar(self, cfg: nucleo.Config, guion: Any, por_defecto: Path) -> Path:
-        """Construye y guarda el .pptx; deja el número de diapositivas a mano."""
+        """
+        Construye y guarda el .pptx; deja el número de diapositivas a mano.
+
+        Aquí se hace también el cierre —documento de preguntas y apunte en el
+        historial— porque por aquí pasan los tres caminos que acaban en un
+        .pptx: la conversión entera, el guion repasado y la reconstrucción
+        desde un JSON. Puesto en cada uno, alguno se quedaría sin anotar.
+        """
         constructor = nucleo.ConstructorPptx(cfg)
         constructor.construir(guion)
         self._cuenta = len(constructor.presentacion.slides)
-        return constructor.guardar(nucleo.resolver_salida(cfg.salida, por_defecto))
+        salida = constructor.guardar(nucleo.resolver_salida(cfg.salida, por_defecto))
+
+        preguntas = getattr(guion, "preguntas", [])
+        if preguntas and cfg.preguntas_destino in ("documento", "ambos"):
+            documento = nucleo.guardar_preguntas(guion, preguntas, salida)
+            self.registro.emit(f"{len(preguntas)} preguntas de repaso en {documento.name}")
+
+        for extra in nucleo.guardar_extras(cfg, guion, salida):
+            self.registro.emit(f"También: {extra.name}")
+
+        nucleo.anotar_conversion(cfg, guion, salida, self._segundos(), self._paginas)
+        return salida
+
+    def _segundos(self) -> float:
+        """Lo que ha durado el trabajo, si alguien apuntó cuándo empezó."""
+        return time.monotonic() - self._inicio if self._inicio else 0.0
 
     def _crear_plantilla(self) -> dict[str, Any]:
         """Deduce una plantilla a partir de una presentación existente."""

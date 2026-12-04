@@ -49,6 +49,10 @@ POR_DEFECTO: dict[str, Any] = {
     "figuras": False,
     "guardar_guion": False,
     "repasar_guion": False,  # abrir el guion para corregirlo antes de montar
+    "guion_de_clase": False,  # .md con las notas del ponente
+    "resumen": False,  # .md con lo expuesto, para publicar
+    "preguntas": 0,  # preguntas de repaso por bloque (0 = ninguna)
+    "preguntas_destino": "diapositivas",  # diapositivas | documento | ambos
     "paginas": "",
     "usar_color": False,
     "color": "",
