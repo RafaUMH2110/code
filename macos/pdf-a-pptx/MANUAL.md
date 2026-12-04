@@ -682,6 +682,13 @@ Las versiones anteriores no avisaban: se caían al final, con la conversión ya
 pagada. Si te pasa con una app vieja, el guion en JSON está guardado;
 *Archivo → Construir desde un guion…* monta la presentación sin volver a pagar.
 
+**Quiero pasarle la app a otro profesor.**
+Al construirla queda también un `dist/PDF a PPTX.zip` listo para copiar. En el
+otro Mac, la primera vez hay que abrirla con **clic derecho → Abrir** y
+confirmar: macOS bloquea con doble clic cualquier app que no venga notarizada
+por Apple. Si quieres que se abra con doble clic, hace falta cuenta de
+desarrollador; está explicado en `MANUAL_VSCODE.md`, apartado 11 bis.
+
 **El menú Ayuda dice que no encuentra el manual.**
 Los manuales viajan dentro de la app desde el 4-12-2026. Una app construida
 antes no los lleva: reconstrúyela con `./construir_app.sh`.

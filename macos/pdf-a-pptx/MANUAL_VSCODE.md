@@ -122,7 +122,40 @@ Un `.app` no se depura con `F5`. Si no arranca o falla algo:
 | La conversión no se cancela al momento | El motor solo comprueba la cancelación en puntos de control (antes de cada llamada, no a mitad de una) | Es el comportamiento esperado: espera a que termine la llamada en curso |
 | `Permission denied: ./construir_app.sh` | Falta permiso de ejecución | `chmod +x construir_app.sh` |
 | El `.app` no encuentra las plantillas | Falta `--add-data` en PyInstaller o se movió `motor/plantillas/` | No muevas `motor/plantillas/`; si cambias su ruta, actualiza `construir_app.sh` |
-| `FileNotFoundError: .../pptx/.../templates/notesMaster.xml` al escribir las notas | PyInstaller no copia los datos de un paquete si solo los abre en tiempo de ejecución | Ya está puesto `--collect-data pptx` en `construir_app.sh`; vuelve a construir la app |
+| `FileNotFoundError: .../pptx/.../templates/notesMaster.xml` al escribir las notas | En un `.app`, los datos de un paquete y su código no acaban en la misma carpeta: python-pptx mira donde está su código y no los ve | Ya resuelto: la app lleva su propia copia en `motor/plantillas_pptx/`. Reconstruye con `./construir_app.sh` |
+| El menú Ayuda no encuentra los manuales | Se construyó una app anterior al 4-12-2026, que no los llevaba dentro | Reconstruye con `./construir_app.sh` |
+| Reconstruyo y la app sigue igual | El Launchpad abre la copia de `~/Applications`, no la de `dist/` | Di que sí cuando el script se ofrezca a sustituirla |
+
+## 11 bis. Llevar la app a otro Mac
+
+`construir_app.sh` deja siempre un **`dist/PDF a PPTX.zip`** hecho con `ditto`, no con `zip`: un `.app` lleva enlaces simbólicos y atributos extendidos que `zip` se come, y la app descomprimida no arranca. Ese `.zip` es lo que se copia.
+
+Lo que pasa en el otro Mac depende de cómo esté firmada:
+
+| Cómo se construyó | En el otro Mac |
+|---|---|
+| Por defecto (firma *ad-hoc*) | macOS la bloquea la primera vez. Hay que abrirla con **clic derecho → Abrir** y confirmar, o quitarle la cuarentena: `xattr -dr com.apple.quarantine "/ruta/PDF a PPTX.app"` |
+| `IDENTIDAD_FIRMA=…` (Developer ID) | Firmada pero sin notarizar: macOS sigue avisando |
+| `IDENTIDAD_FIRMA=…` + `PERFIL_NOTARIZACION=…` | Se abre con doble clic, como cualquier app |
+
+Para lo último hace falta una cuenta de desarrollador de Apple (99 $/año). El perfil de notarización se crea una sola vez:
+
+```bash
+xcrun notarytool store-credentials mi-perfil \
+      --apple-id tu@correo --team-id EQUIPO \
+      --password <contraseña de aplicación>
+```
+
+Y luego:
+
+```bash
+IDENTIDAD_FIRMA="Developer ID Application: Tu Nombre (EQUIPO)" \
+PERFIL_NOTARIZACION=mi-perfil ./construir_app.sh
+```
+
+El script firma con *runtime endurecido* (obligatorio para notarizar), envía el `.zip`, espera, **grapa** el resultado en la app y vuelve a empaquetar, para que el otro Mac no necesite conexión al abrirla.
+
+Sin cuenta de desarrollador, la vía honrada es la primera: avisa a quien la reciba de que tendrá que hacer clic derecho → Abrir la primera vez.
 | «Comprobar que el motor está al día» avisa de diferencias | Se editó un lado sin replicar en el otro | Copia los cambios entre `pdf-a-pptx/pdf_a_pptx.py` y `macos/pdf-a-pptx/motor/pdf_a_pptx.py` |
 | La app se abre con la ventana en blanco en Linux/CI | Falta `QT_QPA_PLATFORM=offscreen` | Normal fuera de macOS: usa la configuración «sin pantalla» para probar |
 

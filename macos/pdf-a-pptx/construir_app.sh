@@ -26,6 +26,10 @@ ARGS=(--noconfirm --clean --windowed
       --name "PDF a PPTX"
       --osx-bundle-identifier es.umh.isa.pdf-a-pptx
       --add-data "motor/plantillas:motor/plantillas"
+      # La copia de respaldo de las plantillas XML de python-pptx. Va por el
+      # mismo camino que las nuestras, que es el que sabemos que funciona
+      # dentro del .app (ver motor/plantillas_pptx/LEEME.md).
+      --add-data "motor/plantillas_pptx:motor/plantillas_pptx"
       # Los manuales viajan dentro de la app: el menú Ayuda los abre desde
       # ahí. Sin esto, una app copiada a ~/Applications se queda sin ayuda.
       --add-data "MANUAL.md:."
@@ -59,12 +63,35 @@ fi
 
 pyinstaller "${ARGS[@]}" main.py
 
-# Firma ad-hoc: suficiente para ejecutarla en ESTE Mac. Para repartirla a otros
-# Macs hace falta una cuenta de desarrollador de Apple y notarización aparte.
-codesign --force --deep --sign - "dist/PDF a PPTX.app"
+# ─────────────────────────────────────────────────────────────────────────────
+# Firma
+# ─────────────────────────────────────────────────────────────────────────────
+# Sin identidad de desarrollador, firma ad-hoc: vale para ESTE Mac. Con ella,
+# firma de verdad y, si además hay perfil de notarización, se notariza, que es
+# lo único que hace que la app se abra en otro Mac con un doble clic.
+#
+#   IDENTIDAD_FIRMA="Developer ID Application: Nombre (EQUIPO)" ./construir_app.sh
+#   PERFIL_NOTARIZACION=mi-perfil IDENTIDAD_FIRMA="…" ./construir_app.sh
+#
+# El perfil se crea una vez con:
+#   xcrun notarytool store-credentials mi-perfil --apple-id … --team-id … \
+#         --password <contraseña de aplicación>
+APP="dist/PDF a PPTX.app"
+IDENTIDAD_FIRMA="${IDENTIDAD_FIRMA:-}"
+PERFIL_NOTARIZACION="${PERFIL_NOTARIZACION:-}"
+
+if [ -n "$IDENTIDAD_FIRMA" ]; then
+  echo "Firmando con «$IDENTIDAD_FIRMA»…"
+  # --options runtime (runtime endurecido) es obligatorio para notarizar.
+  codesign --force --deep --timestamp --options runtime \
+           --sign "$IDENTIDAD_FIRMA" "$APP"
+  codesign --verify --strict --verbose=2 "$APP"
+else
+  codesign --force --deep --sign - "$APP"
+fi
 
 echo
-echo "Listo: dist/PDF a PPTX.app"
+echo "Listo: $APP"
 
 # Si ya hay una copia instalada, hay que sustituirla: construir deja la nueva en
 # dist/, y quien abre la app desde el Launchpad sigue ejecutando la vieja. Es
@@ -81,14 +108,50 @@ if [ -d "$INSTALADA" ]; then
   case "${RESPUESTA:-S}" in
     [SsYy]*)
       rm -rf "$INSTALADA"
-      cp -R "dist/PDF a PPTX.app" "$INSTALADA"
+      cp -R "$APP" "$INSTALADA"
       echo "Sustituida: $INSTALADA"
       ;;
     *)
       echo "No la he tocado. Para hacerlo a mano:"
-      echo "  rm -rf \"$INSTALADA\" && cp -R \"$PWD/dist/PDF a PPTX.app\" \"$INSTALADA\""
+      echo "  rm -rf \"$INSTALADA\" && cp -R \"$PWD/$APP\" \"$INSTALADA\""
       ;;
   esac
+fi
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Para llevarla a otro Mac
+# ─────────────────────────────────────────────────────────────────────────────
+# Se empaqueta con `ditto`, no con `zip`: un .app lleva enlaces simbólicos y
+# atributos que `zip` se come, y al descomprimirlo en el otro Mac la app no
+# arranca.
+PAQUETE="dist/PDF a PPTX.zip"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$PAQUETE"
+echo "Para copiar a otro Mac: $PAQUETE"
+
+if [ -n "$PERFIL_NOTARIZACION" ] && [ -n "$IDENTIDAD_FIRMA" ]; then
+  echo
+  echo "Notarizando (esto tarda unos minutos)…"
+  if xcrun notarytool submit "$PAQUETE" --keychain-profile "$PERFIL_NOTARIZACION" --wait; then
+    # La grapa va en la app, y luego se vuelve a empaquetar para que el .zip
+    # la lleve: así el otro Mac no necesita conexión para comprobarla.
+    xcrun stapler staple "$APP"
+    rm -f "$PAQUETE"
+    ditto -c -k --sequesterRsrc --keepParent "$APP" "$PAQUETE"
+    echo "Notarizada y grapada. En otro Mac se abre con doble clic."
+  else
+    echo "La notarización ha fallado; mira el informe que da notarytool."
+  fi
+elif [ -n "$IDENTIDAD_FIRMA" ]; then
+  echo
+  echo "Firmada pero SIN notarizar: macOS seguirá avisando en otro Mac."
+  echo "Para notarizarla, vuelve a lanzar esto con PERFIL_NOTARIZACION=…"
+else
+  echo
+  echo "Firma ad-hoc. En otro Mac, macOS la bloqueará la primera vez; ahí hay que:"
+  echo "  · abrirla con clic derecho → Abrir, y confirmar; o bien"
+  echo "  · quitarle la cuarentena:  xattr -dr com.apple.quarantine \"/ruta/PDF a PPTX.app\""
+  echo "Para que se abra con doble clic hace falta cuenta de desarrollador de"
+  echo "Apple: IDENTIDAD_FIRMA=… PERFIL_NOTARIZACION=… ./construir_app.sh"
 fi
 
 open dist

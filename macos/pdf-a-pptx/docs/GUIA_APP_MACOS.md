@@ -462,6 +462,13 @@ costó una conversión entera ya pagada, así que hay tres defensas y no una: el
 perderla. La prueba «6 novodecies» quita la plantilla a propósito y comprueba que el
 `.pptx` se escribe igual.
 
+**Lo que acabó funcionando: no depender del empaquetador.** Dos intentos se fueron al
+traste por dar por bueno dónde deja PyInstaller los datos de python-pptx. La app lleva
+ahora su propia copia de esas tres plantillas XML en `motor/plantillas_pptx/`, que viaja
+por el mismo `--add-data` que `motor/plantillas/` — el único camino que sabemos que
+funciona dentro del `.app`, porque las plantillas de diseño nunca han fallado ahí. Lo
+demás son refuerzos, no la defensa principal.
+
 `--collect-data pptx` **no bastó**: en un `.app` de macOS los datos pueden acabar en
 `Contents/Resources/pptx/templates` mientras el código va a `Contents/Frameworks`, que es
 lo que `__file__` apunta y donde python-pptx mira. Lo que sí funciona —y es lo que ya se

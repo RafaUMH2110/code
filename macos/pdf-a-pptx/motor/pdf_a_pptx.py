@@ -216,6 +216,8 @@ AUTORIA: Final[dict[str, str]] = {
 DIR_PLANTILLAS: Path = Path("/Users/rafa/Programas/tmp/plantillas_pptx")
 DIR_SALIDAS: Path = Path("/Users/rafa/Programas/tmp/salidas_pptx")
 DIR_PLANTILLAS_LOCAL: Final[Path] = Path(__file__).resolve().parent / "plantillas"
+# Copia de respaldo de las plantillas XML de python-pptx (ver su LEEME.md).
+DIR_PLANTILLAS_PPTX: Final[Path] = Path(__file__).resolve().parent / "plantillas_pptx"
 
 # ── 1.7 Diseño ───────────────────────────────────────────────────────────────
 # Plantilla incorporada. Una plantilla en JSON (ver carpeta «plantillas/») puede
@@ -919,7 +921,12 @@ def _carpetas_con_plantillas_pptx() -> list[Path]:
 
         candidatas.append(Path(pptx.__file__).resolve().parent / "templates")
     except Exception:  # noqa: BLE001 - sin python-pptx no hay nada que montar
-        return []
+        pass
+
+    # Nuestra copia, que viaja junto al motor por el mismo camino que
+    # `plantillas/`: es el único sitio que no depende de dónde decida poner
+    # las cosas el empaquetador, así que va de las primeras.
+    candidatas.append(DIR_PLANTILLAS_PPTX)
 
     # Donde PyInstaller deja lo que se le añade con --add-data.
     base = getattr(sys, "_MEIPASS", "")
@@ -1007,10 +1014,12 @@ def aviso_notas(cfg: Config) -> str:
     except Exception as exc:  # noqa: BLE001 - informativo, nunca debe abortar
         log.debug("No he podido comprobar la plantilla de notas: %s", exc)
         return ""
+    miradas = "\n".join(f"     · {c}" for c in _carpetas_con_plantillas_pptx())
     return (
-        "⚠ A python-pptx le falta «templates/notesMaster.xml», así que la "
-        "presentación se montará SIN notas del ponente. Si usas la app "
-        "empaquetada, reconstrúyela; si no, reinstala python-pptx."
+        "⚠ No encuentro «notesMaster.xml» en ninguna parte, así que la "
+        "presentación se montará SIN notas del ponente.\n"
+        "  He mirado en:\n" + miradas + "\n"
+        "  Si usas la app empaquetada, reconstrúyela; si no, reinstala python-pptx."
     )
 
 
@@ -5133,10 +5142,13 @@ class ConstructorPptx:
             # más una presentación sin notas que ninguna presentación.
             if not self.sin_notas:
                 self.sin_notas = True
+                miradas = ", ".join(str(c) for c in _carpetas_con_plantillas_pptx())
                 log.warning(
                     "⚠ No puedo escribir las notas del ponente (%s). La presentación "
-                    "se monta sin ellas; el guion de clase sí las lleva.",
+                    "se monta sin ellas; el guion de clase sí las lleva.\n"
+                    "  He buscado «notesMaster.xml» en: %s",
                     exc,
+                    miradas,
                 )
 
     def _cuerpo(self, marco, puntos: Sequence[Punto], ancho_caja: float, *, oscuro: bool = False) -> None:

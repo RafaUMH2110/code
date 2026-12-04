@@ -71,6 +71,7 @@ pdf-a-pptx/
 ├── motor/
 │   ├── pdf_a_pptx.py             ← copia del motor (ver convención arriba)
 │   ├── __init__.py                 ← reexporta lo que usa la app
+│   ├── plantillas_pptx/             ← copia de las plantillas XML de python-pptx (ver su LEEME)
 │   └── plantillas/                  ← plantillas incorporadas (clasica, umh-azul, esmeralda-moderna, terracota-editorial, grafito-tecnico, azul-pizarra, musgo-calido, lavanda-suave)
 ├── docs/GUIA_APP_MACOS.md
 ├── requirements.txt
