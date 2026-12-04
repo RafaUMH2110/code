@@ -13,6 +13,7 @@ los adapta al tema claro u oscuro del sistema.
 from __future__ import annotations
 
 import html
+from datetime import datetime
 import platform
 import re
 import subprocess
@@ -1200,7 +1201,7 @@ class Ventana(QMainWindow):
 
         coste = estimacion.escrito(cfg.modelo)
         texto = (
-            f"Previsión: {estimacion.paginas} página(s) en {estimacion.lotes} Lote(s), "
+            f"Previsión: {estimacion.paginas} página(s) en {estimacion.lotes} lote(s), "
             f"modo «{estimacion.modo}»"
         )
         if coste:
@@ -1407,9 +1408,14 @@ class Ventana(QMainWindow):
         """Guarda público, tono, idioma y encargo con el nombre que se indique."""
         actual = self.combo_perfil.currentText()
         sugerido = "" if actual == SIN_PERFIL else actual
-        nombre, aceptado = QInputDialog.getText(
-            self, "Guardar perfil", "Nombre del perfil:", text=sugerido
-        )
+        dialogo = QInputDialog(self)
+        dialogo.setWindowTitle("Guardar perfil")
+        dialogo.setLabelText("Nombre del perfil:")
+        dialogo.setTextValue(sugerido)
+        dialogo.setMinimumWidth(460)
+        dialogo.resize(460, dialogo.sizeHint().height())
+        aceptado = dialogo.exec() == QInputDialog.DialogCode.Accepted
+        nombre = dialogo.textValue()
         if not aceptado or not nombre.strip():
             return
         perfil = nucleo.Perfil(
@@ -1764,7 +1770,13 @@ class Ventana(QMainWindow):
         for senal in (self.trabajador.terminado, self.trabajador.fallo, self.trabajador.detenido):
             senal.connect(self.hilo.quit)
         self.hilo.finished.connect(self._al_acabar_hilo)
+        self._marcar("Inicio")
         self.hilo.start()
+
+    def _marcar(self, etiqueta: str) -> None:
+        """Una línea del registro con la fecha y la hora: inicio o fin."""
+        ahora = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+        self._al_registrar(f"{etiqueta}: {ahora}")
 
     def cancelar(self) -> None:
         if self.trabajador is not None and self.hilo is not None and self.hilo.isRunning():
@@ -1814,12 +1826,12 @@ class Ventana(QMainWindow):
     def _al_paso(self, descripcion: str, hechos: int, total: int) -> None:
         self.barra.setRange(0, max(total, hechos))
         self.barra.setValue(hechos)
-        # En la columna de Convertir la etiqueta se lee con mayúscula inicial
-        # («Lote 1/3 …»); en la barra inferior y en el registro va tal cual.
+        # Con mayúscula inicial en la columna de Convertir y en la barra
+        # inferior («Lote 1/3 …»); en el registro va tal cual.
         visible = descripcion[:1].upper() + descripcion[1:]
         self.barra.setFormat(f"%p% · {visible}")
         self._poner_estado(visible, "acento")
-        self.statusBar().showMessage(descripcion)
+        self.statusBar().showMessage(visible)
 
     @Slot(dict)
     def _al_terminar(self, resultado: dict[str, Any]) -> None:
@@ -1860,6 +1872,7 @@ class Ventana(QMainWindow):
             self.boton_abrir.setEnabled(True)
             self.boton_finder.setEnabled(True)
             self._al_registrar("")
+            self._marcar("Fin")
             self._al_registrar(
                 f"✓ {salida.name} · {resultado.get('diapositivas', 0)} diapositivas · "
                 f"plantilla «{resultado.get('plantilla', '')}» · {resultado.get('segundos', 0)} s"
@@ -1936,6 +1949,7 @@ class Ventana(QMainWindow):
     def _al_fallar(self, mensaje: str) -> None:
         self.barra.setVisible(False)
         self._al_registrar("")
+        self._marcar("Fin")
         self._al_registrar(f"✖ {mensaje}")
         self._poner_estado("Ha fallado", "error")
         self.statusBar().showMessage("Ha fallado", 8000)
@@ -1945,6 +1959,7 @@ class Ventana(QMainWindow):
     def _al_detener(self) -> None:
         self.barra.setVisible(False)
         self._al_registrar("")
+        self._marcar("Fin")
         self._al_registrar("■ Cancelado. No se ha escrito ninguna presentación.")
         self._poner_estado("Cancelado", "aviso")
         self.statusBar().showMessage("Cancelado", 6000)
