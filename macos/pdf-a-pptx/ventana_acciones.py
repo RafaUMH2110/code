@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 import ajustes as aj
 import diagnostico
+import vocabulario as voc
 from dialogos import (
     DialogoBloques,
     DialogoHistorial,
@@ -97,6 +98,26 @@ class AccionesMixin:
     def _actualizar_boton_galeria(self, *_) -> None:
         self.boton_galeria.setEnabled(
             self._info_pdf is not None and self.casilla_figuras.isChecked()
+        )
+
+    def _mostrar_avanzado(self, abierto: bool) -> None:
+        """Pliega o despliega esfuerzo, tokens, lote y máximo de diapositivas."""
+        for campo in self._filas_avanzadas:
+            self._form_modelo.setRowVisible(campo, abierto)
+        self.boton_avanzado.setText(("▾ " if abierto else "▸ ") + "Avanzado")
+        self.resumen_avanzado.setVisible(not abierto)
+        if self.boton_avanzado.isChecked() != abierto:
+            self.boton_avanzado.setChecked(abierto)
+        self._actualizar_resumen_avanzado()
+        if getattr(self, "_guardado", None) is not None:  # aún no existe al construir el formulario
+            self._programar_guardado()
+
+    def _actualizar_resumen_avanzado(self, *_) -> None:
+        """Con la sección plegada, sus valores se leen de un vistazo."""
+        self.resumen_avanzado.setText(
+            f"{voc.valor(self.combo_effort)} · {self.spin_tokens.value():,} tokens · "
+            f"{self.spin_lote.value()} págs./lote · {self.spin_diapositivas.value()} diap."
+            .replace(",", ".")
         )
 
     def _actualizar_casilla_svg(self, *_) -> None:

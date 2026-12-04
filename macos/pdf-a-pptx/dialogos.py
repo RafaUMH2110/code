@@ -268,7 +268,14 @@ class DialogoPreferencias(QDialog):
         formulario.addRow("Esfuerzo:", self.effort)
         formulario.addRow("Máx. tokens por llamada:", self.max_tokens)
         formulario.addRow(self.ayuda_modelo)
+        self.avisar_al_terminar = QCheckBox("Avisar al terminar si la ventana está detrás")
+        self.avisar_al_terminar.setToolTip(
+            "Notificación del sistema y rebote del icono en el Dock cuando acaba\n"
+            "una conversión (o falla) y no estás mirando la ventana."
+        )
+        self.avisar_al_terminar.setChecked(bool(self.ajustes.obtener("avisar_al_terminar")))
         formulario.addRow(self.abrir_al_terminar)
+        formulario.addRow(self.avisar_al_terminar)
         formulario.addRow("Avisar si una conversión pasa de:", self.aviso_coste)
         formulario.addRow("Avisar si el mes pasa de:", self.aviso_coste_mes)
         nota = QLabel(
@@ -387,6 +394,7 @@ class DialogoPreferencias(QDialog):
                 "effort": voc.valor(self.effort),
                 "max_tokens": self.max_tokens.value(),
                 "abrir_al_terminar": self.abrir_al_terminar.isChecked(),
+                "avisar_al_terminar": self.avisar_al_terminar.isChecked(),
                 "aviso_coste": self.aviso_coste.value(),
                 "aviso_coste_mes": self.aviso_coste_mes.value(),
             }

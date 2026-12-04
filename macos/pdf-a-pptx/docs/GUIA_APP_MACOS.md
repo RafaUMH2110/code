@@ -470,6 +470,28 @@ filtro anterior las tiraba y dejaba agujeros: `t-cnico`. `perfiles_disponibles()
 el nombre de dentro y `cargar_perfil()` acepta los dos, así que la lista, la línea de
 órdenes y el botón de borrar siguen hablando del mismo perfil.
 
+
+## 9 quaterdecies. La tarjeta de avisos, «Avanzado» y la notificación de fin
+
+**Los avisos no se parsean del texto del registro a ojo.** El motor avisa con
+`log.warning`, una línea por llamada, y `PuenteRegistro` ya recibe cada línea. Allí mismo
+`RecogeAvisos` (en `trabajador.py`) las agrupa: «⚠ título» abre un aviso y las líneas con
+sangría que le siguen son su detalle; una línea de información lo cierra. Salen en el
+resultado como `avisos` (lista de `{"titulo", "detalles"}`), junto a `figuras` y
+`figuras_svg`, que lee de `ConstructorPptx`. `Ventana._acumular_avisos` los suma sin repetir
+entre las dos partes de una conversión con repaso, y `_mostrar_tarjeta` los enseña.
+
+**«Avanzado»** es un `QPushButton` plegable que llama a `QFormLayout.setRowVisible` sobre
+las filas de esfuerzo, tokens, lote y máximo de diapositivas (`_filas_avanzadas`). Su estado
+se guarda en `avanzado_abierto`. No hay que tocar nada más al añadir un campo: basta
+meterlo en esa tupla.
+
+**La notificación** (`_notificar` en `ventana_estado.py`) decide si hace falta —ajuste
+`avisar_al_terminar` y ventana no activa— y delega en `_mostrar_notificacion`, que es la
+única parte que habla con el sistema: `QApplication.alert` (rebote del Dock) y un
+`QSystemTrayIcon` que solo existe mientras dura el aviso. Está separada para poder probar
+la decisión sin notificaciones de verdad.
+
 ---
 
 ## 10. Pruebas
