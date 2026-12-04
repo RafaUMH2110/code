@@ -1346,20 +1346,9 @@ class Ventana(QMainWindow):
         modelo = self.combo_modelo.currentText().strip()
         # Sin preguntar a la API: la tabla local basta para informar y no
         # bloquea la ventana. El motor consulta el valor real al convertir.
-        tope = nucleo.max_tokens_del_modelo(modelo, preguntar=False)
+        tope, frase = nucleo.describir_modelo(modelo, preguntar=False)
         self.spin_tokens.setMaximum(tope)
-        # Cada número se formatea por separado: hacer un replace sobre la frase
-        # entera convertiría también la coma que separa los dos precios.
-        miles = f"{tope:,}".replace(",", ".")
-        tarifa = nucleo.PRECIOS.get(modelo)
-        precio = ""
-        if tarifa:
-            entrada = f"{tarifa[0]:.2f}".replace(".", ",")
-            salida = f"{tarifa[1]:.2f}".replace(".", ",")
-            precio = f" · {entrada} $/M de entrada y {salida} $/M de salida"
-        self.ayuda_tokens.setText(
-            f"{modelo or 'Este modelo'} admite hasta {miles} tokens de salida por llamada{precio}"
-        )
+        self.ayuda_tokens.setText(frase)
 
     def recargar_perfiles(self) -> None:
         """Rehace el desplegable de perfiles de redacción."""
