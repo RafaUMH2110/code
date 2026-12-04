@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -227,6 +228,33 @@ def borrar_clave_llavero(cuenta: str = "") -> tuple[bool, str]:
     if resultado.returncode != 0:
         return False, "No había ninguna clave guardada."
     return True, "Clave borrada del llavero."
+
+
+def carpeta_de_recursos() -> Path:
+    """
+    Dónde viven los ficheros que viajan **dentro** de la app: los manuales.
+
+    Sin empaquetar es la carpeta del programa. Empaquetada, PyInstaller los
+    deja en una carpeta temporal cuyo camino deja en `sys._MEIPASS`.
+    """
+    base = getattr(sys, "_MEIPASS", "")
+    return Path(base) if base else Path(__file__).resolve().parent
+
+
+def carpeta_junto_a_la_app() -> Path:
+    """
+    Dónde mira el usuario: la carpeta que **contiene** la app.
+
+    Es donde tiene sentido buscar un `.env` suyo. Dentro del `.app` no vale:
+    va firmado y es de solo lectura, así que nadie pone ahí sus cosas.
+    """
+    if getattr(sys, "frozen", False):
+        try:
+            # …/PDF a PPTX.app/Contents/MacOS/PDF a PPTX → la carpeta de arriba
+            return Path(sys.executable).resolve().parents[3]
+        except IndexError:
+            return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
 
 
 def cargar_env(directorio: Path) -> None:

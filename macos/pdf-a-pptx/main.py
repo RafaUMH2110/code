@@ -67,19 +67,24 @@ def main() -> int:
     aplicacion.setApplicationDisplayName("PDF a PPTX")
     _traducir_qt(aplicacion)
 
-    icono = CARPETA_APP / "recursos" / "icono.icns"
-    if icono.is_file():
-        aplicacion.setWindowIcon(QIcon(str(icono)))
-
     import ajustes as aj
     from ventana import Ventana
 
+    # Empaquetada, la app se ejecuta desde una carpeta temporal: sus recursos
+    # están ahí dentro, pero el `.env` del usuario está fuera, junto al .app.
+    recursos = aj.carpeta_de_recursos()
+    carpeta = aj.carpeta_junto_a_la_app()
+
+    icono = recursos / "recursos" / "icono.icns"
+    if icono.is_file():
+        aplicacion.setWindowIcon(QIcon(str(icono)))
+
     # Si hay un .env junto a la app, que esté disponible desde el principio
     # (el llavero y la variable de entorno del sistema tienen prioridad).
-    aj.cargar_env(CARPETA_APP)
+    aj.cargar_env(carpeta)
 
     ajustes = aj.Ajustes()
-    ventana = Ventana(ajustes, CARPETA_APP)
+    ventana = Ventana(ajustes, carpeta)
     ventana.show()
 
     return aplicacion.exec()

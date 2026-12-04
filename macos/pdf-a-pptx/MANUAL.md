@@ -672,15 +672,24 @@ Vuelve a lanzarla igual: los lotes ya pagados están en la caché y no se repite
 
 **Avisa de que no puede escribir las notas del ponente.**
 A python-pptx le falta una plantilla interna suya (`templates/notesMaster.xml`).
-La presentación se monta igual, sin notas —el *guion de clase* sí las lleva—, y
-el aviso sale **antes** de llamar a la API, así que puedes cancelar. Se arregla
-reconstruyendo la app con `./construir_app.sh`, que ahora se ofrece a sustituir
-la copia de `~/Applications`: si no la sustituyes, sigues abriendo la de antes y
-parece que el arreglo no ha servido.
+Con la app construida a partir del 4-12-2026 no debería pasar: el programa sabe
+buscarla también donde la deja el empaquetador. Si aun así sale el aviso, la
+presentación se monta igual **sin notas** —el *guion de clase* sí las lleva— y
+el aviso aparece **antes** de llamar a la API, así que puedes cancelar sin
+gastar. Reconstruye la app con `./construir_app.sh`.
 
-Las versiones empaquetadas anteriores al 4-12-2026 no avisaban: se caían al
-final, con la conversión ya pagada. Si te pasa, el guion en JSON está guardado;
+Las versiones anteriores no avisaban: se caían al final, con la conversión ya
+pagada. Si te pasa con una app vieja, el guion en JSON está guardado;
 *Archivo → Construir desde un guion…* monta la presentación sin volver a pagar.
+
+**El menú Ayuda dice que no encuentra el manual.**
+Los manuales viajan dentro de la app desde el 4-12-2026. Una app construida
+antes no los lleva: reconstrúyela con `./construir_app.sh`.
+
+**He reconstruido la app y sigue fallando igual.**
+`construir_app.sh` deja la app en `dist/`, y el Launchpad abre la de
+`~/Applications`, que es otra copia. El script se ofrece a sustituirla al
+terminar; si dijiste que no, estás abriendo la de antes.
 
 **Algo va raro y no sé qué.**
 *Edición → Copiar el registro* y *Copiar la orden equivalente*: con esas dos

@@ -26,12 +26,26 @@ ARGS=(--noconfirm --clean --windowed
       --name "PDF a PPTX"
       --osx-bundle-identifier es.umh.isa.pdf-a-pptx
       --add-data "motor/plantillas:motor/plantillas"
-      # python-pptx lleva sus propias plantillas XML (templates/notesMaster.xml
-      # y compañía) como datos del paquete. PyInstaller no las ve al analizar
-      # el código, así que sin esto la app empaquetada se construye bien pero
-      # revienta al escribir las notas del ponente:
-      #   FileNotFoundError: .../pptx/oxml/../templates/notesMaster.xml
-      --collect-data pptx)
+      # Los manuales viajan dentro de la app: el menú Ayuda los abre desde
+      # ahí. Sin esto, una app copiada a ~/Applications se queda sin ayuda.
+      --add-data "MANUAL.md:."
+      --add-data "MANUAL_VSCODE.md:."
+      --add-data "docs:docs")
+
+# python-pptx guarda sus plantillas XML (templates/notesMaster.xml y compañía)
+# como DATOS del paquete y las abre en tiempo de ejecución a partir de
+# `__file__`. `--collect-data pptx` las mete en el paquete, pero en un .app de
+# macOS pueden acabar en Contents/Resources mientras el código va a
+# Contents/Frameworks, que es donde python-pptx mira: la app se construye bien
+# y falla al escribir las notas del ponente. Con destino explícito van justo
+# donde se las espera. (El motor sabe buscarlas en los dos sitios de todas
+# formas; esto es para que no tenga que hacerlo.)
+PLANTILLAS_PPTX=$(python -c "import os.path, pptx; print(os.path.join(os.path.dirname(pptx.__file__), 'templates'))")
+if [ -d "$PLANTILLAS_PPTX" ]; then
+  ARGS+=(--add-data "$PLANTILLAS_PPTX:pptx/templates")
+else
+  echo "Aviso: no encuentro las plantillas de python-pptx; las notas del ponente podrían no salir."
+fi
 
 # PyMuPDF se importa a propósito de forma dinámica (es opcional), así que
 # PyInstaller no lo ve al analizar el código: hay que nombrarlo a mano o la

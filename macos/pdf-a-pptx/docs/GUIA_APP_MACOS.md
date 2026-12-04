@@ -462,6 +462,22 @@ costó una conversión entera ya pagada, así que hay tres defensas y no una: el
 perderla. La prueba «6 novodecies» quita la plantilla a propósito y comprueba que el
 `.pptx` se escribe igual.
 
+`--collect-data pptx` **no bastó**: en un `.app` de macOS los datos pueden acabar en
+`Contents/Resources/pptx/templates` mientras el código va a `Contents/Frameworks`, que es
+lo que `__file__` apunta y donde python-pptx mira. Lo que sí funciona —y es lo que ya se
+hacía con `motor/plantillas/`— es `--add-data` con destino explícito. Además,
+`instalar_respaldo_pptx()` enseña a python-pptx a mirar también en `sys._MEIPASS` y en
+`Contents/Resources`, parcheando `parse_from_template` solo si sus plantillas no están
+donde él cree. Ojo: `pptx.oxml.slide` y `pptx.oxml.theme` importan esa función **por su
+nombre**, así que hay que sustituirla en los tres módulos, no solo en `pptx.oxml`.
+
+**Dentro de la app y junto a la app no son lo mismo.** `ajustes.carpeta_de_recursos()`
+devuelve `sys._MEIPASS` cuando está congelada (ahí viajan los manuales) y
+`carpeta_junto_a_la_app()` sube desde `sys.executable` hasta la carpeta que contiene el
+`.app` (ahí busca el usuario su `.env`; dentro del bundle no vale, va firmado y es de solo
+lectura). Antes las dos eran `Path(__file__).parent`, y por eso el menú Ayuda no
+encontraba nada en una app copiada a `~/Applications`.
+
 **La copia instalada no se actualiza sola.** `construir_app.sh` deja la app en `dist/`;
 quien la abre desde el Launchpad usa la de `~/Applications`. Reconstruir sin sustituirla
 hace creer que el arreglo no ha funcionado. Por eso el script, al terminar, se ofrece a

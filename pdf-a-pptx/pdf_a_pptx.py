@@ -904,6 +904,90 @@ def describir_modelo(modelo: str, clave: str = "", preguntar: bool = True) -> tu
     return tope, frase
 
 
+def _carpetas_con_plantillas_pptx() -> list[Path]:
+    """
+    Dónde pueden haber acabado las plantillas XML de python-pptx.
+
+    En una instalación normal están en `pptx/templates/` y no hay nada que
+    buscar. Al empaquetar es otra cosa: son **datos** del paquete, y según
+    cómo los coloque el empaquetador acaban en una carpeta de recursos que no
+    es la que python-pptx mira, que la calcula a partir de `__file__`.
+    """
+    candidatas: list[Path] = []
+    try:
+        import pptx  # noqa: PLC0415
+
+        candidatas.append(Path(pptx.__file__).resolve().parent / "templates")
+    except Exception:  # noqa: BLE001 - sin python-pptx no hay nada que montar
+        return []
+
+    # Donde PyInstaller deja lo que se le añade con --add-data.
+    base = getattr(sys, "_MEIPASS", "")
+    if base:
+        candidatas.append(Path(base) / "pptx" / "templates")
+    # En un .app de macOS los datos pueden ir a Contents/Resources mientras el
+    # código va a Contents/Frameworks, que es lo que `__file__` apunta.
+    if getattr(sys, "frozen", False):
+        try:
+            contents = Path(sys.executable).resolve().parents[1]
+            candidatas.append(contents / "Resources" / "pptx" / "templates")
+            candidatas.append(contents / "Frameworks" / "pptx" / "templates")
+        except IndexError:
+            pass
+    return candidatas
+
+
+def _carpeta_de_plantillas_pptx() -> Path | None:
+    """La primera carpeta candidata que tenga de verdad las plantillas."""
+    for carpeta in _carpetas_con_plantillas_pptx():
+        if (carpeta / "notesMaster.xml").is_file():
+            return carpeta
+    return None
+
+
+def instalar_respaldo_pptx() -> bool:
+    """
+    Hace que python-pptx encuentre sus plantillas aunque estén en otro sitio.
+
+    `pptx.oxml.parse_from_template()` las abre a partir de `__file__`. Si ahí
+    no están —app empaquetada— falla al crear la vista de notas y, hasta que
+    se puso la red de seguridad, se llevaba por delante la conversión entera.
+    Esto le enseña dónde mirar. Devuelve si ha hecho falta parchear; si las
+    plantillas están donde deben, no se toca nada.
+    """
+    try:
+        import pptx  # noqa: PLC0415
+        import pptx.oxml as oxml  # noqa: PLC0415
+        import pptx.oxml.slide as oxml_slide  # noqa: PLC0415
+        import pptx.oxml.theme as oxml_tema  # noqa: PLC0415
+    except Exception as exc:  # noqa: BLE001
+        log.debug("No he podido preparar el respaldo de python-pptx: %s", exc)
+        return False
+
+    propia = Path(pptx.__file__).resolve().parent / "templates"
+    if (propia / "notesMaster.xml").is_file():
+        return False  # todo en su sitio
+    carpeta = _carpeta_de_plantillas_pptx()
+    if carpeta is None:
+        return False  # no están en ninguna parte: avisa `aviso_notas()`
+
+    original = oxml.parse_from_template
+
+    def desde_la_carpeta_buena(nombre: str):
+        try:
+            return original(nombre)
+        except OSError:
+            return oxml.parse_xml((carpeta / f"{nombre}.xml").read_bytes())
+
+    # `oxml.slide` y `oxml.theme` importan la función por su nombre, así que
+    # cambiar solo `oxml.parse_from_template` no les llegaría.
+    for modulo in (oxml, oxml_slide, oxml_tema):
+        if getattr(modulo, "parse_from_template", None) is original:
+            modulo.parse_from_template = desde_la_carpeta_buena
+    log.debug("Plantillas de python-pptx tomadas de %s", carpeta)
+    return True
+
+
 def aviso_notas(cfg: Config) -> str:
     """
     Avisa si las notas del ponente no se van a poder escribir.
@@ -917,10 +1001,8 @@ def aviso_notas(cfg: Config) -> str:
     if not cfg.notas:
         return ""
     try:
-        import pptx  # noqa: PLC0415 - solo para localizar sus datos
-
-        plantilla = Path(pptx.__file__).resolve().parent / "templates" / "notesMaster.xml"
-        if plantilla.is_file():
+        instalar_respaldo_pptx()
+        if _carpeta_de_plantillas_pptx() is not None:
             return ""
     except Exception as exc:  # noqa: BLE001 - informativo, nunca debe abortar
         log.debug("No he podido comprobar la plantilla de notas: %s", exc)
@@ -4813,6 +4895,8 @@ class ConstructorPptx:
         self.hereda_patron = base is not None
         # Se avisa una sola vez aunque fallen las cincuenta diapositivas.
         self.sin_notas = False
+        if cfg.notas:
+            instalar_respaldo_pptx()
 
         self.ancho: float = self.p.medida("ancho_pulgadas")
         self.alto: float = self.p.medida("alto_pulgadas")

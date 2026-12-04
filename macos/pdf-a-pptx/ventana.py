@@ -1477,11 +1477,20 @@ class Ventana(QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(carpeta)))
 
     def _abrir_doc(self, relativo: str) -> None:
-        ruta = self.carpeta_app / relativo
-        if ruta.is_file():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(ruta)))
-        else:
-            QMessageBox.information(self, "Ayuda", f"No encuentro {relativo} junto a la app.")
+        # Empaquetada, los manuales viajan dentro del .app; sin empaquetar
+        # están junto al programa. Se miran los dos sitios: así la ayuda
+        # funciona igual desde VS Code que desde ~/Applications.
+        for carpeta in (aj.carpeta_de_recursos(), self.carpeta_app):
+            ruta = carpeta / relativo
+            if ruta.is_file():
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(ruta)))
+                return
+        QMessageBox.information(
+            self,
+            "Ayuda",
+            f"No encuentro {relativo}.\n\nSi has construido la app tú, "
+            "vuelve a construirla con ./construir_app.sh: los manuales van dentro.",
+        )
 
     def preferencias(self) -> None:
         dialogo = DialogoPreferencias(self, self.ajustes, self.carpeta_app)
@@ -1910,7 +1919,7 @@ class Ventana(QMainWindow):
             # Solo el nombre: es lo que identifica la clave de un vistazo. De
             # dónde sale y sus cuatro últimos caracteres, en el tooltip, que es
             # donde se miran cuando algo no cuadra.
-            self.etiqueta_clave.setText(ficha.etiqueta)
+            self.etiqueta_clave.setText(f"Clave API: {ficha.etiqueta}")
             self.etiqueta_clave.setToolTip(
                 f"{ficha.nombre}\nEstá en {ficha.origen} · termina en {ficha.pista}\n"
                 "La cuenta que paga la conversión. Se elige en «Modelo → Clave»."
