@@ -2264,9 +2264,19 @@ class Ventana(QMainWindow):
         # El margen extra no es decorativo: a la anchura real algunas etiquetas
         # envuelven en dos líneas y el formulario crece un poco respecto a lo
         # que pide en frío. Sin ese aire aparecería una barra por doce píxeles.
-        ancho = formulario.width() + 40 + max(390, self.division.sizes()[1])
-        alto = formulario.height() + 100  # +40 por etiquetas que envuelven, +60 de barras
-        return (max(1390, min(ancho, 1600)), max(820, min(alto, 1000)))
+        panel = max(390, self.division.sizes()[1])
+        ancho = formulario.width() + 40 + panel
+        ancho = max(1390, min(ancho, 1600))
+        # Con el ancho que de verdad va a tener, las etiquetas con ajuste de
+        # línea envuelven y el formulario crece (hasta 60 px según la
+        # tipografía); un margen fijo no vale, así que se le pregunta.
+        contenido = self.area_parametros.widget()
+        ancho_formulario = ancho - 40 - panel
+        contenido.resize(ancho_formulario, formulario.height())
+        contenido.layout().activate()
+        pide = max(formulario.height(), contenido.minimumSizeHint().height(), contenido.height())
+        alto = pide + 85
+        return (ancho, max(820, min(alto, 1000)))
 
     def dragEnterEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
         if evento.mimeData().hasUrls() and any(
