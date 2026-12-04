@@ -316,19 +316,23 @@ def claves_disponibles(carpeta_app: Path) -> list[Any]:
     return list(motor.claves_disponibles())
 
 
-def clave_elegida(carpeta_app: Path, nombre: str) -> tuple[str, str]:
+def clave_elegida(carpeta_app: Path, nombre: str) -> tuple[str, Any]:
     """
-    Valor y descripción de la clave que toca usar.
+    Valor y ficha de la clave que toca usar.
 
     Si el nombre guardado ya no existe (se ha borrado la variable, o se ha
     cambiado de equipo), se cae a la preferida sin dar la lata. Devuelve
-    ("", "") si no hay ninguna clave en ninguna parte.
+    ("", None) si no hay ninguna clave en ninguna parte.
+
+    Se devuelve la `ClaveApi` entera, y no una frase ya montada, porque cada
+    sitio enseña una cosa distinta: la barra de estado solo el nombre, el
+    desplegable de preferencias el nombre con su origen.
     """
     disponibles = claves_disponibles(carpeta_app)
     if not disponibles:
-        return "", ""
+        return "", None
     elegida = next((c for c in disponibles if c.nombre == nombre), disponibles[0])
-    return elegida.valor, elegida.descripcion
+    return elegida.valor, elegida
 
 
 def comprobar_clave(carpeta_app: Path, nombre: str) -> tuple[bool, str]:

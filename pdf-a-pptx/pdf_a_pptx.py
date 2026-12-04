@@ -730,6 +730,17 @@ class ClaveApi:
         return f"…{self.valor[-4:]}" if len(self.valor) >= 4 else "…"
 
     @property
+    def etiqueta(self) -> str:
+        """
+        Solo el nombre de la clave, sin de dónde sale.
+
+        Las del llavero se registran como «llavero: ANTHROPIC_API_KEY_ARP»
+        para que no choquen con una variable de entorno que se llame igual.
+        Ese prefijo sirve para elegirla, no para enseñarla.
+        """
+        return self.nombre.split(": ", 1)[-1].strip() or self.nombre
+
+    @property
     def descripcion(self) -> str:
         return f"{self.nombre} ({self.origen} · {self.pista})"
 
@@ -891,6 +902,34 @@ def describir_modelo(modelo: str, clave: str = "", preguntar: bool = True) -> tu
         # sabemos. El motor consulta el de verdad al convertir.
         frase += " (estimado: este modelo no está en la tabla)"
     return tope, frase
+
+
+def aviso_notas(cfg: Config) -> str:
+    """
+    Avisa si las notas del ponente no se van a poder escribir.
+
+    python-pptx crea la vista de notas a partir de una plantilla suya
+    (`templates/notesMaster.xml`). Es un dato del paquete, no código, así que
+    un empaquetador que solo copie los `.py` deja la app sin ella y la
+    conversión se cae **al final**, con la API ya pagada. Esto se mira antes de
+    empezar; devuelve "" si está todo en su sitio.
+    """
+    if not cfg.notas:
+        return ""
+    try:
+        import pptx  # noqa: PLC0415 - solo para localizar sus datos
+
+        plantilla = Path(pptx.__file__).resolve().parent / "templates" / "notesMaster.xml"
+        if plantilla.is_file():
+            return ""
+    except Exception as exc:  # noqa: BLE001 - informativo, nunca debe abortar
+        log.debug("No he podido comprobar la plantilla de notas: %s", exc)
+        return ""
+    return (
+        "⚠ A python-pptx le falta «templates/notesMaster.xml», así que la "
+        "presentación se montará SIN notas del ponente. Si usas la app "
+        "empaquetada, reconstrúyela; si no, reinstala python-pptx."
+    )
 
 
 def ajustar_max_tokens(cfg: Config) -> None:
@@ -4772,6 +4811,8 @@ class ConstructorPptx:
             self._vaciar()
             log.info("Plantilla «%s» sobre el patrón de %s", self.p.nombre, base.name)
         self.hereda_patron = base is not None
+        # Se avisa una sola vez aunque fallen las cincuenta diapositivas.
+        self.sin_notas = False
 
         self.ancho: float = self.p.medida("ancho_pulgadas")
         self.alto: float = self.p.medida("alto_pulgadas")
@@ -4997,8 +5038,22 @@ class ConstructorPptx:
 
     def _notas(self, slide, texto: str) -> None:
         """Pasa las notas del ponente a la vista de notas."""
-        if texto and self.cfg.notas:
+        if not (texto and self.cfg.notas):
+            return
+        try:
             slide.notes_slide.notes_text_frame.text = texto
+        except Exception as exc:  # noqa: BLE001 - ver el comentario
+            # `notes_slide` construye la vista de notas a partir de una
+            # plantilla de python-pptx; si falta, antes se perdía la
+            # presentación entera con las llamadas a la API ya pagadas. Vale
+            # más una presentación sin notas que ninguna presentación.
+            if not self.sin_notas:
+                self.sin_notas = True
+                log.warning(
+                    "⚠ No puedo escribir las notas del ponente (%s). La presentación "
+                    "se monta sin ellas; el guion de clase sí las lleva.",
+                    exc,
+                )
 
     def _cuerpo(self, marco, puntos: Sequence[Punto], ancho_caja: float, *, oscuro: bool = False) -> None:
         """Escribe los puntos con viñeta, sangría y tamaño adaptado."""
@@ -6351,6 +6406,8 @@ def convertir_uno(cfg: Config) -> ResultadoDeFichero:
     info = analizar_pdf(cfg.pdf, cfg.contrasena)
     modo = decidir_modo(info, cfg.modo)
     ajustar_max_tokens(cfg)
+    if aviso := aviso_notas(cfg):
+        log.warning(aviso)
 
     cliente = crear_cliente(cfg.clave)
     guion = generar_guion(cliente, cfg, info, modo)
