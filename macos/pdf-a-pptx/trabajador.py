@@ -84,6 +84,36 @@ class Peticion:
     carpeta_salidas: Path | None = None
 
 
+class RecogeAvisos:
+    """
+    Reúne los avisos que el motor deja en el registro, agrupados.
+
+    El motor avisa con `log.warning`, una línea por llamada: «⚠ título» y, debajo,
+    líneas con sangría que lo detallan. Aquí se juntan en `{"titulo", "detalles"}`
+    para que la ventana los enseñe en una tarjeta y no solo perdidos en el registro.
+    """
+
+    def __init__(self) -> None:
+        self.avisos: list[dict[str, Any]] = []
+        self._abierto = False
+
+    def anotar(self, nivel: int, linea: str) -> None:
+        if nivel < logging.WARNING:
+            self._abierto = False
+            return
+        if not linea.strip():
+            return
+        if linea.startswith("⚠"):
+            self.avisos.append({"titulo": linea.lstrip("⚠ ").strip(), "detalles": []})
+            self._abierto = True
+        elif linea.startswith(" ") and self._abierto:
+            sangria = len(linea) - len(linea.lstrip())
+            self.avisos[-1]["detalles"].append(linea.rstrip()[min(sangria, 3):])
+        else:
+            self.avisos.append({"titulo": linea.strip(), "detalles": []})
+            self._abierto = False
+
+
 class PuenteRegistro(logging.Handler):
     """Lleva lo que el motor escribe en el registro hasta la interfaz."""
 
@@ -98,6 +128,7 @@ class PuenteRegistro(logging.Handler):
             return
         for linea in texto.splitlines():
             self.trabajador.registro.emit(linea)
+            self.trabajador.recogedor.anotar(registro.levelno, linea)
             if PATRON_PASO.match(linea.strip()):
                 self.trabajador.hechos += 1
                 self.trabajador.paso.emit(
@@ -228,6 +259,9 @@ class Trabajador(QObject):
         self.total = 1
         self.hechos = 0
         self._cuenta = 0  # diapositivas del .pptx recién montado
+        self._figuras = 0  # figuras del PDF puestas en él
+        self._figuras_svg = 0  # y cuántas de ellas también como SVG
+        self.recogedor = RecogeAvisos()
         self._inicio = 0.0  # cuándo empezó, para anotar la duración
         self._paginas = 0  # páginas del PDF, para el apunte del historial
 
@@ -265,6 +299,9 @@ class Trabajador(QObject):
             resultado["segundos"] = round(
                 time.monotonic() - comienzo + self.peticion.segundos_previos
             )
+            resultado["avisos"] = self.recogedor.avisos
+            resultado["figuras"] = self._figuras
+            resultado["figuras_svg"] = self._figuras_svg
             self.terminado.emit(resultado)
         except nucleo.Cancelado:
             self.detenido.emit()
@@ -429,6 +466,8 @@ class Trabajador(QObject):
         constructor = nucleo.ConstructorPptx(cfg)
         constructor.construir(guion)
         self._cuenta = len(constructor.presentacion.slides)
+        self._figuras = constructor.figuras_puestas
+        self._figuras_svg = constructor.figuras_svg
         salida = constructor.guardar(nucleo.resolver_salida(cfg.salida, por_defecto))
 
         preguntas = getattr(guion, "preguntas", [])

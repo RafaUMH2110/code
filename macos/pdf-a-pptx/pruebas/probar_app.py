@@ -1529,7 +1529,9 @@ def _revisar_interfaz() -> None:
             columna = contenido.layout().itemAt(i).layout()
             alturas.append(sum(columna.itemAt(j).widget().height() for j in range(columna.count())
                                if columna.itemAt(j).widget()))
-        comprobar(max(alturas) / min(alturas) < 1.10, f"columnas equilibradas ({alturas})")
+        # Con «Avanzado» plegado (de fábrica) la derecha queda algo más corta: es lo
+        # buscado, y desplegado vuelve a igualarse. Se tolera hasta un 15 %.
+        comprobar(max(alturas) / min(alturas) < 1.15, f"columnas equilibradas ({alturas})")
         titulos = [[contenido.layout().itemAt(i).layout().itemAt(j).widget().title()
                     for j in range(contenido.layout().itemAt(i).layout().count())
                     if contenido.layout().itemAt(i).layout().itemAt(j).widget()]
@@ -2079,6 +2081,119 @@ def _revisar_ranuras_en_hilo_principal() -> None:
     comprobar(bool(hilos) and hilos[0] is threading.main_thread(), "y se atiende en el hilo principal")
 
 
+def _revisar_avisos_avanzado_y_notificacion() -> None:
+    """Tarjeta de avisos, sección «Avanzado» plegable y aviso de fin con la ventana detrás."""
+    import logging
+
+    from PySide6.QtWidgets import QApplication
+
+    import trabajador as _tr
+
+    print("\n28) Tarjeta de avisos, «Avanzado» plegable y notificación")
+
+    # a) El motor avisa línea a línea; se agrupan por «⚠ título» y sus sangrías.
+    r = _tr.RecogeAvisos()
+    for nivel, linea in (
+        (logging.INFO, "→ lote 1/1"),
+        (logging.WARNING, "⚠ 2 de 11 páginas no han dado ninguna diapositiva: 2, 11"),
+        (logging.WARNING, "  Si llevan contenido, sube --max-diapositivas."),
+        (logging.INFO, "   28 diapositiva(s)"),
+        (logging.WARNING, "   Esto ya no es detalle del anterior"),
+        (logging.WARNING, "⚠ 3 diapositiva(s) con cifras que no están en su página:"),
+        (logging.WARNING, "   4. Definición"),
+        (logging.WARNING, "      «61131» no aparece en el PDF"),
+        (logging.WARNING, ""),
+    ):
+        r.anotar(nivel, linea)
+    comprobar(len(r.avisos) == 3, f"tres avisos agrupados ({len(r.avisos)})")
+    comprobar(r.avisos[0]["detalles"] == ["Si llevan contenido, sube --max-diapositivas."],
+              "el detalle con sangría cuelga de su aviso")
+    comprobar(r.avisos[1]["titulo"] == "Esto ya no es detalle del anterior" and not r.avisos[1]["detalles"],
+              "una línea tras otra de información abre aviso nuevo")
+    comprobar(r.avisos[2]["detalles"] == ["4. Definición", "   «61131» no aparece en el PDF"],
+              f"la sangría de segundo nivel se conserva ({r.avisos[2]['detalles']})")
+
+    import tempfile
+
+    import ajustes as aj_
+    from ventana import Ventana
+
+    ajustes = aj_.Ajustes()
+    ajustes.restablecer()
+    v = Ventana(ajustes, Path(tempfile.mkdtemp()))
+    v.resize(1400, 900)
+    v.show()
+    QApplication.processEvents()
+
+    # b) Avanzado: plegado de fábrica, con sus valores resumidos, y recuerda cómo se dejó.
+    comprobar(not v.boton_avanzado.isChecked(), "«Avanzado» arranca plegado")
+    comprobar(not v.spin_tokens.isVisible() and not v.combo_effort.isVisible(), "y sus campos no se ven")
+    comprobar(v.combo_modelo.isVisible() and v.combo_modo.isVisible(), "pero modelo y lectura sí")
+    comprobar("tokens" in v.resumen_avanzado.text() and v.resumen_avanzado.isVisible(),
+              f"plegado, resume sus valores ({v.resumen_avanzado.text()})")
+    v.boton_avanzado.click()
+    QApplication.processEvents()
+    comprobar(v.spin_tokens.isVisible() and v.spin_lote.isVisible() and v.spin_diapositivas.isVisible(),
+              "al desplegar se ven los campos")
+    comprobar(not v.resumen_avanzado.isVisible(), "y el resumen se esconde")
+    v._guardar_valores()
+    comprobar(bool(v.ajustes.obtener("avanzado_abierto")), "queda guardado desplegado")
+    v.close()
+    v2 = Ventana(v.ajustes, Path(tempfile.mkdtemp()))
+    v2.show()
+    QApplication.processEvents()
+    comprobar(v2.boton_avanzado.isChecked() and v2.spin_tokens.isVisible(), "y se recuerda al reabrir")
+
+    # c) La tarjeta al terminar.
+    comprobar(not v2.tarjeta.isVisible(), "sin conversión no hay tarjeta")
+    avisadas: list[tuple[str, str]] = []
+    v2._mostrar_notificacion = lambda t, m: avisadas.append((t, m))  # type: ignore[method-assign]
+    v2.isActiveWindow = lambda: False  # type: ignore[method-assign]
+    v2._avisos_conversion = []
+    v2._al_terminar({
+        "tarea": "convertir", "salida": Path("/tmp/x.pptx"), "diapositivas": 38,
+        "plantilla": "umh-azul", "uso": "5 llamadas", "coste": "coste aproximado 0,01 $ · tarifa de 3-12-2026",
+        "figuras": 5, "figuras_svg": 4, "segundos": 61,
+        "avisos": r.avisos,
+    })
+    QApplication.processEvents()
+    comprobar(v2.tarjeta.isVisible(), "al terminar aparece la tarjeta")
+    resumen = v2.tarjeta_resumen.text()
+    comprobar("38 diapositivas" in resumen and "5 figuras (4 con SVG)" in resumen and "0,01 $" in resumen,
+              "con diapositivas, figuras, SVG y coste")
+    comprobar(v2.boton_avisos.text() == "Ver 3 avisos" and not v2.lista_avisos.isVisible(),
+              f"los avisos están a un clic ({v2.boton_avisos.text()})")
+    v2.boton_avisos.click()
+    QApplication.processEvents()
+    comprobar(v2.lista_avisos.isVisible() and "Definición" in v2.lista_avisos.toPlainText(),
+              "al pulsar se leen")
+    v2.copiar_avisos()
+    comprobar("61131" in QApplication.clipboard().text(), "y se pueden copiar")
+    comprobar(avisadas and avisadas[0][0] == "Presentación lista",
+              f"con la ventana detrás se avisa del fin ({avisadas})")
+
+    # d) La repetición de avisos entre tareas no los duplica; sin avisos no hay botón.
+    v2._acumular_avisos(r.avisos)
+    comprobar(len(v2._avisos_conversion) == 3, "los mismos avisos de otra tarea no se repiten")
+    v2._avisos_conversion = []
+    v2._mostrar_tarjeta({"diapositivas": 3}, "5 s")
+    comprobar(not v2.fila_avisos.isVisible(), "sin avisos no se ofrece verlos")
+
+    # e) La notificación respeta la ventana al frente y el ajuste.
+    avisadas.clear()
+    v2.isActiveWindow = lambda: True  # type: ignore[method-assign]
+    v2._notificar("x", "y")
+    comprobar(not avisadas, "con la ventana al frente no se avisa")
+    v2.isActiveWindow = lambda: False  # type: ignore[method-assign]
+    v2.ajustes.fijar("avisar_al_terminar", False)
+    v2._notificar("x", "y")
+    comprobar(not avisadas, "con el ajuste apagado tampoco")
+    v2.ajustes.fijar("avisar_al_terminar", True)
+    v2._notificar("x", "y")
+    comprobar(len(avisadas) == 1, "y con todo a favor, sí")
+    v2.close()
+
+
 _revisar_diagnostico()
 _revisar_interfaz()
 _revisar_dependencias_e_idioma()
@@ -2086,6 +2201,7 @@ _revisar_estructura_de_la_ventana()
 _revisar_ayuda_y_carpetas()
 _revisar_carpetas_opcionales()
 _revisar_ranuras_en_hilo_principal()
+_revisar_avisos_avanzado_y_notificacion()
 
 
 print()

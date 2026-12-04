@@ -15,6 +15,7 @@ from typing import Any
 
 from PySide6.QtCore import QThread, QTimer, Slot
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QMessageBox,
 )
@@ -243,6 +244,8 @@ class ConversionMixin:
             self.registro.clear()
             self._acumulado = 0.0
             peticion.segundos_previos = 0.0
+            self._avisos_conversion = []
+            self.tarjeta.setVisible(False)
         self.ultima_salida = None
         self._t_inicio = time.monotonic()
         self._reloj.start()
@@ -342,6 +345,7 @@ class ConversionMixin:
     def _al_terminar(self, resultado: dict[str, Any]) -> None:
         self.barra.setVisible(False)
         tarea = resultado.get("tarea")
+        self._acumular_avisos(resultado.get("avisos") or [])
         if tarea == "para_repasar":
             self._pausar_reloj()  # el repaso no cuenta; las consultas sí
             total = ""
@@ -359,6 +363,10 @@ class ConversionMixin:
 
         if tarea == "para_repasar":
             self._anunciar_guion(resultado)
+            self._notificar(
+                "Guion listo para repasar",
+                f"{resultado.get('diapositivas', 0)} diapositivas · ábrelo para corregirlo",
+            )
             # El hilo está acabando de recogerse: que termine antes de abrir el
             # panel, para que el siguiente arranque no se encuentre uno vivo.
             QTimer.singleShot(0, lambda: self._repasar_guion(resultado))
@@ -370,6 +378,8 @@ class ConversionMixin:
                 f"Guion listo · {resultado.get('diapositivas', 0)} diapositivas", "exito"
             )
             self.statusBar().showMessage(f"Guion con {resultado.get('diapositivas', 0)} diapositivas", 8000)
+            self._mostrar_tarjeta(resultado, "")
+            self._notificar("Guion listo", f"{resultado.get('diapositivas', 0)} diapositivas")
             if guion:
                 self._al_registrar("")
                 self._al_registrar(f"✓ Guion listo: {guion}")
@@ -397,8 +407,61 @@ class ConversionMixin:
                 "exito",
             )
             self.statusBar().showMessage(f"Listo: {salida.name}", 10_000)
+            self._mostrar_tarjeta(resultado, total)
+            self._notificar(
+                "Presentación lista",
+                f"{salida.name} · {resultado.get('diapositivas', 0)} diapositivas",
+            )
             if self.ajustes.obtener("abrir_al_terminar"):
                 self.abrir_resultado()
+
+    # ── Tarjeta de resultado y avisos ────────────────────────────────────────
+
+    def _acumular_avisos(self, nuevos: list[dict[str, Any]]) -> None:
+        """Suma los avisos de esta tarea a los de la conversión, sin repetir."""
+        for aviso in nuevos:
+            if aviso not in self._avisos_conversion:
+                self._avisos_conversion.append(aviso)
+
+    def _texto_de_avisos(self) -> str:
+        bloques = []
+        for aviso in self._avisos_conversion:
+            lineas = [f"⚠ {aviso['titulo']}"] + [f"   {d}" for d in aviso.get("detalles", [])]
+            bloques.append("\n".join(lineas))
+        return "\n\n".join(bloques)
+
+    def _mostrar_tarjeta(self, resultado: dict[str, Any], total: str) -> None:
+        """Lo que ha salido, de un vistazo, y los avisos a un clic."""
+        partes = [f"<b>{resultado.get('diapositivas', 0)} diapositivas</b>"]
+        figuras = int(resultado.get("figuras") or 0)
+        if figuras:
+            svg = int(resultado.get("figuras_svg") or 0)
+            partes.append(f"{figuras} figura{'s' if figuras != 1 else ''}" + (f" ({svg} con SVG)" if svg else ""))
+        coste = str(resultado.get("coste") or "").split(" · ")[0]
+        if coste:
+            partes.append(html.escape(coste))
+        if total:
+            partes.append(html.escape(total))
+        verde = estilo.color("exito", self).name()
+        self.tarjeta_resumen.setText(f'<span style="color:{verde}">✓</span> ' + " · ".join(partes))
+        n = len(self._avisos_conversion)
+        self.fila_avisos.setVisible(n > 0)
+        if n:
+            self.boton_avisos.setText(f"Ver {n} aviso{'s' if n != 1 else ''}")
+            self.lista_avisos.setPlainText(self._texto_de_avisos())
+        self.boton_avisos.setChecked(False)
+        self.lista_avisos.setVisible(False)
+        self.tarjeta.setVisible(True)
+
+    def _mostrar_avisos(self, ver: bool) -> None:
+        n = len(self._avisos_conversion)
+        self.lista_avisos.setVisible(ver)
+        self.boton_avisos.setText(("Ocultar los avisos" if ver else f"Ver {n} aviso{'s' if n != 1 else ''}"))
+
+    def copiar_avisos(self) -> None:
+        """Deja los avisos en el portapapeles, para pegarlos donde haga falta."""
+        QApplication.clipboard().setText(self._texto_de_avisos())
+        self.statusBar().showMessage("Avisos copiados", 4000)
 
     def _anunciar_guion(self, resultado: dict[str, Any]) -> None:
         """Deja en el registro lo que ha costado el guion, antes de abrir el panel."""
@@ -466,6 +529,7 @@ class ConversionMixin:
         self._al_registrar(f"✖ {mensaje}")
         self._poner_estado(f"Ha fallado · tiempo total {total}", "error")
         self.statusBar().showMessage("Ha fallado", 8000)
+        self._notificar("La conversión ha fallado", mensaje[:140])
         QMessageBox.warning(self, "No he podido terminar", mensaje)
 
     @Slot()

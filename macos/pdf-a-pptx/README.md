@@ -29,6 +29,8 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 - Si tienes varias claves de API (la del departamento y la personal, por ejemplo), un desplegable «Clave» decide cuál paga cada conversión, con un botón para comprobar que sirve sin gastar tokens; en Preferencias se pueden guardar varias en el llavero, cada una con su nombre.
 - El campo de tokens dice cuánto admite el modelo elegido y cuánto cuesta, y al terminar el registro añade el coste aproximado de esa conversión.
 - Antes de convertir, bajo los botones, una línea dice lo que va a costar: páginas, lotes, modo y una horquilla en dólares, con el apunte de lo que costaría con el modelo más barato. Se recalcula sola al cambiar de modelo, de modo, de rango de páginas o de cupos, y no llama a la API.
+- Al terminar, una tarjeta resume lo que ha salido (diapositivas, figuras, SVG, coste y tiempo) y agrupa los avisos del motor, que se pueden desplegar y copiar; con la ventana detrás, avisa con el Dock y una notificación del sistema.
+- Esfuerzo, máximo de tokens, páginas por lote y máximo de diapositivas van en una sección «Avanzado» plegable que recuerda su estado.
 - «Ver las figuras…» abre la galería: todas las figuras detectadas con su miniatura, página y puntuación, para descartar las que no sirvan y elegir la buena cuando una página tiene varias. La búsqueda va en su propio hilo, con barra de progreso y botón de parar.
 - Los perfiles de redacción guardan juntos público, tono y encargo, para no reescribirlos en cada clase.
 - «Bloques…» fija los bloques temáticos antes de generar, tomándolos del índice del PDF o escribiéndolos: el modelo abre una sección por bloque y reparte el contenido entre ellos, en vez de decidirlo lote a lote.

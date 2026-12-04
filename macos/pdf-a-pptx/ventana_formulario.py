@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -294,6 +295,50 @@ class FormularioMixin:
         grupo.setLayout(formulario)
         return grupo
 
+    def _tarjeta_de_resultado(self) -> QFrame:
+        """Resumen de lo que ha salido y, si los hay, los avisos agrupados."""
+        self._avisos_conversion: list[dict] = []
+        self.tarjeta = QFrame()
+        self.tarjeta.setFrameShape(QFrame.Shape.StyledPanel)
+        self.tarjeta.setAccessibleName("Resultado de la conversión")
+        self.tarjeta.setVisible(False)
+        caja = QVBoxLayout(self.tarjeta)
+        caja.setContentsMargins(10, 8, 10, 8)
+        caja.setSpacing(6)
+
+        self.tarjeta_resumen = QLabel()
+        self.tarjeta_resumen.setTextFormat(Qt.TextFormat.RichText)
+        self.tarjeta_resumen.setWordWrap(True)
+        self._ajustar_alto(self.tarjeta_resumen)
+        caja.addWidget(self.tarjeta_resumen)
+
+        self.boton_avisos = QPushButton()
+        self.boton_avisos.setCheckable(True)
+        self.boton_avisos.setAutoDefault(False)
+        self.boton_avisos.setToolTip("Muestra u oculta los avisos de la conversión")
+        self.boton_avisos.toggled.connect(self._mostrar_avisos)
+        self.boton_copiar_avisos = QPushButton("Copiar avisos")
+        self.boton_copiar_avisos.setAutoDefault(False)
+        self.boton_copiar_avisos.clicked.connect(self.copiar_avisos)
+        fila = QHBoxLayout()
+        fila.setSpacing(8)
+        fila.addWidget(self.boton_avisos)
+        fila.addWidget(self.boton_copiar_avisos)
+        fila.addStretch(1)
+        self.fila_avisos = QWidget()
+        self.fila_avisos.setLayout(fila)
+        fila.setContentsMargins(0, 0, 0, 0)
+        caja.addWidget(self.fila_avisos)
+
+        self.lista_avisos = QPlainTextEdit()
+        self.lista_avisos.setReadOnly(True)
+        self.lista_avisos.setAccessibleName("Avisos de la conversión")
+        self.lista_avisos.setFont(_fuente_monoespaciada(11))
+        self.lista_avisos.setMaximumHeight(170)
+        self.lista_avisos.setVisible(False)
+        caja.addWidget(self.lista_avisos)
+        return self.tarjeta
+
     def _grupo_modelo(self) -> QGroupBox:
         grupo = QGroupBox("Modelo")
         formulario = self._formulario()
@@ -324,6 +369,36 @@ class FormularioMixin:
             )
         formulario.addRow("Modelo:", self.combo_modelo)
 
+        self.combo_modo = QComboBox()
+        self.combo_modo.setMinimumWidth(ANCHO_TEXTO)
+        voc.llenar(self.combo_modo, voc.MODOS)
+        formulario.addRow("Lectura:", self.combo_modo)
+
+        # Lo que casi nunca se toca va plegado: el formulario cabe sin hueco y
+        # lo importante (clave, modelo, lectura) se ve de un vistazo.
+        self.boton_avanzado = QPushButton()
+        self.boton_avanzado.setCheckable(True)
+        self.boton_avanzado.setFlat(True)
+        self.boton_avanzado.setAutoDefault(False)
+        self.boton_avanzado.setCursor(Qt.CursorShape.PointingHandCursor)
+        # Se ve como un título que se despliega, no como un botón a todo lo ancho.
+        self.boton_avanzado.setStyleSheet(
+            "QPushButton { border: none; background: transparent; padding: 2px 4px; }"
+        )
+        self.boton_avanzado.setAccessibleName("Opciones avanzadas del modelo")
+        self.boton_avanzado.setToolTip(
+            "Esfuerzo, máximo de tokens, páginas por lote y máximo de diapositivas"
+        )
+        self.boton_avanzado.toggled.connect(self._mostrar_avanzado)
+        self.resumen_avanzado = QLabel()
+        estilo.atenuar(self.resumen_avanzado)
+        fila_avanzado = QHBoxLayout()
+        fila_avanzado.setContentsMargins(0, 0, 0, 0)
+        fila_avanzado.addWidget(self.boton_avanzado)
+        fila_avanzado.addWidget(self.resumen_avanzado)
+        fila_avanzado.addStretch(1)
+        formulario.addRow(fila_avanzado)
+
         self.combo_effort = QComboBox()
         voc.llenar(self.combo_effort, voc.ESFUERZOS)
         self.combo_effort.setMinimumWidth(ANCHO_CORTO)
@@ -344,11 +419,6 @@ class FormularioMixin:
         formulario.addRow(self.ayuda_tokens)
         self.combo_modelo.currentTextChanged.connect(self._actualizar_limite_modelo)
 
-        self.combo_modo = QComboBox()
-        self.combo_modo.setMinimumWidth(ANCHO_TEXTO)
-        voc.llenar(self.combo_modo, voc.MODOS)
-        formulario.addRow("Lectura:", self.combo_modo)
-
         self.spin_lote = QSpinBox()
         self.spin_lote.setRange(1, 60)
         self.spin_lote.setMinimumWidth(ANCHO_CORTO)
@@ -360,6 +430,16 @@ class FormularioMixin:
         self.spin_diapositivas.setMinimumWidth(ANCHO_CORTO)
         self.spin_diapositivas.setToolTip("Sin contar portada, índice ni cierre")
         formulario.addRow("Máx. diapositivas:", self.spin_diapositivas)
+
+        self._form_modelo = formulario
+        self._filas_avanzadas = (
+            self.combo_effort, self.spin_tokens, self.ayuda_tokens,
+            self.spin_lote, self.spin_diapositivas,
+        )
+        for spin in (self.spin_tokens, self.spin_lote, self.spin_diapositivas):
+            spin.valueChanged.connect(self._actualizar_resumen_avanzado)
+        self.combo_effort.currentIndexChanged.connect(self._actualizar_resumen_avanzado)
+        self._mostrar_avanzado(False)
 
         estilo.acortar(
             self.combo_effort, self.spin_tokens, self.spin_lote, self.spin_diapositivas
@@ -598,6 +678,8 @@ class FormularioMixin:
         self.barra.setFormat("")
         self.barra.setVisible(False)  # solo aparece mientras se trabaja
         caja.addWidget(self.barra)
+
+        caja.addWidget(self._tarjeta_de_resultado())
 
         self.registro = QPlainTextEdit()
         self.registro.setReadOnly(True)
