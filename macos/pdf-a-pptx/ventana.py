@@ -114,6 +114,7 @@ class Ventana(QMainWindow):
         # Reloj de la conversión: cuándo empezó y un temporizador que repinta
         # el estado cada segundo para que se vea el tiempo transcurrido.
         self._t_inicio: float | None = None
+        self._acumulado = 0.0  # segundos de tramos anteriores (antes del repaso)
         self._reloj = QTimer(self)
         self._reloj.setInterval(1000)
         self._reloj.timeout.connect(lambda: self._poner_estado(*self._ultimo_estado))
@@ -710,7 +711,7 @@ class Ventana(QMainWindow):
         color = estilo.atenuado(self) if tono == "atenuado" else estilo.color(tono, self)
         visible = texto
         if self._t_inicio is not None:
-            visible += f" · {self._tiempo(time.monotonic() - self._t_inicio)}"
+            visible += f" · {self._tiempo(self._segundos_activos())}"
         self.estado.setText(
             f'<span style="color:{color.name()}">●</span> '
             f'<span style="color:{estilo.atenuado(self).name()}">{html.escape(visible)}</span>'
@@ -728,11 +729,29 @@ class Ventana(QMainWindow):
             return f"{minutos} min {seg:02d} s"
         return f"{seg} s"
 
-    def _parar_reloj(self) -> str:
-        """Detiene el reloj y devuelve el tiempo total de la conversión."""
-        self._reloj.stop()
-        total = time.monotonic() - self._t_inicio if self._t_inicio is not None else 0.0
+    def _segundos_activos(self) -> float:
+        """Lo acumulado en tramos anteriores más el tramo en curso."""
+        tramo = time.monotonic() - self._t_inicio if self._t_inicio is not None else 0.0
+        return self._acumulado + tramo
+
+    def _pausar_reloj(self) -> None:
+        """
+        Para el reloj sin perder lo contado.
+
+        Al repasar el guion la conversión se parte en dos: las consultas y,
+        después de revisar, el montaje. Lo que se tarda en revisar no cuenta,
+        pero lo que costaron las consultas sí.
+        """
+        self._acumulado = self._segundos_activos()
         self._t_inicio = None
+        self._reloj.stop()
+
+    def _parar_reloj(self) -> str:
+        """Detiene el reloj, lo pone a cero y devuelve el tiempo total."""
+        total = self._segundos_activos()
+        self._reloj.stop()
+        self._t_inicio = None
+        self._acumulado = 0.0
         return self._tiempo(total)
 
     def _pintar_info_pdf(self, texto: str, tono: str) -> None:
@@ -1774,9 +1793,20 @@ class Ventana(QMainWindow):
             return True
         return False
 
-    def _arrancar(self, peticion: Peticion, titulo: str) -> None:
-        """Monta el hilo, conecta las señales y pone la interfaz en marcha."""
-        self.registro.clear()
+    def _arrancar(self, peticion: Peticion, titulo: str, continuar: bool = False) -> None:
+        """
+        Monta el hilo, conecta las señales y pone la interfaz en marcha.
+
+        `continuar` es el montaje que viene después de repasar el guion: sigue
+        en el mismo registro y suma al tiempo de las consultas.
+        """
+        if continuar:
+            peticion.segundos_previos = self._acumulado
+            self._al_registrar("")
+        else:
+            self.registro.clear()
+            self._acumulado = 0.0
+            peticion.segundos_previos = 0.0
         self.ultima_salida = None
         self._t_inicio = time.monotonic()
         self._reloj.start()
@@ -1801,13 +1831,15 @@ class Ventana(QMainWindow):
         for senal in (self.trabajador.terminado, self.trabajador.fallo, self.trabajador.detenido):
             senal.connect(self.hilo.quit)
         self.hilo.finished.connect(self._al_acabar_hilo)
-        self._marcar("Inicio")
+        self._marcar("Reanudado" if continuar else "Inicio")
         self.hilo.start()
 
     def _marcar(self, etiqueta: str, total: str = "") -> None:
         """Una línea del registro con la fecha y la hora: inicio o fin."""
         ahora = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
         extra = f" · Tiempo total: {total}" if total else ""
+        if etiqueta == "Reanudado":
+            extra = " · El tiempo de repasar el guion no cuenta"
         self._al_registrar(f"{etiqueta}: {ahora}{extra}")
 
     def cancelar(self) -> None:
@@ -1868,8 +1900,12 @@ class Ventana(QMainWindow):
     @Slot(dict)
     def _al_terminar(self, resultado: dict[str, Any]) -> None:
         self.barra.setVisible(False)
-        total = self._parar_reloj()
         tarea = resultado.get("tarea")
+        if tarea == "para_repasar":
+            self._pausar_reloj()  # el repaso no cuenta; las consultas sí
+            total = ""
+        else:
+            total = self._parar_reloj()
 
         if tarea == "crear_plantilla":
             self.recargar_plantillas()
@@ -1908,7 +1944,7 @@ class Ventana(QMainWindow):
             self._marcar("Fin", total)
             self._al_registrar(
                 f"✓ {salida.name} · {resultado.get('diapositivas', 0)} diapositivas · "
-                f"plantilla «{resultado.get('plantilla', '')}» · {resultado.get('segundos', 0)} s"
+                f"plantilla «{resultado.get('plantilla', '')}» · {total}"
             )
             self._al_registrar(f"  {salida.parent}")
             self._al_registrar(f"  {resultado.get('uso', '')}")
@@ -1937,7 +1973,11 @@ class Ventana(QMainWindow):
             self._al_registrar(f"  {resultado['uso']}")
         if resultado.get("coste"):
             self._al_registrar(f"  {resultado['coste']}")
-        self._poner_estado(f"Guion listo · {diapositivas} diapositivas · a repasar", "acento")
+        self._poner_estado(
+            f"Guion listo · {diapositivas} diapositivas · a repasar · "
+            f"consultas: {self._tiempo(self._acumulado)}",
+            "acento",
+        )
 
     def _repasar_guion(self, resultado: dict[str, Any]) -> None:
         """Abre el panel de repaso y, si se acepta, monta el guion corregido."""
@@ -1962,7 +2002,7 @@ class Ventana(QMainWindow):
             self._al_registrar("■ Repaso cancelado. No se ha montado ninguna presentación.")
             if isinstance(resultado.get("guion"), Path):
                 self._al_registrar(f"  El guion sigue en {resultado['guion']}")
-            self._poner_estado("Repaso cancelado", "aviso")
+            self._poner_estado(f"Repaso cancelado · tiempo total {self._parar_reloj()}", "aviso")
             return
 
         if self._ocupado():
@@ -1976,7 +2016,7 @@ class Ventana(QMainWindow):
         peticion.parar_en_guion = False
         peticion.guion_objeto = dialogo.guion_repasado()
         peticion.pdf = Path(pdf_texto).expanduser() if pdf_texto else None
-        self._arrancar(peticion, "Montando la presentación")
+        self._arrancar(peticion, "Montando la presentación", continuar=True)
 
     @Slot(str)
     def _al_fallar(self, mensaje: str) -> None:

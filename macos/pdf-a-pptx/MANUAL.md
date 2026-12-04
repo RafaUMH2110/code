@@ -244,6 +244,12 @@ total», también si se cancela o falla. Mientras convierte, la línea de estado
 («Lote 1/2 (págs. 1-12) · 1 min 05 s») y al terminar deja el total («Listo · 12
 diapositivas · tiempo total 1 min 05 s»).
 
+Con *Repasar el guion antes de montar*, la conversión se parte en dos: las
+consultas al modelo y, después de revisar, el montaje. El tiempo que pasas
+revisando **no cuenta**; el de las consultas **se conserva** y se suma al del
+montaje. El registro sigue en el mismo sitio y la segunda parte empieza con
+«Reanudado: fecha y hora». El historial anota ese mismo total.
+
 **Al terminar**, se encienden *Abrir presentación* y *Mostrar en el Finder*. Si
 tienes puesta la preferencia correspondiente, la presentación se abre sola.
 

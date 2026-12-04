@@ -64,6 +64,9 @@ class Peticion:
     historial: bool = True
     cache: bool = True  # reutilizar y guardar lo ya generado
     modo_lote: bool = False  # mandar por la Batch API: mitad de precio, sin prisa
+    # Segundos ya gastados en consultas antes de montar: al repasar el guion la
+    # conversión se parte en dos, y el tiempo del repaso no cuenta.
+    segundos_previos: float = 0.0
     # Bloques temáticos decididos antes de generar (ver DialogoBloques).
     bloques: list[str] = field(default_factory=list)
     # Decisiones de la galería de figuras, por huella (ver galeria.py).
@@ -257,7 +260,9 @@ class Trabajador(QObject):
                 resultado = self._montar_repasado()
             else:
                 resultado = self._convertir()
-            resultado["segundos"] = round(time.monotonic() - comienzo)
+            resultado["segundos"] = round(
+                time.monotonic() - comienzo + self.peticion.segundos_previos
+            )
             self.terminado.emit(resultado)
         except nucleo.Cancelado:
             self.detenido.emit()
@@ -434,7 +439,9 @@ class Trabajador(QObject):
 
     def _segundos(self) -> float:
         """Lo que ha durado el trabajo, si alguien apuntó cuándo empezó."""
-        return time.monotonic() - self._inicio if self._inicio else 0.0
+        if not self._inicio:
+            return 0.0
+        return time.monotonic() - self._inicio + self.peticion.segundos_previos
 
     def _crear_plantilla(self) -> dict[str, Any]:
         """Deduce una plantilla a partir de una presentación existente."""
