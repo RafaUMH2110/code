@@ -410,6 +410,37 @@ todas daría avisos de combinaciones que nunca se ven juntas.
 
 ---
 
+## 9 terdecies. El vocabulario de la interfaz: lo que se lee y lo que se envía
+
+`vocabulario.py` guarda, en un solo sitio, los textos de los desplegables y el valor que
+cada uno manda al motor: se lee «Medium» y viaja `medium`, se lee «Documento · el modelo
+ve las figuras» y viaja `documento`. Antes la lista de esfuerzos estaba copiada en
+`ventana.py` y en `dialogos.py`, y las etiquetas de los modos vivían sueltas en un `dict`
+de la ventana: tocar una de las dos caras dejaba la otra atrás.
+
+Tres funciones y ya: `llenar(combo, pares)` carga el desplegable, `elegir(combo, valor)`
+selecciona por valor **o** por etiqueta y sin distinguir mayúsculas —hace falta porque en
+los ajustes guardados antes de este cambio hay un `medium` donde ahora se lee «Medium»—, y
+`valor(combo)` devuelve lo que hay que enviar. En un desplegable que se puede escribir,
+`valor()` devuelve lo escrito, que es lo que permite que «Idioma» ofrezca *Español* e
+*Inglés* y acepte igualmente «Valenciano».
+
+La regla de la casa está escrita ahí arriba: **todo texto que lee el usuario empieza por
+mayúscula**. Las excepciones son los identificadores literales (`claude-sonnet-5-5`,
+`sk-ant-…`) y los nombres de plantilla, que el propio programa obliga a escribir en
+minúsculas y con guiones. La prueba 21 recorre todos los `placeholderText` de la ventana y
+falla si alguno empieza por minúscula, así que la regla se mantiene sola.
+
+**Los perfiles tienen dos nombres.** El que escribió el usuario («SCTR») vive dentro del
+JSON y es el que se enseña; el del fichero (`sctr.json`) va en minúsculas y con guiones
+porque tiene que valer como nombre de fichero y como argumento de `--perfil`. Las tildes se
+reducen a su letra de base antes de limpiar (`Año Técnico` → `ano-tecnico`), porque el
+filtro anterior las tiraba y dejaba agujeros: `t-cnico`. `perfiles_disponibles()` devuelve
+el nombre de dentro y `cargar_perfil()` acepta los dos, así que la lista, la línea de
+órdenes y el botón de borrar siguen hablando del mismo perfil.
+
+---
+
 ## 10. Pruebas
 
 No hay pruebas con `pytest` dentro de esta carpeta: se reutiliza el cliente de API simulado de `pruebas/probar.py` (en la raíz del repositorio de pruebas, fuera de este repositorio de código), que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales. La tarea **«Ejecutar las pruebas (motor + app)»** lo lanza.

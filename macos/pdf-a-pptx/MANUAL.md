@@ -158,7 +158,7 @@ resultado dependerá de lo legible que esté.
 
 | Campo | Qué hace |
 |---|---|
-| **Idioma** | En el que se redacta. Puede no ser el del PDF. |
+| **Idioma** | En el que se redacta; puede no ser el del PDF. Desplegable con *Español* e *Inglés*; con **Otro…** se escribe cualquier otro. |
 | **Público** | Cambia el nivel de detalle y el vocabulario: «alumnado de primero», «profesionales del sector», «jurado de un TFG». |
 | **Tono** | «docente, claro y concreto», «divulgativo», «técnico y seco». |
 | **Encargo** | Instrucción libre para *esta* presentación: «define cada término la primera vez», «no uses ejemplos de automoción». Se añade al final del prompt, donde más pesa, y manda sobre el resto si algo se contradice. |
@@ -188,7 +188,7 @@ Y cuatro casillas:
 |---|---|
 | **Clave** | Qué cuenta paga esto. Solo aparece si tienes más de una (§2.2). |
 | **Modelo** | Cuál de los cinco. El desplegable dice para qué va bien cada uno; se puede escribir otro a mano. |
-| **Esfuerzo** | Cuánto piensa antes de responder: `low`…`max`. En los modelos 5.x sustituye a `temperature`, que la API eliminó. |
+| **Esfuerzo** | Cuánto piensa antes de responder: de *Low* a *Max*. En los modelos 5.x sustituye a `temperature`, que la API eliminó. En la orden equivalente y en el script va en minúscula (`--effort high`). |
 | **Máx. tokens** | Tope de salida por llamada. Debajo se dice cuánto admite el modelo elegido y lo que cuesta; si te pasas, se ajusta solo. |
 | **Lectura** | `auto` (decide el programa), `documento` (el modelo ve las figuras y las explica) o `texto` (solo el texto, más barato). |
 | **Páginas por lote** | Cuántas van en cada llamada. Menos páginas = más detalle y más llamadas. |
@@ -474,6 +474,12 @@ afinar con el editor.
 Fila **Perfil** del panel *Contenido*. Guarda juntos **público, tono y encargo**,
 que es lo que se repite de una clase a otra. *Guardar…* crea uno con los valores
 actuales; elegirlo en el desplegable los pone de vuelta.
+
+El nombre se ve **tal y como lo escribas**: si guardas «SCTR», en la lista pone
+*SCTR*. El fichero sí va en minúsculas y con guiones (`sctr.json`), porque es lo
+que admite `--perfil` en la línea de órdenes; las tildes se reducen a su letra de
+base, así que «Año Técnico» se guarda en `ano-tecnico.json`. Volver a guardar con
+el mismo nombre actualiza ese perfil, no crea otro.
 
 ---
 

@@ -11,6 +11,7 @@ Aplicación de escritorio en **PySide6/Qt 6** que envuelve el motor de [`pdf-a-p
 | Trabajo en segundo plano | `trabajador.py` (`QThread`, cancelable; también el rehacer de una diapositiva) |
 | Preferencias y clave de API | `ajustes.py` (`QSettings` + Llavero de macOS) |
 | Colores y tema | `estilo.py` (derivados de la paleta del sistema: claro y oscuro) |
+| Textos de la interfaz | `vocabulario.py` (lo que se lee en cada desplegable y el valor que viaja al motor) |
 | Empaquetado | PyInstaller, vía `construir_app.sh` |
 
 ## Arranque rápido (VS Code)
@@ -66,6 +67,7 @@ pdf-a-pptx/
 ├── trabajador.py               ← QThread que ejecuta el motor sin congelar la interfaz
 ├── ajustes.py                   ← QSettings + Llavero de macOS
 ├── estilo.py                     ← colores con contraste comprobado, claro y oscuro
+├── vocabulario.py                 ← los textos de los desplegables, y qué valor envía cada uno
 ├── motor/
 │   ├── pdf_a_pptx.py             ← copia del motor (ver convención arriba)
 │   ├── __init__.py                 ← reexporta lo que usa la app

@@ -34,10 +34,10 @@ from PySide6.QtWidgets import (
 
 import ajustes as aj
 import estilo
+import vocabulario as voc
 from motor import MODELOS
 from motor import pdf_a_pptx as nucleo
 
-NIVELES_EFFORT = ["low", "medium", "high", "xhigh", "max"]
 
 
 class CampoCarpeta(QWidget):
@@ -229,8 +229,8 @@ class DialogoPreferencias(QDialog):
         self.modelo.setCurrentText(str(self.ajustes.obtener("modelo")))
 
         self.effort = QComboBox()
-        self.effort.addItems(NIVELES_EFFORT)
-        self.effort.setCurrentText(str(self.ajustes.obtener("effort")))
+        voc.llenar(self.effort, voc.ESFUERZOS)
+        voc.elegir(self.effort, str(self.ajustes.obtener("effort")))
 
         self.max_tokens = QSpinBox()
         self.max_tokens.setSingleStep(1000)
@@ -358,7 +358,7 @@ class DialogoPreferencias(QDialog):
                 "autor_email": self.autor_email.text().strip(),
                 "autor_leyenda": self.autor_leyenda.text().strip(),
                 "modelo": self.modelo.currentText().strip(),
-                "effort": self.effort.currentText(),
+                "effort": voc.valor(self.effort),
                 "max_tokens": self.max_tokens.value(),
                 "abrir_al_terminar": self.abrir_al_terminar.isChecked(),
             }
@@ -384,7 +384,7 @@ class DialogoNuevaPlantilla(QDialog):
         fila.addWidget(examinar)
 
         self.nombre = QLineEdit()
-        self.nombre.setPlaceholderText("mi-estilo")
+        self.nombre.setPlaceholderText("mi-estilo  (en minúsculas y con guiones)")
         self.nombre.setMinimumWidth(240)
         self.nombre.setMaximumWidth(320)
 
