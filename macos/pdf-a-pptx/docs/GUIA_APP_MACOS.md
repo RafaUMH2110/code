@@ -276,6 +276,29 @@ con el número de bloques lo desbordaría en cuanto se usen cinco o seis.
 
 ---
 
+## 9 octies. El cierre de una conversión vive en `_montar()`
+
+El documento de preguntas y el apunte del historial se escriben en
+`Trabajador._montar()`, no en `_convertir()`. No es casualidad: hay **tres** caminos que
+acaban en un `.pptx` —la conversión entera, el guion repasado en el panel y la
+reconstrucción desde un JSON—, y los tres pasan por `_montar()`. Puesto en cada uno, el
+siguiente camino que se añada se quedaría sin anotar y nadie lo notaría hasta echar de
+menos una línea en el historial.
+
+De ahí también `self._inicio` y `self._paginas` como estado del trabajador: `_montar()`
+no recibe el `InfoPdf`, y arrastrarlo hasta allí por tres firmas distintas solo para dos
+números sería peor.
+
+En el motor, `anotar_conversion()` toma el nombre del PDF de la propia `Config` por el
+mismo motivo: así la puede llamar cualquiera sin un `InfoPdf` a mano.
+
+**El historial nunca interrumpe una conversión.** Si el fichero no se puede escribir
+—carpeta de solo lectura, disco lleno—, `anotar_en_historial()` lo registra en el log de
+depuración y devuelve `None`. El trabajo ya está hecho y guardado; perder el apunte es
+molesto, perder la presentación sería inaceptable.
+
+---
+
 ## 10. Pruebas
 
 No hay pruebas con `pytest` dentro de esta carpeta: se reutiliza el cliente de API simulado de `pruebas/probar.py` (en la raíz del repositorio de pruebas, fuera de este repositorio de código), que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales. La tarea **«Ejecutar las pruebas (motor + app)»** lo lanza.

@@ -5,7 +5,7 @@ Aplicación de escritorio en **PySide6/Qt 6** que envuelve el motor de [`pdf-a-p
 | | |
 |---|---|
 | Motor | copia propia en `motor/pdf_a_pptx.py` (ver [convenciones](#convención-app-autocontenida)) |
-| Interfaz | `ventana.py` (ventana y menús) + `dialogos.py` (preferencias, nueva plantilla, acerca de) + `repaso.py` (repaso del guion) + `galeria.py` (figuras del PDF) |
+| Interfaz | `ventana.py` (ventana y menús) + `dialogos.py` (preferencias, nueva plantilla, bloques, historial, acerca de) + `repaso.py` (repaso del guion) + `galeria.py` (figuras del PDF) |
 | Trabajo en segundo plano | `trabajador.py` (`QThread`, cancelable; también el rehacer de una diapositiva) |
 | Preferencias y clave de API | `ajustes.py` (`QSettings` + Llavero de macOS) |
 | Colores y tema | `estilo.py` (derivados de la paleta del sistema: claro y oscuro) |
@@ -33,6 +33,8 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 - Con «Repasar el guion antes de montar», en cuanto el modelo termina se abre el guion diapositiva a diapositiva: editar título, subtítulo, puntos (con su nivel), remate y notas, cambiar el tipo, reordenar, duplicar, borrar o decidir que una no lleve figura. Lo que salga de ahí se monta **sin volver a llamar a la API**.
 - Las cifras y siglas que no aparecen en la página de origen salen marcadas con ⚠ en ese panel, junto a la diapositiva donde mirarlas, y las páginas que el modelo se haya saltado se vuelven a pedir solas.
 - «Rehacer esta…» pide otra versión de una diapositiva suelta, diciendo qué cambiar (más concreta, con menos texto, otro titular… o con tus palabras). Es una llamada corta: solo viaja su página, no el documento entero.
+- La fila «Repaso» añade preguntas de repaso al final del `.pptx`, en un `.md` aparte o las dos cosas. Salen del guion ya escrito, no del PDF, y la respuesta va a las notas del ponente, nunca a la diapositiva.
+- **Archivo → Historial de conversiones…** (`Ctrl+Shift+H`) enseña qué se convirtió, con qué modelo, cuánto costó y dónde quedó, con el total del mes; doble clic en una fila abre su carpeta.
 - Permite generar solo el guion (JSON) para revisarlo antes de gastar tokens montando el `.pptx`, y luego construir desde ese guion sin volver a llamar a la API.
 - Crea plantillas nuevas deduciéndolas de una presentación `.pptx` existente (*Plantillas → Crear desde una presentación…*).
 - Guarda la clave de la API de Anthropic en el **Llavero de macOS** (nunca en las preferencias ni en disco en claro).

@@ -58,6 +58,7 @@ import ajustes as aj
 import estilo
 from dialogos import (
     DialogoBloques,
+    DialogoHistorial,
     DialogoNuevaPlantilla,
     DialogoPreferencias,
     mostrar_acerca_de,
@@ -501,6 +502,33 @@ class Ventana(QMainWindow):
         estilo.atenuar(self.resumen_bloques)
         formulario.addRow("Bloques:", self._con_boton(self.resumen_bloques, self.boton_bloques))
 
+        self.spin_preguntas = QSpinBox()
+        self.spin_preguntas.setRange(0, 5)
+        self.spin_preguntas.setSpecialValueText("ninguna")
+        self.spin_preguntas.setSuffix(" por bloque")
+        self.spin_preguntas.setToolTip(
+            "Preguntas de repaso sobre lo que dice el guion, no sobre todo el PDF.\n"
+            "La respuesta va a las notas del ponente, nunca a la diapositiva."
+        )
+        self.combo_preguntas = QComboBox()
+        for valor, nombre in (
+            ("diapositivas", "al final del .pptx"),
+            ("documento", "en un .md aparte"),
+            ("ambos", "las dos cosas"),
+        ):
+            self.combo_preguntas.addItem(nombre, valor)
+        self.combo_preguntas.setEnabled(False)
+        self.spin_preguntas.valueChanged.connect(
+            lambda n: self.combo_preguntas.setEnabled(bool(n))
+        )
+        fila_preguntas = QHBoxLayout()
+        fila_preguntas.setContentsMargins(0, 0, 0, 0)
+        fila_preguntas.addWidget(self.spin_preguntas)
+        fila_preguntas.addWidget(self.combo_preguntas, 1)
+        caja_preguntas = QWidget()
+        caja_preguntas.setLayout(fila_preguntas)
+        formulario.addRow("Repaso:", caja_preguntas)
+
         self.casilla_notas = QCheckBox("Notas del ponente")
         self.casilla_indice = QCheckBox("Diapositiva de índice")
         self.casilla_cierre = QCheckBox("Diapositiva de cierre")
@@ -688,6 +716,10 @@ class Ventana(QMainWindow):
         archivo.addAction(self._accion("Mostrar el resultado en el Finder", self.mostrar_en_finder))
         archivo.addSeparator()
         archivo.addAction(
+            self._accion("Historial de conversiones…", self.ver_historial, "Ctrl+Shift+H")
+        )
+        archivo.addSeparator()
+        archivo.addAction(
             self._accion("Preferencias…", self.preferencias, "Ctrl+,", QAction.MenuRole.PreferencesRole)
         )
         archivo.addAction(self._accion("Salir", self.close, "Ctrl+Q", QAction.MenuRole.QuitRole))
@@ -787,6 +819,8 @@ class Ventana(QMainWindow):
         self.campo_paginas.textChanged.connect(self._actualizar_prevision)
         for spin in (self.spin_tokens, self.spin_lote, self.spin_diapositivas):
             spin.valueChanged.connect(self._actualizar_prevision)
+        self.spin_preguntas.valueChanged.connect(self._programar_guardado)
+        self.combo_preguntas.currentIndexChanged.connect(self._programar_guardado)
 
     def _al_cambiar_clave(self, *_) -> None:
         if not self._cargando:
@@ -833,6 +867,10 @@ class Ventana(QMainWindow):
         self.campo_instrucciones.setPlainText(str(a.obtener("instrucciones")))
         self.casilla_guion.setChecked(bool(a.obtener("guardar_guion")))
         self.casilla_repaso.setChecked(bool(a.obtener("repasar_guion")))
+        self.spin_preguntas.setValue(int(a.obtener("preguntas") or 0))
+        destino = str(a.obtener("preguntas_destino") or "diapositivas")
+        posicion = self.combo_preguntas.findData(destino)
+        self.combo_preguntas.setCurrentIndex(max(0, posicion))
         self._cargar_color(str(a.obtener("color")), bool(a.obtener("usar_color")))
         self._cargando = False
 
@@ -860,6 +898,8 @@ class Ventana(QMainWindow):
                 "perfil": self.combo_perfil.currentText(),
                 "guardar_guion": self.casilla_guion.isChecked(),
                 "repasar_guion": self.casilla_repaso.isChecked(),
+                "preguntas": self.spin_preguntas.value(),
+                "preguntas_destino": str(self.combo_preguntas.currentData() or "diapositivas"),
                 "plantilla": self._plantilla_elegida(),
                 "paginas": self.campo_paginas.text().strip(),
                 "usar_color": self.casilla_color.isChecked(),
@@ -970,6 +1010,10 @@ class Ventana(QMainWindow):
         self.figuras_excluidas = dialogo.excluidas()
         self.figuras_elegidas = dialogo.elegidas()
         self._contar_figuras_elegidas()
+
+    def ver_historial(self) -> None:
+        """Abre el historial de conversiones."""
+        DialogoHistorial(self).exec()
 
     def elegir_bloques(self) -> None:
         """Abre el diálogo de bloques temáticos y guarda lo que se decida."""
@@ -1421,6 +1465,8 @@ class Ventana(QMainWindow):
             figuras_hueco=self.casilla_hueco.isChecked() and self.casilla_figuras.isChecked(),
             parar_en_guion=self.casilla_repaso.isChecked(),
             bloques=list(self.bloques),
+            preguntas=self.spin_preguntas.value(),
+            preguntas_destino=str(self.combo_preguntas.currentData() or "diapositivas"),
             figuras_excluidas=set(self.figuras_excluidas),
             figuras_elegidas=dict(self.figuras_elegidas),
             instrucciones=self.campo_instrucciones.toPlainText().strip(),

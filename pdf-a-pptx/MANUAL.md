@@ -22,11 +22,13 @@ El [README](README.md) es la referencia breve; este manual explica el día a dí
 10. Los cinco tipos de diapositiva
 11. Editar el guion a mano
 11 bis. Rehacer una diapositiva que no convence
+11 ter. Preguntas de repaso
 12. Plantillas de diseño
 13. Crear una plantilla a partir de una presentación tuya
 14. Personalizar lo que no está en la plantilla
 15. Coste y consumo de tokens
 15 bis. Lo que el script repasa solo: páginas perdidas y cifras
+15 ter. El historial: qué convertí y cuánto llevo este mes
 16. Qué revisar siempre antes de usar la presentación
 17. Problemas frecuentes
 18. Limitaciones conocidas
@@ -482,6 +484,36 @@ El guion se reescribe en su sitio, con esa diapositiva cambiada y el resto intac
 
 ---
 
+## 11 ter. Preguntas de repaso
+
+Tres o cuatro por bloque, al final de la presentación o en un documento aparte. En la app,
+la fila **Repaso** del apartado Contenido; en consola, `--preguntas 3`.
+
+Lo importante es de dónde salen: **del guion ya escrito, no del PDF**. Si algo estaba en
+el documento pero no se contó en clase, no se pregunta. Es el fallo que arruina un repaso.
+
+Cada pregunta lleva cuatro opciones y una sola correcta, con las tres falsas verosímiles
+—errores que de verdad se cometen, no absurdos—. Cuando algo se entiende mejor razonándolo
+que eligiendo, la pregunta sale abierta, para lanzarla en clase.
+
+**La respuesta no se proyecta.** Va a las notas del ponente, con su justificación. Una
+diapositiva que enseña la pregunta y la respuesta a la vez no sirve para preguntar nada.
+
+Dónde acaban, según el desplegable de al lado:
+
+| Destino | Qué hace |
+|---|---|
+| al final del `.pptx` | Un separador «Preguntas de repaso» y una diapositiva por pregunta |
+| en un `.md` aparte | Enunciados arriba, respuestas al final, junto al `.pptx` |
+| las dos cosas | Lo uno y lo otro |
+
+El `.md` es Markdown corriente: se sube tal cual a isa.umh.es o a GitHub Pages.
+
+Las preguntas se guardan también en el JSON del guion, así que si generas solo el guion y
+montas después, siguen ahí.
+
+---
+
 ## 12. Plantillas de diseño
 
 Una plantilla es un **fichero JSON con el aspecto** de la presentación. Decide los colores,
@@ -722,6 +754,34 @@ aquí*. Se desactiva con `--sin-verificar`.
 Las siglas corrientes (PDF, IA, UE…) no se comprueban, y las demás se buscan en todo el
 documento sin distinguir mayúsculas: el objetivo es que cuando salga un aviso, merezca la
 pena leerlo.
+
+---
+
+## 15 ter. El historial: qué convertí y cuánto llevo este mes
+
+Cada conversión deja una línea anotada. En la app, **Archivo → Historial de
+conversiones…** (`Ctrl+Shift+H`); en consola, `--historial`:
+
+```
+  Fecha            PDF                           Modelo               Diap.     Coste
+  2026-12-04 09:58 TranspSCTR_Procesos.pdf       sonnet-5-5              18    0,17 $
+  2026-12-03 18:22 GRAFCET_tema3.pdf             opus-5                  11    0,41 $
+
+Este mes (2026-12): 3 conversión(es), 0,59 $.
+```
+
+Doble clic en una fila abre la carpeta donde quedó esa presentación, que al cabo de un
+cuatrimestre es lo que uno busca de verdad.
+
+El fichero es `historial.jsonl`, junto a las plantillas. Una línea JSON por conversión, y
+solo crece por el final: dos conversiones a la vez no se pisan, y una línea a medio
+escribir se salta sin perder las anteriores. Se guardan los 2.000 apuntes más recientes.
+
+Los costes son los de la tarifa del día de cada conversión: si Anthropic cambia precios,
+los apuntes viejos siguen diciendo lo que costaron entonces, que es lo correcto.
+
+Para no anotar una conversión concreta, `--sin-historial`. Para vaciarlo, el botón del
+diálogo o `--borrar-historial`; no se borra ninguna presentación, solo la lista.
 
 ---
 
