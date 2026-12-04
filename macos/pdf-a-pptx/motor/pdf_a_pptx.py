@@ -3216,6 +3216,9 @@ PREGUNTAS_POR_BLOQUE: Final[int] = 3
 MAX_PREGUNTAS: Final[int] = 40
 TITULO_PREGUNTAS: Final[str] = "Preguntas de repaso"
 
+# La salida estructurada no admite minItems/maxItems ni minimum/maximum (da un
+# 400): los límites —cuatro opciones, «correcta» entre 0 y 3— los pide el prompt
+# y los impone `convertir_preguntas`.
 ESQUEMA_PREGUNTAS: Final[dict[str, Any]] = {
     "type": "object",
     "properties": {
@@ -3225,16 +3228,11 @@ ESQUEMA_PREGUNTAS: Final[dict[str, Any]] = {
                 "type": "object",
                 "properties": {
                     "enunciado": {"type": "string"},
-                    "opciones": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "minItems": 0,
-                        "maxItems": 4,
-                    },
-                    "correcta": {"type": "integer", "minimum": 0, "maximum": 3},
+                    "opciones": {"type": "array", "items": {"type": "string"}},
+                    "correcta": {"type": "integer"},
                     "porque": {"type": "string"},
                     "bloque": {"type": "string"},
-                    "pagina": {"type": "integer", "minimum": 0},
+                    "pagina": {"type": "integer"},
                 },
                 "required": ["enunciado", "opciones", "correcta", "porque", "bloque", "pagina"],
                 "additionalProperties": False,
@@ -5791,7 +5789,7 @@ def convertir_preguntas(crudas: Any) -> list[Pregunta]:
         enunciado = normalizar_texto(item.get("enunciado"))
         if not enunciado:
             continue
-        opciones = [normalizar_texto(o) for o in item.get("opciones") or [] if normalizar_texto(o)]
+        opciones = [normalizar_texto(o) for o in item.get("opciones") or [] if normalizar_texto(o)][:4]
         correcta = int(item.get("correcta") or 0)
         if not 0 <= correcta < max(1, len(opciones)):
             correcta = 0
@@ -5802,7 +5800,7 @@ def convertir_preguntas(crudas: Any) -> list[Pregunta]:
                 correcta=correcta,
                 porque=normalizar_texto(item.get("porque")),
                 bloque=normalizar_texto(item.get("bloque")),
-                pagina=int(item.get("pagina") or 0),
+                pagina=max(0, int(item.get("pagina") or 0)),
             )
         )
     return preguntas
