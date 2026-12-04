@@ -28,6 +28,7 @@ from dialogos import (
 from repaso import DialogoRepaso
 from motor import ErrorDeUso
 from trabajador import Peticion, Trabajador
+from ventana_comun import en_hilo_principal
 
 
 class ConversionMixin:
@@ -262,14 +263,16 @@ class ConversionMixin:
         self.trabajador = Trabajador(peticion)
         self.trabajador.moveToThread(self.hilo)
         self.hilo.started.connect(self.trabajador.ejecutar)
-        self.trabajador.registro.connect(self._al_registrar)
-        self.trabajador.paso.connect(self._al_paso)
-        self.trabajador.terminado.connect(self._al_terminar)
-        self.trabajador.fallo.connect(self._al_fallar)
-        self.trabajador.detenido.connect(self._al_detener)
+        # Las ranuras están en una mezcla, no en un QObject: se fuerza el hilo
+        # principal (ver ventana_comun._Despachador).
+        en_hilo_principal(self.trabajador.registro, self._al_registrar)
+        en_hilo_principal(self.trabajador.paso, self._al_paso)
+        en_hilo_principal(self.trabajador.terminado, self._al_terminar)
+        en_hilo_principal(self.trabajador.fallo, self._al_fallar)
+        en_hilo_principal(self.trabajador.detenido, self._al_detener)
         for senal in (self.trabajador.terminado, self.trabajador.fallo, self.trabajador.detenido):
             senal.connect(self.hilo.quit)
-        self.hilo.finished.connect(self._al_acabar_hilo)
+        en_hilo_principal(self.hilo.finished, self._al_acabar_hilo)
         self._marcar("Reanudado" if continuar else "Inicio")
         self.hilo.start()
 

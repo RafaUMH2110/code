@@ -2040,12 +2040,52 @@ def _revisar_carpetas_opcionales() -> None:
     v2.close()
 
 
+def _revisar_ranuras_en_hilo_principal() -> None:
+    """Lo que emite el hilo de trabajo se ejecuta en el hilo principal (no toca widgets desde fuera)."""
+    import threading
+
+    from PySide6.QtCore import QObject, QThread, Signal
+
+    from ventana_comun import en_hilo_principal
+
+    print("\n27) Las señales del hilo de trabajo llegan al hilo principal")
+
+    class Emisor(QObject):
+        senal = Signal(str)
+
+        def emitir(self) -> None:
+            self.senal.emit("hola")
+
+    hilos: list[object] = []
+    recibido: list[str] = []
+
+    def al_recibir(texto: str) -> None:
+        hilos.append(threading.current_thread())
+        recibido.append(texto)
+
+    hilo = QThread()
+    emisor = Emisor()
+    emisor.moveToThread(hilo)
+    en_hilo_principal(emisor.senal, al_recibir)
+    hilo.started.connect(emisor.emitir)
+    hilo.start()
+    limite = time.time() + 5
+    while not recibido and time.time() < limite:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    hilo.quit()
+    hilo.wait()
+    comprobar(recibido == ["hola"], "la señal llega")
+    comprobar(bool(hilos) and hilos[0] is threading.main_thread(), "y se atiende en el hilo principal")
+
+
 _revisar_diagnostico()
 _revisar_interfaz()
 _revisar_dependencias_e_idioma()
 _revisar_estructura_de_la_ventana()
 _revisar_ayuda_y_carpetas()
 _revisar_carpetas_opcionales()
+_revisar_ranuras_en_hilo_principal()
 
 
 print()

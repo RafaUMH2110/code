@@ -21,7 +21,7 @@ from motor import pdf_a_pptx as nucleo
 from trabajador import ComprobadorClave
 
 
-from ventana_comun import SIN_PERFIL
+from ventana_comun import SIN_PERFIL, en_hilo_principal
 
 
 class PerfilesMixin:
@@ -79,9 +79,9 @@ class PerfilesMixin:
         self._comprobador = ComprobadorClave(clave)
         self._comprobador.moveToThread(self._hilo_clave)
         self._hilo_clave.started.connect(self._comprobador.ejecutar)
-        self._comprobador.terminado.connect(self._al_probar_clave)
+        en_hilo_principal(self._comprobador.terminado, self._al_probar_clave)
         self._comprobador.terminado.connect(self._hilo_clave.quit)
-        self._hilo_clave.finished.connect(self._al_acabar_prueba_clave)
+        en_hilo_principal(self._hilo_clave.finished, self._al_acabar_prueba_clave)
         self._hilo_clave.start()
 
     @Slot(bool, str)
