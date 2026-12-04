@@ -57,6 +57,7 @@ class Peticion:
     cierre: bool = True
     figuras: bool = False
     figuras_hueco: bool = False
+    extras: list[str] = field(default_factory=list)  # ver nucleo.EXTRAS
     preguntas: int = 0  # preguntas de repaso por bloque
     preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
     historial: bool = True
@@ -149,6 +150,7 @@ def configuracion_de(p: Peticion) -> nucleo.Config:
         figuras_elegidas=dict(p.figuras_elegidas),
         instrucciones=p.instrucciones,
         bloques=list(p.bloques),
+        extras=list(p.extras),
         preguntas=max(0, p.preguntas),
         preguntas_destino=p.preguntas_destino,
         historial=p.historial,
@@ -411,6 +413,9 @@ class Trabajador(QObject):
         if preguntas and cfg.preguntas_destino in ("documento", "ambos"):
             documento = nucleo.guardar_preguntas(guion, preguntas, salida)
             self.registro.emit(f"{len(preguntas)} preguntas de repaso en {documento.name}")
+
+        for extra in nucleo.guardar_extras(cfg, guion, salida):
+            self.registro.emit(f"También: {extra.name}")
 
         nucleo.anotar_conversion(cfg, guion, salida, self._segundos(), self._paginas)
         return salida

@@ -391,6 +391,8 @@ class Diapositiva:
     seccion: str = ""  # bloque al que pertenece; se usa como etiqueta (kicker)
     sin_figura: bool = False  # quien repasa el guion ha dicho que aquí no va figura
     figura: int = 0  # huella de la figura elegida a mano (0 = la que mejor puntúe)
+    figura_propia: str = ""  # ruta de una imagen del disco que sustituye a la del PDF
+    recorte: list[float] = field(default_factory=list)  # (x0, y0, x1, y1) de 0 a 1
     # Resultado de la verificación contra el PDF. No se guarda en el JSON del
     # guion: se recalcula, porque depende del documento y no de la diapositiva.
     avisos: list[str] = field(default_factory=list)
@@ -529,6 +531,8 @@ class Config:
     # Figura elegida a mano para una página: {página: huella}. Manda sobre la
     # puntuación automática, pero no sobre `Diapositiva.figura`.
     figuras_elegidas: dict[int, int] = field(default_factory=dict)
+    # Imagen propia que sustituye a la de una página: {página: ruta}.
+    figuras_propias: dict[int, str] = field(default_factory=dict)
     repesca: bool = REPESCAR_PAGINAS  # reintentar las páginas sin diapositiva
     verificar: bool = True  # contrastar cifras y siglas con el PDF de origen
     instrucciones: str = ""  # encargo libre que se añade al prompt
@@ -538,6 +542,7 @@ class Config:
     historial: bool = True  # anotar la conversión al terminar
     preguntas: int = 0  # preguntas de repaso por bloque (0 = ninguna)
     preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
+    extras: list[str] = field(default_factory=list)  # ver EXTRAS
     plantilla: Plantilla = field(default_factory=Plantilla)
     color: str = ""  # si se indica, sustituye al color principal de la plantilla
     guion_salida: Path | None = None
@@ -2428,6 +2433,91 @@ def catalogo_de_figuras(
     return encontradas
 
 
+# ── Figuras puestas a mano: la propia, y el recorte ──────────────────────────
+#
+# La detección automática acierta casi siempre, pero hay dos casos que no puede
+# resolver y que son justamente los que más molestan: la figura que uno tiene
+# en mejor calidad por otro lado, y la que sale bien pero con medio pie de foto
+# o un trozo de la página de al lado. Para eso están estas dos.
+
+# Lo que se acepta como figura propia. Pillow abre más formatos, pero python-pptx
+# no los inserta todos: esto es lo que seguro acaba bien en el .pptx.
+FORMATOS_PROPIOS: Final[tuple[str, ...]] = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff")
+MAX_MB_FIGURA_PROPIA: Final[float] = 25.0
+
+
+def cargar_figura_propia(ruta: Path | str) -> bytes:
+    """
+    Lee una imagen del disco y la deja lista para meterla en una diapositiva.
+
+    Se normaliza a PNG y se reduce si viene enorme, igual que las figuras
+    extraídas del PDF: una foto de 6.000 píxeles de ancho engorda el .pptx
+    varios megas sin verse mejor proyectada.
+    """
+    origen = Path(ruta).expanduser()
+    if not origen.is_file():
+        raise ErrorDeUso(f"No encuentro la imagen: {origen}")
+    if origen.suffix.lower() not in FORMATOS_PROPIOS:
+        admitidos = ", ".join(FORMATOS_PROPIOS)
+        raise ErrorDeUso(f"«{origen.suffix}» no es un formato de imagen admitido ({admitidos}).")
+    megas = origen.stat().st_size / 1_048_576
+    if megas > MAX_MB_FIGURA_PROPIA:
+        raise ErrorDeUso(
+            f"La imagen ocupa {megas:.0f} MB, demasiado para una diapositiva "
+            f"(el tope son {MAX_MB_FIGURA_PROPIA:.0f} MB)."
+        )
+
+    datos = origen.read_bytes()
+    Image = _pillow()
+    if Image is None:
+        return datos  # sin Pillow se mete tal cual: python-pptx se apaña
+    try:
+        with Image.open(io.BytesIO(datos)) as original:
+            img = original.convert("RGB") if original.mode not in ("RGB", "L") else original.copy()
+            if img.width > FIGURA_ANCHO_MAXIMO_PX:
+                alto = round(img.height * FIGURA_ANCHO_MAXIMO_PX / img.width)
+                img = img.resize((FIGURA_ANCHO_MAXIMO_PX, alto), Image.LANCZOS)
+            memoria = io.BytesIO()
+            img.save(memoria, format="PNG", optimize=True)
+            return memoria.getvalue()
+    except Exception as exc:  # noqa: BLE001 - un fichero con extensión mentirosa
+        raise ErrorDeUso(f"No he podido leer la imagen «{origen.name}»: {exc}") from exc
+
+
+def recortar_imagen(datos: bytes, recorte: Sequence[float]) -> bytes:
+    """
+    Aplica un recorte a una imagen ya cargada.
+
+    El recorte va en proporciones de 0 a 1 (x0, y0, x1, y1), no en píxeles: así
+    sigue valiendo aunque la figura se vuelva a extraer a otra resolución, que
+    es justo lo que pasa al reabrir un guion guardado.
+    """
+    if len(recorte) != 4:
+        return datos
+    x0, y0, x1, y1 = (max(0.0, min(1.0, float(v))) for v in recorte)
+    if x1 - x0 < 0.02 or y1 - y0 < 0.02:
+        return datos  # un recorte de dos píxeles es un clic, no una intención
+    Image = _pillow()
+    if Image is None:
+        return datos
+    try:
+        with Image.open(io.BytesIO(datos)) as original:
+            img = original.convert("RGB") if original.mode not in ("RGB", "L") else original.copy()
+            caja = (
+                round(x0 * img.width),
+                round(y0 * img.height),
+                round(x1 * img.width),
+                round(y1 * img.height),
+            )
+            img = img.crop(caja)
+            memoria = io.BytesIO()
+            img.save(memoria, format="PNG", optimize=True)
+            return memoria.getvalue()
+    except Exception as exc:  # noqa: BLE001 - el recorte nunca debe tumbar el montaje
+        log.debug("No he podido recortar la figura: %s", exc)
+        return datos
+
+
 def imagen_de_pagina(
     ruta: Path,
     pagina: int,
@@ -2435,6 +2525,8 @@ def imagen_de_pagina(
     usadas: set[int] | None = None,
     excluidas: set[int] | None = None,
     preferida: int | None = None,
+    propia: str = "",
+    recorte: Sequence[float] = (),
 ) -> bytes | None:
     """
     Mejor figura de una página, en PNG, o None si no hay ninguna aprovechable.
@@ -2446,7 +2538,15 @@ def imagen_de_pagina(
     `excluidas` son las que se han descartado a mano en la galería: no se usan
     nunca. `preferida` es la huella de la que se ha elegido a mano para esta
     diapositiva o esta página, y se mira antes que la puntuación automática.
+
+    `propia` es la ruta de una imagen del disco que sustituye a la del PDF: si
+    está, no se mira el documento siquiera. `recorte` recorta lo que salga, en
+    proporciones de 0 a 1.
     """
+    if propia:
+        datos = cargar_figura_propia(propia)
+        return recortar_imagen(datos, recorte) if recorte else datos
+
     candidatas = figuras_de_pagina(ruta, pagina, contrasena)
     if preferida:
         candidatas = sorted(
@@ -2467,7 +2567,7 @@ def imagen_de_pagina(
             figura.alto,
             f" · {figura.rotulo}" if figura.rotulo else "",
         )
-        return figura.datos
+        return recortar_imagen(figura.datos, recorte) if recorte else figura.datos
     return None
 
 
@@ -3004,6 +3104,136 @@ def preguntas_a_markdown(guion: Guion, preguntas: Sequence[Pregunta]) -> str:
     return "\n".join(lineas).rstrip() + "\n"
 
 
+# ── Un guion, varias salidas ─────────────────────────────────────────────────
+#
+# La conversión ya ha pagado lo caro —entender el PDF y redactar—; sacar de ahí
+# dos documentos más no cuesta ni una llamada. Son dos, con públicos distintos:
+#
+#   · El guion de clase: para quien expone. Lleva las notas del ponente en
+#     primer plano y la página del PDF de la que sale cada diapositiva, para
+#     poder volver al original mientras se prepara.
+#   · El resumen: para quien asistió. Lo que se dijo, sin las notas, en
+#     Markdown corriente para subirlo tal cual a una web.
+
+EXTRAS: Final[dict[str, str]] = {
+    "guion-clase": "guion de clase, con las notas del ponente",
+    "resumen": "resumen en Markdown de lo expuesto",
+}
+
+
+def guion_de_clase(guion: Guion) -> str:
+    """
+    El guion para quien expone: cada diapositiva con sus notas y su página.
+
+    Pensado para imprimirlo o tenerlo al lado: lo primero de cada apartado es
+    lo que hay que decir, no lo que se proyecta, que ya se está viendo.
+    """
+    lineas = [f"# {guion.titulo}"]
+    if guion.subtitulo:
+        lineas.append(f"*{guion.subtitulo}*")
+    if guion.origen:
+        lineas.append(f"\nGuion de clase · a partir de *{guion.origen}*")
+    lineas.append("")
+
+    numero = 0
+    for d in guion.diapositivas:
+        if d.tipo == "seccion":
+            lineas += ["", f"## {d.titulo}", ""]
+            continue
+        numero += 1
+        pagina = f" · pág. {d.pagina}" if d.pagina else ""
+        lineas.append(f"### {numero}. {d.titulo}{pagina}")
+        if d.subtitulo:
+            lineas.append(f"*{d.subtitulo}*")
+        lineas.append("")
+        if d.notas:
+            lineas += [f"> {linea}" for linea in d.notas.splitlines()]
+            lineas.append("")
+        else:
+            lineas += ["> *(sin notas)*", ""]
+        if d.puntos:
+            lineas.append("En pantalla:")
+            for punto in d.puntos:
+                lineas.append(f"{'  ' * punto.nivel}- {punto.texto}")
+            lineas.append("")
+        if d.remate:
+            lineas += [f"**{d.remate}**", ""]
+
+    if guion.cierre_puntos:
+        lineas += ["", f"## {guion.cierre_titulo or 'Para recordar'}", ""]
+        lineas += [f"- {p}" for p in guion.cierre_puntos]
+        lineas.append("")
+    return "\n".join(lineas).rstrip() + "\n"
+
+
+def guion_a_markdown(guion: Guion) -> str:
+    """
+    El resumen de lo expuesto, para quien asistió: sin notas ni páginas.
+
+    Markdown corriente, para subirlo tal cual a isa.umh.es o a GitHub Pages.
+    """
+    lineas = [f"# {guion.titulo}"]
+    if guion.subtitulo:
+        lineas.append(f"*{guion.subtitulo}*")
+    lineas.append("")
+
+    if guion.indice:
+        lineas.append("## Contenido")
+        lineas += [f"{i}. {x}" for i, x in enumerate(guion.indice, 1)]
+        lineas.append("")
+
+    for d in guion.diapositivas:
+        if d.tipo == "seccion":
+            lineas += ["", f"## {d.titulo}", ""]
+            continue
+        lineas.append(f"### {d.titulo}")
+        if d.subtitulo:
+            lineas.append(f"*{d.subtitulo}*")
+        lineas.append("")
+        for punto in d.puntos:
+            lineas.append(f"{'  ' * punto.nivel}- {punto.texto}")
+        if d.puntos:
+            lineas.append("")
+        if d.remate:
+            lineas += [f"**{d.remate}**", ""]
+
+    if guion.cierre_puntos:
+        lineas += ["", f"## {guion.cierre_titulo or 'Para recordar'}", ""]
+        lineas += [f"- {p}" for p in guion.cierre_puntos]
+        lineas.append("")
+
+    # Mismo pie que llevan las diapositivas: el resumen se publica, y conviene
+    # que diga quién lo firma y que lo ha redactado un modelo revisado.
+    firma = " · ".join(
+        x for x in (AUTORIA.get("nombre"), AUTORIA.get("departamento"), AUTORIA.get("email")) if x
+    )
+    leyenda = AUTORIA.get("leyenda") or ""
+    if firma or leyenda:
+        lineas += ["", "---", ""]
+        if firma:
+            lineas.append(f"*{firma}*")
+        if leyenda:
+            lineas.append(f"\n*{leyenda}*")
+        lineas.append("")
+    return "\n".join(lineas).rstrip() + "\n"
+
+
+def guardar_extras(cfg: Config, guion: Guion, salida: Path) -> list[Path]:
+    """Escribe junto al .pptx los documentos extra que se hayan pedido."""
+    escritos: list[Path] = []
+    for extra in cfg.extras:
+        if extra == "guion-clase":
+            destino = ruta_libre(salida.with_name(salida.stem + "-guion-de-clase.md"))
+            destino.write_text(guion_de_clase(guion), encoding="utf-8")
+        elif extra == "resumen":
+            destino = ruta_libre(salida.with_name(salida.stem + "-resumen.md"))
+            destino.write_text(guion_a_markdown(guion), encoding="utf-8")
+        else:
+            continue
+        escritos.append(destino)
+    return escritos
+
+
 def guardar_preguntas(guion: Guion, preguntas: Sequence[Pregunta], salida: Path) -> Path:
     """Escribe el documento de preguntas junto al .pptx."""
     destino = ruta_libre(salida.with_name(salida.stem + "-preguntas.md"))
@@ -3449,6 +3679,8 @@ def convertir_diapositivas(bruto: Any) -> list[Diapositiva]:
                 seccion=normalizar_texto(item.get("seccion")),
                 sin_figura=bool(item.get("sin_figura")),
                 figura=int(item.get("figura") or 0),
+                figura_propia=str(item.get("figura_propia") or ""),
+                recorte=_recorte_valido(item.get("recorte")),
             )
         )
     return diapositivas
@@ -4568,6 +4800,9 @@ class ConstructorPptx:
                     usadas,
                     self.cfg.figuras_excluidas,
                     diapositiva.figura or self.cfg.figuras_elegidas.get(diapositiva.pagina),
+                    diapositiva.figura_propia
+                    or self.cfg.figuras_propias.get(diapositiva.pagina, ""),
+                    diapositiva.recorte,
                 )
             if diapositiva.tipo == "seccion":
                 orden_seccion += 1
@@ -4653,6 +4888,8 @@ def guion_a_json(guion: Guion) -> dict[str, Any]:
                 "seccion": d.seccion,
                 **({"sin_figura": True} if d.sin_figura else {}),
                 **({"figura": d.figura} if d.figura else {}),
+                **({"figura_propia": d.figura_propia} if d.figura_propia else {}),
+                **({"recorte": [round(v, 4) for v in d.recorte]} if d.recorte else {}),
             }
             for d in guion.diapositivas
         ],
@@ -4675,6 +4912,18 @@ def json_a_guion(datos: dict[str, Any]) -> Guion:
     )
     marcar_secciones(guion.diapositivas)
     return guion
+
+
+def _recorte_valido(crudo: Any) -> list[float]:
+    """Un recorte del JSON, solo si son cuatro números entre 0 y 1 en orden."""
+    try:
+        valores = [float(v) for v in crudo or []]
+    except (TypeError, ValueError):
+        return []
+    if len(valores) != 4:
+        return []
+    x0, y0, x1, y1 = (max(0.0, min(1.0, v)) for v in valores)
+    return [x0, y0, x1, y1] if x1 > x0 and y1 > y0 else []
 
 
 def convertir_preguntas(crudas: Any) -> list[Pregunta]:
@@ -5022,6 +5271,23 @@ def construir_parser() -> argparse.ArgumentParser:
         help="en vez de la imagen, deja un marco vacío con su forma para pegarla a mano",
     )
     g.add_argument(
+        "--guion-de-clase",
+        action="store_true",
+        help="escribe además un guion de clase en Markdown, con las notas del ponente",
+    )
+    g.add_argument(
+        "--resumen",
+        action="store_true",
+        help="escribe además un resumen en Markdown de lo expuesto, para publicarlo",
+    )
+    g.add_argument(
+        "--figura",
+        action="append",
+        metavar="PAGINA=RUTA",
+        default=[],
+        help="sustituye la figura de esa página por una imagen tuya (repetible)",
+    )
+    g.add_argument(
         "--preguntas",
         metavar="N",
         type=int,
@@ -5146,6 +5412,11 @@ def configurar(args: argparse.Namespace) -> Config:
         historial=not args.sin_historial,
         preguntas=max(0, args.preguntas),
         preguntas_destino=args.preguntas_destino,
+        extras=[
+            *(["guion-clase"] if args.guion_de_clase else []),
+            *(["resumen"] if args.resumen else []),
+        ],
+        figuras_propias=_figuras_propias(args.figura),
         plantilla=cargar_plantilla(args.plantilla),
         color=args.color,
         guion_salida=args.guion_salida,
@@ -5302,6 +5573,29 @@ def rehacer_desde_argumentos(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def _figuras_propias(crudos: Sequence[str]) -> dict[int, str]:
+    """
+    Traduce los «--figura 7=mapa.png» a {página: ruta}.
+
+    Se comprueba aquí que el fichero existe y se puede leer, para fallar al
+    arrancar y no a mitad del montaje, con la conversión ya pagada.
+    """
+    propias: dict[int, str] = {}
+    for crudo in crudos or ():
+        if "=" not in crudo:
+            raise ErrorDeUso(f"«--figura {crudo}» se escribe así: --figura 7=ruta/imagen.png")
+        pagina, _, ruta = crudo.partition("=")
+        try:
+            numero = int(pagina.strip())
+        except ValueError as exc:
+            raise ErrorDeUso(f"«{pagina.strip()}» no es un número de página.") from exc
+        if numero < 1:
+            raise ErrorDeUso("Las páginas se cuentan desde 1.")
+        cargar_figura_propia(ruta.strip())  # si no vale, que se sepa ahora
+        propias[numero] = str(Path(ruta.strip()).expanduser())
+    return propias
+
+
 def estimar_desde_argumentos(cfg: Config) -> int:
     """Enseña lo que costaría la conversión, y con qué otros modelos, sin gastar nada."""
     if cfg.pdf is None:
@@ -5401,6 +5695,9 @@ def ejecutar(cfg: Config) -> int:
     if guion.preguntas and cfg.preguntas_destino in ("documento", "ambos"):
         documento = guardar_preguntas(guion, guion.preguntas, salida)
         log.info("  %d preguntas de repaso en %s", len(guion.preguntas), documento.name)
+
+    for extra in guardar_extras(cfg, guion, salida):
+        log.info("  %s", extra.name)
 
     anotar_conversion(cfg, guion, salida, time.monotonic() - inicio, info.paginas)
     log.info("  Revisa el resultado antes de usarlo: lo ha redactado un modelo de lenguaje.")

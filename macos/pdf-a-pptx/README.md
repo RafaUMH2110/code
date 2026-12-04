@@ -34,6 +34,8 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 - Las cifras y siglas que no aparecen en la página de origen salen marcadas con ⚠ en ese panel, junto a la diapositiva donde mirarlas, y las páginas que el modelo se haya saltado se vuelven a pedir solas.
 - «Rehacer esta…» pide otra versión de una diapositiva suelta, diciendo qué cambiar (más concreta, con menos texto, otro titular… o con tus palabras). Es una llamada corta: solo viaja su página, no el documento entero.
 - La fila «Repaso» añade preguntas de repaso al final del `.pptx`, en un `.md` aparte o las dos cosas. Salen del guion ya escrito, no del PDF, y la respuesta va a las notas del ponente, nunca a la diapositiva.
+- La fila «Además» escribe, junto al `.pptx`, un guion de clase con las notas del ponente y la página de origen de cada diapositiva, y un resumen de lo expuesto listo para publicar. No cuestan ninguna llamada más.
+- En el panel de repaso, «Usar una imagen mía…» sustituye la figura del PDF por un fichero tuyo (se guarda la ruta, así que si lo rehaces sale la versión nueva) y «Recortar…» deja marcar con el ratón el trozo que interesa; la miniatura enseña siempre lo que va a acabar en el `.pptx`.
 - **Archivo → Historial de conversiones…** (`Ctrl+Shift+H`) enseña qué se convirtió, con qué modelo, cuánto costó y dónde quedó, con el total del mes; doble clic en una fila abre su carpeta.
 - Permite generar solo el guion (JSON) para revisarlo antes de gastar tokens montando el `.pptx`, y luego construir desde ese guion sin volver a llamar a la API.
 - Crea plantillas nuevas deduciéndolas de una presentación `.pptx` existente (*Plantillas → Crear desde una presentación…*).

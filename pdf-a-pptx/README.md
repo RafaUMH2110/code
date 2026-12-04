@@ -114,6 +114,9 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--listar-bloques` | — | Muestra los bloques que trae el índice del PDF y termina |
 | `--rehacer N` | — | Rehace la diapositiva N de un guion (`--desde-guion`) y lo vuelve a guardar |
 | `--matiz` | — | Qué cambiar al rehacer: un atajo o una frase |
+| `--guion-de-clase` | — | Escribe además un guion de clase en Markdown, con las notas |
+| `--resumen` | — | Escribe además un resumen en Markdown de lo expuesto |
+| `--figura PAGINA=RUTA` | — | Sustituye la figura de esa página por una imagen tuya (repetible) |
 | `--preguntas N` | `0` | Añade N preguntas de repaso por bloque al final |
 | `--preguntas-destino` | `diapositivas` | `diapositivas`, `documento` (.md aparte) o `ambos` |
 | `--historial` | — | Muestra las conversiones anotadas y el total del mes, y termina |
@@ -487,6 +490,52 @@ perder el resto. Se guardan los 2.000 apuntes más recientes.
 
 `--sin-historial` no anota esta conversión; `--borrar-historial` lo vacía. En la
 app, **Archivo → Historial de conversiones…** (`Ctrl+Shift+H`).
+
+## 4 octies. Poner tu propia figura, o recortarla (`--figura`)
+
+La detección acierta casi siempre, pero hay dos casos que no puede resolver y
+que son justamente los que más molestan: la figura que tienes en mejor calidad
+por otro lado, y la que sale bien pero con medio pie de foto pegado.
+
+**Tu propia imagen.** En el panel de repaso, «Usar una imagen mía…»; en consola,
+por página:
+
+```bash
+python pdf_a_pptx.py apuntes.pdf --figura 7=diagramas/grafcet-rehecho.png
+```
+
+Se admiten PNG, JPEG, GIF, BMP y TIFF, hasta 25 MB. La imagen se normaliza a
+PNG y se reduce si viene enorme, igual que las que salen del PDF: una foto de
+6.000 píxeles de ancho engorda el `.pptx` varios megas sin verse mejor
+proyectada. Lo que se guarda es la **ruta**, no la imagen: si cambias el fichero
+y vuelves a montar, sale la versión nueva.
+
+**Recortar a mano.** En el panel de repaso, «Recortar…», y se arrastra sobre la
+figura. El recorte se guarda en proporciones de 0 a 1, no en píxeles, para que
+siga valiendo si la figura se vuelve a extraer a otra resolución — que es
+exactamente lo que pasa al reabrir un guion guardado.
+
+Las dos cosas viajan en el JSON del guion (`figura_propia` y `recorte` de cada
+diapositiva), así que se pueden escribir a mano y sobreviven a
+`--guion-salida` / `--desde-guion`.
+
+## 4 nonies. Un guion, varias salidas (`--guion-de-clase`, `--resumen`)
+
+La conversión ya ha pagado lo caro —entender el PDF y redactar—; sacar de ahí
+dos documentos más no cuesta ni una llamada. Son dos, con públicos distintos:
+
+| Documento | Para quién | Qué lleva |
+|---|---|---|
+| `-guion-de-clase.md` | Quien expone | Las notas del ponente en primer plano, con la página del PDF de la que sale cada diapositiva |
+| `-resumen.md` | Quien asistió | Lo expuesto, sin notas ni páginas, con el pie de autoría, listo para publicar |
+
+```bash
+python pdf_a_pptx.py apuntes.pdf --guion-de-clase --resumen
+```
+
+Los dos salen junto al `.pptx`. El resumen es Markdown corriente: se sube tal
+cual a isa.umh.es o a GitHub Pages sin convertir nada. En la app, la fila
+**Además** del apartado Contenido.
 
 ## 5. Cómo funciona por dentro
 

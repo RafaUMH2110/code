@@ -529,6 +529,25 @@ class Ventana(QMainWindow):
         caja_preguntas.setLayout(fila_preguntas)
         formulario.addRow("Repaso:", caja_preguntas)
 
+        self.casilla_guion_clase = QCheckBox("guion de clase")
+        self.casilla_guion_clase.setToolTip(
+            "Un .md con las notas del ponente en primer plano y la página del PDF\n"
+            "de la que sale cada diapositiva. Para quien expone."
+        )
+        self.casilla_resumen = QCheckBox("resumen")
+        self.casilla_resumen.setToolTip(
+            "Un .md con lo expuesto, sin notas, para subirlo tal cual a isa.umh.es\n"
+            "o a GitHub Pages. Para quien asistió."
+        )
+        fila_extras = QHBoxLayout()
+        fila_extras.setContentsMargins(0, 0, 0, 0)
+        fila_extras.addWidget(self.casilla_guion_clase)
+        fila_extras.addWidget(self.casilla_resumen)
+        fila_extras.addStretch(1)
+        caja_extras = QWidget()
+        caja_extras.setLayout(fila_extras)
+        formulario.addRow("Además:", caja_extras)
+
         self.casilla_notas = QCheckBox("Notas del ponente")
         self.casilla_indice = QCheckBox("Diapositiva de índice")
         self.casilla_cierre = QCheckBox("Diapositiva de cierre")
@@ -809,7 +828,7 @@ class Ventana(QMainWindow):
         for casilla in (
             self.casilla_notas, self.casilla_indice, self.casilla_cierre,
             self.casilla_figuras, self.casilla_hueco, self.casilla_guion, self.casilla_color,
-            self.casilla_repaso,
+            self.casilla_repaso, self.casilla_guion_clase, self.casilla_resumen,
         ):
             casilla.toggled.connect(self._programar_guardado)
 
@@ -867,6 +886,8 @@ class Ventana(QMainWindow):
         self.campo_instrucciones.setPlainText(str(a.obtener("instrucciones")))
         self.casilla_guion.setChecked(bool(a.obtener("guardar_guion")))
         self.casilla_repaso.setChecked(bool(a.obtener("repasar_guion")))
+        self.casilla_guion_clase.setChecked(bool(a.obtener("guion_de_clase")))
+        self.casilla_resumen.setChecked(bool(a.obtener("resumen")))
         self.spin_preguntas.setValue(int(a.obtener("preguntas") or 0))
         destino = str(a.obtener("preguntas_destino") or "diapositivas")
         posicion = self.combo_preguntas.findData(destino)
@@ -898,6 +919,8 @@ class Ventana(QMainWindow):
                 "perfil": self.combo_perfil.currentText(),
                 "guardar_guion": self.casilla_guion.isChecked(),
                 "repasar_guion": self.casilla_repaso.isChecked(),
+                "guion_de_clase": self.casilla_guion_clase.isChecked(),
+                "resumen": self.casilla_resumen.isChecked(),
                 "preguntas": self.spin_preguntas.value(),
                 "preguntas_destino": str(self.combo_preguntas.currentData() or "diapositivas"),
                 "plantilla": self._plantilla_elegida(),
@@ -1010,6 +1033,15 @@ class Ventana(QMainWindow):
         self.figuras_excluidas = dialogo.excluidas()
         self.figuras_elegidas = dialogo.elegidas()
         self._contar_figuras_elegidas()
+
+    def _extras_elegidos(self) -> list[str]:
+        """Los documentos extra marcados, con los nombres que entiende el motor."""
+        elegidos = []
+        if self.casilla_guion_clase.isChecked():
+            elegidos.append("guion-clase")
+        if self.casilla_resumen.isChecked():
+            elegidos.append("resumen")
+        return elegidos
 
     def ver_historial(self) -> None:
         """Abre el historial de conversiones."""
@@ -1465,6 +1497,7 @@ class Ventana(QMainWindow):
             figuras_hueco=self.casilla_hueco.isChecked() and self.casilla_figuras.isChecked(),
             parar_en_guion=self.casilla_repaso.isChecked(),
             bloques=list(self.bloques),
+            extras=self._extras_elegidos(),
             preguntas=self.spin_preguntas.value(),
             preguntas_destino=str(self.combo_preguntas.currentData() or "diapositivas"),
             figuras_excluidas=set(self.figuras_excluidas),

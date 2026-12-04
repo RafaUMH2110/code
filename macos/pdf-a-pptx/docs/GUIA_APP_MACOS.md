@@ -299,6 +299,30 @@ molesto, perder la presentación sería inaceptable.
 
 ---
 
+## 9 nonies. Recortes y rutas: dos decisiones que hay que entender
+
+**El recorte se guarda en proporciones, no en píxeles.** `LienzoRecorte` traduce el
+arrastre del ratón a cuatro números entre 0 y 1 antes de devolverlo. Es imprescindible: la
+miniatura del panel está a 420 px de ancho, la figura real se extrae a 200 ppp, y al
+reabrir un guion guardado se vuelve a extraer. Un recorte en píxeles de la miniatura
+señalaría otra cosa cada vez.
+
+**De la imagen propia se guarda la ruta, no una copia.** Así, si rehaces el diagrama y
+vuelves a montar, sale la versión nueva sin tocar el guion. El precio es que una imagen
+movida deja la diapositiva sin figura; por eso `_mostrar_figura` dice «no he podido leer
+X» en vez de callarse, y `cargar_figura_propia()` valida en cuanto se elige, no al montar.
+
+**La miniatura enseña lo que va a acabar en el `.pptx`**, con su recorte ya aplicado. Si
+enseñara la figura entera, el recorte se haría a ciegas. De ahí que la caché de miniaturas
+tenga por clave la tupla (imagen propia, página, figura elegida, recorte) y no solo la
+página: cualquiera de las cuatro cambia lo que se ve.
+
+**Los documentos extra se escriben en `_montar()`**, con el documento de preguntas y el
+apunte del historial, por el mismo motivo que aquellos: los tres caminos que acaban en un
+`.pptx` pasan por ahí.
+
+---
+
 ## 10. Pruebas
 
 No hay pruebas con `pytest` dentro de esta carpeta: se reutiliza el cliente de API simulado de `pruebas/probar.py` (en la raíz del repositorio de pruebas, fuera de este repositorio de código), que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales. La tarea **«Ejecutar las pruebas (motor + app)»** lo lanza.
