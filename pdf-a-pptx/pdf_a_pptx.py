@@ -210,11 +210,44 @@ AUTORIA: Final[dict[str, str]] = {
 }
 
 # ── 1.6 Carpetas de trabajo ──────────────────────────────────────────────────
-# Dónde se buscan las plantillas y dónde se dejan las presentaciones generadas.
-# Si la carpeta de plantillas no existe, se usa la carpeta «plantillas/» que hay
-# junto al script; si la de salidas no se puede crear, se escribe junto al PDF.
-DIR_PLANTILLAS: Path = Path("/Users/rafa/Programas/tmp/plantillas_pptx")
-DIR_SALIDAS: Path = Path("/Users/rafa/Programas/tmp/salidas_pptx")
+# Las dos son OPCIONALES, y de fábrica no hay ninguna: un programa recién
+# instalado no debe dar por hecho carpetas del equipo de quien lo escribió.
+#
+#   · Plantillas. Sin ella se usan solo las que vienen con el programa. Se pone
+#     una cuando se quieren añadir plantillas propias: entonces se ven las dos.
+#   · Salidas. Sin ella, cada presentación se guarda junto a su PDF, que es
+#     donde se espera encontrarla.
+DIR_PLANTILLAS: Path | None = None
+DIR_SALIDAS: Path | None = None
+
+
+def carpeta_de_plantillas() -> Path | None:
+    """La carpeta de plantillas del usuario, si ha puesto alguna."""
+    return DIR_PLANTILLAS.expanduser() if DIR_PLANTILLAS else None
+
+
+def carpeta_para_plantillas_nuevas() -> Path | None:
+    """
+    Dónde se guarda una plantilla que se acaba de crear.
+
+    Solo la carpeta del usuario sirve: las que vienen con el programa son la
+    referencia y, dentro de una app empaquetada, ni siquiera se pueden tocar.
+    Devuelve None si no hay carpeta puesta, y entonces quien llame avisa.
+    """
+    return carpeta_de_plantillas()
+
+
+def carpeta_de_datos() -> Path:
+    """
+    Dónde escribe el programa lo suyo cuando no hay carpeta de plantillas.
+
+    El historial y la caché tienen que poder escribirse siempre. Dentro de la
+    app empaquetada no se puede —va firmada y es de solo lectura—, así que sin
+    carpeta propia se usa una del usuario, que siempre existe.
+    """
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "pdf-a-pptx"
+    return Path.home() / ".pdf-a-pptx"
 # Se sube cada vez que cambia algo que se nota desde fuera. La app la enseña al
 # empezar cada conversión: así, en una captura de pantalla se ve de un vistazo
 # qué versión se está ejecutando, que no es poco cuando hay una copia instalada
@@ -1228,9 +1261,9 @@ class Apunte:
 
 def ruta_historial() -> Path:
     """El fichero del historial, junto a las plantillas y los perfiles."""
-    carpeta = DIR_PLANTILLAS.expanduser()
-    if not carpeta.is_dir():
-        carpeta = DIR_PLANTILLAS_LOCAL
+    carpeta = carpeta_de_plantillas()
+    if carpeta is None or not carpeta.is_dir():
+        carpeta = carpeta_de_datos()
     return carpeta / "historial.jsonl"
 
 
@@ -1351,8 +1384,10 @@ def anotar_conversion(
 
 def carpeta_perfiles() -> Path:
     """Dónde viven los perfiles: junto a las plantillas."""
-    carpeta = DIR_PLANTILLAS.expanduser() / "perfiles"
-    return carpeta if carpeta.parent.is_dir() else DIR_PLANTILLAS_LOCAL / "perfiles"
+    propia = carpeta_de_plantillas()
+    if propia is not None and propia.is_dir():
+        return propia / "perfiles"
+    return carpeta_de_datos() / "perfiles"
 
 
 def _nombre_de_perfil(ruta: Path) -> str:
@@ -1474,7 +1509,8 @@ def borrar_perfil(nombre: str) -> bool:
 
 def carpetas_plantillas() -> list[Path]:
     """Carpetas donde se buscan plantillas, en orden de preferencia."""
-    carpetas = [DIR_PLANTILLAS.expanduser(), DIR_PLANTILLAS_LOCAL]
+    propia = carpeta_de_plantillas()
+    carpetas = ([propia] if propia else []) + [DIR_PLANTILLAS_LOCAL]
     vistas, unicas = set(), []
     for carpeta in carpetas:
         if carpeta.is_dir() and carpeta not in vistas:
@@ -1547,7 +1583,7 @@ def listar_plantillas() -> int:
     for carpeta in carpetas_plantillas():
         print(f"  {carpeta}")
     if not carpetas_plantillas():
-        print(f"  (ninguna existe todavía; crea {DIR_PLANTILLAS})")
+        print("  (ninguna; se usan las plantillas que trae el programa)")
 
     print("\nPlantillas (--plantilla <nombre>):\n")
     print(f"  {'(sin plantilla)':20} {PLANTILLA_BASE['descripcion']}")
@@ -3840,7 +3876,7 @@ class Estimacion:
         entrada = f"{self.entrada:,}".replace(",", ".")
         salida = f"{self.salida:,}".replace(",", ".")
         cabeza = (
-            f"{self.paginas} página(s) en {self.lotes} lote(s), modo «{self.modo}» · "
+            f"{self.paginas} página(s) en {self.lotes} Lote(s), modo «{self.modo}» · "
             f"~{entrada} tokens de entrada y ~{salida} de salida"
         )
         coste = self.escrito(modelo)
@@ -4595,9 +4631,9 @@ MAX_CONVERSIONES_CACHE: Final[int] = 60
 
 def carpeta_cache() -> Path:
     """Dónde vive la caché: junto a las plantillas y los perfiles."""
-    carpeta = DIR_PLANTILLAS.expanduser()
-    if not carpeta.is_dir():
-        carpeta = DIR_PLANTILLAS_LOCAL
+    carpeta = carpeta_de_plantillas()
+    if carpeta is None or not carpeta.is_dir():
+        carpeta = carpeta_de_datos()
     return carpeta / "cache"
 
 
@@ -4726,15 +4762,24 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     clave = clave_de_conversion(cfg, info, modo) if cfg.cache else ""
     guardado = leer_cache(clave) if clave else {}
     hechos: dict[str, Any] = dict(guardado.get("lotes") or {})
-    if hechos:
+    if not cfg.cache:
+        log.info("Caché desactivada: todos los lotes se piden a la API.")
+    elif hechos:
         log.info(
-            "Caché: %d de %d lote(s) ya estaban hechos; esos no se vuelven a pedir.",
+            "⚡ Caché: %d de %d Lote(s) ya estaban hechos y no se vuelven a pedir "
+            "(en %s).",
             len(hechos),
             len(lotes),
+            carpeta_cache(),
+        )
+    else:
+        log.info(
+            "Caché activada: cada Lote se guarda al terminarlo, así que si esto "
+            "se corta, al repetirlo solo se paga lo que falte."
         )
 
     log.info(
-        "Convirtiendo «%s»: %d páginas en %d lote(s), modo «%s», modelo %s.",
+        "Convirtiendo «%s»: %d páginas en %d Lote(s), modo «%s», modelo %s.",
         info.ruta.name,
         info.paginas,
         len(lotes),
@@ -4750,14 +4795,14 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
 
     for n, (desde, hasta) in enumerate(lotes, 1):
         comprobar_cancelacion(cfg)
-        etiqueta = f"lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
+        etiqueta = f"Lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
         if len(guion.diapositivas) >= cfg.max_diapositivas:
             log.info("Alcanzado el máximo de %d diapositivas; dejo el resto del PDF.", cfg.max_diapositivas)
             break
 
         apartado = f"{desde}-{hasta}"
         if apartado in hechos:
-            log.info("→ %s · ya estaba hecho", etiqueta)
+            log.info("→ %s · ⚡ de la caché, sin llamar a la API", etiqueta)
             datos = hechos[apartado]
         else:
             instrucciones = prompt_lote(
@@ -6296,21 +6341,22 @@ def resolver_salida(indicada: Path | None, por_defecto: Path) -> Path:
     """
     Decide dónde se escribe el .pptx.
 
-    Una ruta con carpeta se respeta tal cual; un nombre suelto va a DIR_SALIDAS
-    y, si esa carpeta no se puede crear (otro equipo, sin permisos), junto al
-    fichero de origen.
+    Una ruta con carpeta se respeta tal cual. Un nombre suelto va a DIR_SALIDAS
+    si se ha puesto una y se puede escribir en ella; si no, junto al PDF de
+    origen, que es donde se espera encontrar lo que sale de él.
     """
     nombre = (indicada or por_defecto).name
     if indicada is not None and (indicada.is_absolute() or len(indicada.parts) > 1):
         return indicada.expanduser()
 
-    carpeta = DIR_SALIDAS.expanduser()
-    try:
-        carpeta.mkdir(parents=True, exist_ok=True)
-        return carpeta / nombre
-    except OSError as exc:
-        log.debug("No puedo usar la carpeta de salidas %s: %s", carpeta, exc)
-        return por_defecto.parent / nombre
+    if DIR_SALIDAS:
+        carpeta = DIR_SALIDAS.expanduser()
+        try:
+            carpeta.mkdir(parents=True, exist_ok=True)
+            return carpeta / nombre
+        except OSError as exc:
+            log.debug("No puedo usar la carpeta de salidas %s: %s", carpeta, exc)
+    return por_defecto.parent / nombre
 
 
 def listar_historial() -> int:

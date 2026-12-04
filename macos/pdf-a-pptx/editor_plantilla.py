@@ -430,21 +430,28 @@ class DialogoEditorPlantilla(QDialog):
                 "«esmeralda-moderna», «mi-plantilla».",
             )
 
-        carpeta = nucleo.DIR_PLANTILLAS.expanduser()
-        if not carpeta.is_dir():
-            carpeta = nucleo.DIR_PLANTILLAS_LOCAL
-        destino = carpeta / f"{nombre}.json"
-
         # Las que vienen con el programa no se pisan: son la referencia, y una
-        # actualización las volvería a traer igualmente.
-        if destino.exists() and destino.resolve().parent == nucleo.DIR_PLANTILLAS_LOCAL.resolve():
+        # actualización las volvería a traer igualmente. Se mira el NOMBRE, no
+        # la ruta: guardar una «grafito-tecnico» propia en otra carpeta la
+        # taparía igual, y eso confunde más que ayuda.
+        if (nucleo.DIR_PLANTILLAS_LOCAL / f"{nombre}.json").is_file():
             return (
                 None,
                 "Esa viene con el programa",
                 f"«{nombre}» es una de las plantillas incorporadas y no se toca. "
                 "Ponle otro nombre y se guarda como una tuya.",
             )
-        return destino, "", ""
+
+        carpeta = nucleo.carpeta_para_plantillas_nuevas()
+        if carpeta is None:
+            return (
+                None,
+                "Falta la carpeta de plantillas",
+                "Las plantillas que vienen con el programa no se tocan. Para "
+                "guardar las tuyas, elige una carpeta en Archivo → Preferencias "
+                "→ Carpetas.",
+            )
+        return carpeta / f"{nombre}.json", "", ""
 
     def guardar(self) -> None:
         """Escribe la plantilla en la carpeta de plantillas."""

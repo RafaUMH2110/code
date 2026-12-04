@@ -301,6 +301,8 @@ class Ventana(QMainWindow):
 
         self.campo_carpeta = QLineEdit()
         self.campo_carpeta.setMinimumWidth(ANCHO_RUTA)
+        self.campo_carpeta.setPlaceholderText("La carpeta del PDF de entrada")
+        self.campo_carpeta.setClearButtonEnabled(True)
         self.campo_carpeta.textChanged.connect(self.campo_carpeta.setToolTip)
         boton = QPushButton("Elegir…")
         boton.clicked.connect(self._elegir_carpeta_salida)
@@ -880,7 +882,8 @@ class Ventana(QMainWindow):
         """Rellena el formulario con lo guardado en las preferencias."""
         self._cargando = True
         a = self.ajustes
-        self._poner_ruta(self.campo_carpeta, str(a.carpeta("carpeta_salidas")))
+        guardada = a.carpeta("carpeta_salidas")
+        self._poner_ruta(self.campo_carpeta, str(guardada) if guardada else "")
         self.campo_paginas.setText(str(a.obtener("paginas")))
         self.combo_modelo.setCurrentText(str(a.obtener("modelo")))
         voc.elegir(self.combo_effort, str(a.obtener("effort")))
@@ -1197,7 +1200,7 @@ class Ventana(QMainWindow):
 
         coste = estimacion.escrito(cfg.modelo)
         texto = (
-            f"Previsión: {estimacion.paginas} página(s) en {estimacion.lotes} lote(s), "
+            f"Previsión: {estimacion.paginas} página(s) en {estimacion.lotes} Lote(s), "
             f"modo «{estimacion.modo}»"
         )
         if coste:
@@ -1446,12 +1449,44 @@ class Ventana(QMainWindow):
 
     def abrir_carpeta_plantillas(self) -> None:
         carpeta = self.ajustes.carpeta("carpeta_plantillas")
-        if not carpeta.is_dir():
-            carpeta = nucleo.DIR_PLANTILLAS_LOCAL
+        if carpeta is None or not carpeta.is_dir():
+            QMessageBox.information(
+                self,
+                "Plantillas",
+                "No has elegido ninguna carpeta de plantillas, así que se usan "
+                "las que vienen con el programa.\n\nPara añadir las tuyas, "
+                "elige una carpeta en Preferencias → Carpetas.",
+            )
+            return
         self._abrir_en_finder(carpeta)
 
+    def _carpeta_de_partida(self) -> str:
+        """Por dónde empiezan los diálogos de fichero: lo que haya más a mano."""
+        for candidata in (
+            self.campo_carpeta.text().strip(),
+            str(Path(self.campo_pdf.text().strip()).expanduser().parent)
+            if self.campo_pdf.text().strip()
+            else "",
+        ):
+            if candidata and Path(candidata).expanduser().is_dir():
+                return candidata
+        return ""
+
     def abrir_carpeta_salidas(self) -> None:
-        carpeta = Path(self.campo_carpeta.text()).expanduser()
+        escrita = self.campo_carpeta.text().strip()
+        if not escrita:
+            # Sin carpeta fija, la presentación va junto a su PDF: se abre esa.
+            pdf = self.campo_pdf.text().strip()
+            if not pdf:
+                QMessageBox.information(
+                    self,
+                    "Carpeta",
+                    "No hay carpeta de salidas, así que cada presentación se "
+                    "guarda junto a su PDF. Elige un PDF y vuelve a intentarlo.",
+                )
+                return
+            escrita = str(Path(pdf).expanduser().parent)
+        carpeta = Path(escrita).expanduser()
         if not carpeta.is_dir():
             QMessageBox.information(
                 self, "Carpeta", f"Todavía no existe:\n{carpeta}\n\nSe crea al guardar la primera."
@@ -1495,7 +1530,8 @@ class Ventana(QMainWindow):
     def preferencias(self) -> None:
         dialogo = DialogoPreferencias(self, self.ajustes, self.carpeta_app)
         if dialogo.exec():
-            self._poner_ruta(self.campo_carpeta, str(self.ajustes.carpeta("carpeta_salidas")))
+            elegida = self.ajustes.carpeta("carpeta_salidas")
+            self._poner_ruta(self.campo_carpeta, str(elegida) if elegida else "")
             self.recargar_plantillas()
             self.recargar_claves()
 
@@ -1660,7 +1696,7 @@ class Ventana(QMainWindow):
         if self._ocupado():
             return
         ruta, _ = QFileDialog.getOpenFileName(
-            self, "Elige un guion", str(self.ajustes.carpeta("carpeta_salidas")), "Guiones (*.json)"
+            self, "Elige un guion", self._carpeta_de_partida(), "Guiones (*.json)"
         )
         if not ruta:
             return
@@ -1676,6 +1712,15 @@ class Ventana(QMainWindow):
         if self._ocupado():
             return
         carpeta = self.ajustes.carpeta("carpeta_plantillas")
+        if carpeta is None:
+            QMessageBox.information(
+                self,
+                "Plantillas",
+                "Para guardar plantillas tuyas hace falta una carpeta propia: "
+                "las que vienen con el programa no se tocan.\n\nElígela en "
+                "Preferencias → Carpetas.",
+            )
+            return
         dialogo = DialogoNuevaPlantilla(self, carpeta)
         if not dialogo.exec():
             return

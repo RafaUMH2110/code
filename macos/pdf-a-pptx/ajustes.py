@@ -18,7 +18,7 @@ from typing import Any
 from PySide6.QtCore import QSettings
 
 import motor
-from motor import AUTORIA, DIR_PLANTILLAS, DIR_SALIDAS, EFFORT, MAX_TOKENS, MODELO
+from motor import AUTORIA, EFFORT, MAX_TOKENS, MODELO
 
 ORGANIZACION: str = "UMH · Ingeniería de Sistemas y Automática"
 DOMINIO: str = "es.umh.isa"
@@ -32,8 +32,11 @@ VARIABLE_CLAVE: str = "ANTHROPIC_API_KEY"
 # Valor por defecto de cada preferencia. El tipo de este diccionario manda al
 # leer, porque QSettings en macOS devuelve casi todo como texto.
 POR_DEFECTO: dict[str, Any] = {
-    "carpeta_plantillas": str(DIR_PLANTILLAS),
-    "carpeta_salidas": str(DIR_SALIDAS),
+    # Vacías a propósito: un programa recién instalado no da por hecho
+    # carpetas de nadie. Sin carpeta de plantillas se usan las que trae la
+    # app; sin carpeta de salidas, cada presentación se guarda junto a su PDF.
+    "carpeta_plantillas": "",
+    "carpeta_salidas": "",
     "plantilla": "",
     "modelo": MODELO,
     "effort": EFFORT or "high",
@@ -113,8 +116,10 @@ class Ajustes:
 
     # ── Rutas ───────────────────────────────────────────────────────────────
 
-    def carpeta(self, clave: str) -> Path:
-        return Path(str(self.obtener(clave))).expanduser()
+    def carpeta(self, clave: str) -> Path | None:
+        """La carpeta guardada, o None si no se ha puesto ninguna."""
+        texto = str(self.obtener(clave)).strip()
+        return Path(texto).expanduser() if texto else None
 
     # ── Geometría de la ventana ─────────────────────────────────────────────
     #

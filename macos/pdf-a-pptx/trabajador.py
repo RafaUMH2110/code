@@ -25,7 +25,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 import motor
 from motor import pdf_a_pptx as nucleo
 
-# Líneas del registro que marcan un paso: «→ lote 2/5 (págs. 13-24)»
+# Líneas del registro que marcan un paso: «→ Lote 2/5 (págs. 13-24)»
 PATRON_PASO = re.compile(r"^→\s*(.+)$")
 
 
@@ -442,11 +442,19 @@ class Trabajador(QObject):
         if p.origen_plantilla is None:
             raise nucleo.ErrorDeUso("No has elegido ninguna presentación.")
         self.total = 1
-        destino = p.carpeta_plantillas or nucleo.DIR_PLANTILLAS
+        destino = p.carpeta_plantillas or nucleo.carpeta_para_plantillas_nuevas()
+        if destino is None:
+            raise nucleo.ErrorDeUso(
+                "No hay carpeta de plantillas. Las que vienen con el programa no "
+                "se tocan: elige una carpeta tuya en Archivo → Preferencias → "
+                "Carpetas y vuelve a intentarlo."
+            )
         try:
             destino.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            destino = nucleo.DIR_PLANTILLAS_LOCAL
+        except OSError as exc:
+            raise nucleo.ErrorDeUso(
+                f"No puedo escribir en la carpeta de plantillas:\n{destino}\n{exc}"
+            ) from exc
 
         # El motor cuenta lo que ha deducido por la salida estándar; la
         # recogemos para enseñarla en el registro de la app.

@@ -147,7 +147,7 @@ resultado dependerá de lo legible que esté.
 
 | Campo | Qué hace |
 |---|---|
-| **Carpeta** | Dónde van las presentaciones. *Abrir* la enseña en el Finder. |
+| **Carpeta** | Dónde van las presentaciones. **Déjala vacía** y cada una se guarda junto a su PDF. *Abrir* la enseña en el Finder. |
 | **Nombre** | El del `.pptx`. Vacío = el del PDF. |
 | **Guardar también el guion en JSON** | Deja el guion junto a la presentación, para revisarlo o volver a montarlo después sin gastar tokens. |
 | **Repasar el guion antes de montar** | Abre el panel de repaso (§7.2) en cuanto el guion está listo. |
@@ -273,6 +273,10 @@ su página, su tamaño y su puntuación. Sobre cada una puedes:
 
 - **Descartar** — no se usará en ninguna diapositiva.
 - **Usar esta de la página** — cuál es la buena, cuando una página tiene varias.
+
+Abajo, dos botones para no ir una por una: **Descartar todas** —la presentación
+sale sin ninguna imagen del PDF— y **No descartar ninguna**, que las devuelve
+todas.
 
 La búsqueda rasteriza cada región, así que en un PDF largo tarda: va en su propio
 hilo, con barra de progreso y botón de parar, y la ventana se puede cerrar
@@ -523,7 +527,19 @@ Todas están comprobadas contra el mínimo de contraste de la WCAG. Las tres
 Abajo, para añadir o quitar claves del llavero: un nombre, la clave, *Guardar*.
 Las guardadas se pueden borrar desde ahí.
 
-**Carpetas.** Dónde busca las plantillas y dónde deja las presentaciones.
+**Carpetas.** Las dos son **opcionales**, y recién instalada la app no tiene
+ninguna puesta:
+
+- **Plantillas.** Vacía, se usan solo las que vienen con el programa. Pon una
+  cuando quieras añadir plantillas tuyas: entonces se ven las dos, y las tuyas
+  mandan si coinciden los nombres. Una plantilla incorporada nunca se
+  sobrescribe: ponle otro nombre y se guarda como tuya.
+- **Presentaciones generadas.** Vacía, cada presentación se guarda **junto a su
+  PDF**, que es donde uno la busca. Con una carpeta puesta, van todas allí.
+
+El historial y la caché se guardan junto a tus plantillas si has elegido
+carpeta; si no, en `~/Library/Application Support/pdf-a-pptx/`. Nunca dentro de
+la app, que va firmada y es de solo lectura.
 
 **Autoría.** Nombre, departamento, correo y leyenda. Van al pie de las
 diapositivas y al final del resumen en Markdown. La leyenda por defecto es
@@ -668,7 +684,9 @@ instalada, PowerPoint pondrá otra. La miniatura te avisa de cuáles te faltan a
 
 **La conversión se cortó a la mitad.**
 Vuelve a lanzarla igual: los lotes ya pagados están en la caché y no se repiten
-(§7.9).
+(§7.9). El registro lo dice al empezar: «⚡ Caché: 2 de 3 Lote(s) ya estaban
+hechos y no se vuelven a pedir», y cada lote recuperado lleva su «⚡ de la
+caché, sin llamar a la API».
 
 **Avisa de que no puede escribir las notas del ponente.**
 A python-pptx le falta una plantilla interna suya (`templates/notesMaster.xml`).
