@@ -764,7 +764,10 @@ class Ventana(QMainWindow):
         ejecutar.addAction(self._accion("Cancelar", self.cancelar, "Ctrl+."))
 
         ayuda = barra.addMenu("A&yuda")
-        ayuda.addAction(self._accion("Manual de la app", lambda: self._abrir_doc("MANUAL_VSCODE.md")))
+        ayuda.addAction(self._accion("Manual de la app", lambda: self._abrir_doc("MANUAL.md")))
+        ayuda.addAction(
+            self._accion("Manual para programarla", lambda: self._abrir_doc("MANUAL_VSCODE.md"))
+        )
         ayuda.addAction(self._accion("Guía del código", lambda: self._abrir_doc("docs/GUIA_APP_MACOS.md")))
         ayuda.addSeparator()
         ayuda.addAction(

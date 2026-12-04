@@ -2,6 +2,8 @@
 
 Aplicación de escritorio en **PySide6/Qt 6** que envuelve el motor de [`pdf-a-pptx/`](../../pdf-a-pptx/) (conversión de PDF a PowerPoint con la API de Anthropic) en una ventana con menús, selección de parámetros y gestión de plantillas — sin tocar la línea de órdenes.
 
+**Para usarla: [MANUAL.md](MANUAL.md)** — manual completo de la aplicación. Para programarla o construir el `.app`: [MANUAL_VSCODE.md](MANUAL_VSCODE.md). Para entenderla por dentro: [docs/GUIA_APP_MACOS.md](docs/GUIA_APP_MACOS.md).
+
 | | |
 |---|---|
 | Motor | copia propia en `motor/pdf_a_pptx.py` (ver [convenciones](#convención-app-autocontenida)) |
