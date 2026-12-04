@@ -23,7 +23,6 @@ from typing import Any
 from PySide6.QtCore import QObject, Signal, Slot
 
 import diagnostico
-import motor
 from motor import pdf_a_pptx as nucleo
 
 # Líneas del registro que marcan un paso: «→ lote 2/5 (págs. 13-24)»
@@ -303,6 +302,8 @@ class Trabajador(QObject):
         if p.pdf is None:
             raise nucleo.ErrorDeUso("No has elegido ningún PDF.")
         cfg = self._configuracion()
+        if cfg.pdf is None:  # ya se comprobó con p.pdf; esto tranquiliza al comprobador de tipos
+            raise nucleo.ErrorDeUso("No has elegido ningún PDF.")
 
         info = nucleo.analizar_pdf(cfg.pdf, cfg.contrasena)
         modo = nucleo.decidir_modo(info, cfg.modo)

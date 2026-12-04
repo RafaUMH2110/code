@@ -99,7 +99,7 @@ class Ajustes:
                 return defecto
         if isinstance(defecto, int):
             try:
-                return int(valor)
+                return int(str(valor))
             except (TypeError, ValueError):
                 return defecto
         if isinstance(defecto, list):

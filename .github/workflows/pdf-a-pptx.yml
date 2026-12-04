@@ -35,10 +35,20 @@ jobs:
       - name: Dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install -r macos/pdf-a-pptx/requirements.txt reportlab
+          pip install -r macos/pdf-a-pptx/requirements.txt reportlab ruff mypy
 
       - name: El motor y su copia en la app son idénticos
         run: diff -u pdf-a-pptx/pdf_a_pptx.py macos/pdf-a-pptx/motor/pdf_a_pptx.py
+
+      - name: ruff (estilo y errores)
+        run: |
+          (cd pdf-a-pptx && ruff check .)
+          (cd macos/pdf-a-pptx && ruff check .)
+
+      - name: mypy (tipos)
+        run: |
+          (cd pdf-a-pptx && mypy)
+          (cd macos/pdf-a-pptx && mypy)
 
       - name: Sintaxis de los scripts de shell
         run: |

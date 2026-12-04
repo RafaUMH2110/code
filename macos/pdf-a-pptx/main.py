@@ -47,7 +47,7 @@ def _traducir_qt(aplicacion) -> None:
 
 def main() -> int:
     try:
-        from PySide6.QtCore import QCoreApplication, Qt
+        from PySide6.QtCore import QCoreApplication, Qt  # noqa: F401 - se comprueba que Qt está instalado
         from PySide6.QtGui import QIcon
         from PySide6.QtWidgets import QApplication
     except ImportError:

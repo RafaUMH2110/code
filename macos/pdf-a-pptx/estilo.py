@@ -11,6 +11,8 @@ en cualquier tema, también si el usuario lo cambia con la app abierta.
 
 from __future__ import annotations
 
+from typing import cast
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QFormLayout, QWidget
@@ -63,7 +65,7 @@ def _paleta(widget: QWidget | None = None) -> QPalette:
     if widget is not None:
         return widget.palette()
     app = QApplication.instance()
-    return app.palette() if app is not None else QPalette()
+    return cast(QApplication, app).palette() if app is not None else QPalette()
 
 
 def es_oscuro(widget: QWidget | None = None) -> bool:

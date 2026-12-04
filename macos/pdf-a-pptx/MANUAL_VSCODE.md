@@ -101,6 +101,7 @@ VS Code con la app empaquetada.
 |---|---|
 | **Instalar dependencias** | `pip install -r requirements.txt` |
 | **Probar sin pantalla** | Arranca la app con `QT_QPA_PLATFORM=offscreen` |
+| **Revisar el código (ruff + mypy)** | `ruff` busca errores y nombres sin usar; `mypy` revisa los tipos del motor y de la app (necesitan `pip install ruff mypy`; la configuración está en `ruff.toml` y `mypy.ini`). Las mezclas `ventana_*.py` quedan fuera de `mypy` a propósito (ver `mypy.ini`). También corren en GitHub en cada PR |
 | **Ejecutar las pruebas (motor + app)** | Corre `pruebas/probar.py` y `pruebas/probar_app.py` con un cliente de API simulado (sin gastar tokens). Necesitan `reportlab` solo la primera vez, para crear los PDF de ejemplo (`pip install reportlab`). En GitHub las lanza solas el flujo `.github/workflows/pdf-a-pptx.yml` |
 | **Comprobar que el motor está al día** | Compara `motor/pdf_a_pptx.py` con `pdf-a-pptx/pdf_a_pptx.py` y avisa si han divergido |
 | **Construir la app (.app con PyInstaller)** | `Cmd+Shift+B`. Ejecuta `construir_app.sh` |
