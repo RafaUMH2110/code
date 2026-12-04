@@ -114,13 +114,18 @@ def _luminancia(hexadecimal: str) -> float:
 
 
 def contraste(uno: str, otro: str) -> float:
-    """Razón de contraste entre dos colores: de 1 (iguales) a 21 (negro y blanco)."""
+    """
+    Razón de contraste entre dos colores en hexadecimal: de 1 a 21.
+
+    La fórmula vive en `estilo.contraste`, que es la que ya usaba el resto de
+    la app; aquí solo se valida el hexadecimal —un color mal escrito devuelve 0
+    en vez de reventar mientras alguien teclea— y se traduce a QColor.
+    """
     try:
-        a, b = _luminancia(uno), _luminancia(otro)
+        _luminancia(uno), _luminancia(otro)  # valida los dos hexadecimales
     except (ValueError, IndexError):
         return 0.0
-    claro, oscuro = max(a, b), min(a, b)
-    return (claro + 0.05) / (oscuro + 0.05)
+    return estilo.contraste(QColor(f"#{uno.lstrip('#')}"), QColor(f"#{otro.lstrip('#')}"))
 
 
 class BotonColor(QPushButton):
@@ -242,7 +247,8 @@ class DialogoEditorPlantilla(QDialog):
 
     def _panel_colores(self) -> QWidget:
         panel = QWidget()
-        formulario = QFormLayout(panel)
+        formulario = estilo.formulario()
+        panel.setLayout(formulario)
         self.botones_color: dict[str, BotonColor] = {}
         for clave, nombre, pista in COLORES:
             boton = BotonColor(self._color(clave))
@@ -264,7 +270,8 @@ class DialogoEditorPlantilla(QDialog):
 
     def _panel_letras(self) -> QWidget:
         panel = QWidget()
-        formulario = QFormLayout(panel)
+        formulario = estilo.formulario()
+        panel.setLayout(formulario)
         self.combo_titulos = QFontComboBox()
         self.combo_titulos.setCurrentText(self._fuente("titulos"))
         self.combo_titulos.currentTextChanged.connect(self._refrescar)
@@ -295,7 +302,8 @@ class DialogoEditorPlantilla(QDialog):
 
     def _panel_estilo(self) -> QWidget:
         panel = QWidget()
-        formulario = QFormLayout(panel)
+        formulario = estilo.formulario()
+        panel.setLayout(formulario)
         self.casillas: dict[str, QCheckBox] = {}
         for clave, nombre, pista in INTERRUPTORES:
             casilla = QCheckBox(nombre)

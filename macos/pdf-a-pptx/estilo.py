@@ -11,8 +11,9 @@ en cualquier tema, también si el usuario lo cambia con la app abierta.
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QFormLayout, QWidget
 
 # Color de marca para cada tema: (claro, oscuro). El de modo claro es el acento
 # de la plantilla «umh-azul»; el de modo oscuro es el mismo tono aclarado hasta
@@ -23,6 +24,39 @@ _COLORES: dict[str, tuple[str, str]] = {
     "aviso": ("#8A5A00", "#E9B44C"),
     "error": ("#B3261E", "#FF9B92"),
 }
+
+
+# Tope de ancho para los campos cuyo contenido es corto y conocido: un número,
+# un nivel de esfuerzo, un color. Con el formulario dejando crecer los campos,
+# sin este tope un desplegable de cinco valores se estira hasta el borde de la
+# ventana y queda peor que antes.
+ANCHO_CORTO: int = 170
+
+
+def acortar(*widgets: QWidget) -> None:
+    """Impide que estos campos se estiren con el resto del formulario."""
+    for widget in widgets:
+        widget.setMaximumWidth(ANCHO_CORTO)
+
+
+def formulario() -> QFormLayout:
+    """
+    Un QFormLayout con el mismo reparto de espacio en toda la aplicación.
+
+    Lo que de verdad importa aquí es `AllNonFixedFieldsGrow`: sin él, en macOS
+    los campos se quedan en el ancho de su `sizeHint` —unos pocos caracteres— y
+    no crecen aunque la ventana sea el triple de ancha, de modo que un correo o
+    el nombre de un departamento se ven cortados y hay que desplazarlos con el
+    cursor para leerlos.
+    """
+    disposicion = QFormLayout()
+    disposicion.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    disposicion.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+    disposicion.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    disposicion.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
+    disposicion.setHorizontalSpacing(10)
+    disposicion.setVerticalSpacing(9)
+    return disposicion
 
 
 def _paleta(widget: QWidget | None = None) -> QPalette:
