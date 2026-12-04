@@ -122,6 +122,7 @@ Un `.app` no se depura con `F5`. Si no arranca o falla algo:
 | La conversión no se cancela al momento | El motor solo comprueba la cancelación en puntos de control (antes de cada llamada, no a mitad de una) | Es el comportamiento esperado: espera a que termine la llamada en curso |
 | `Permission denied: ./construir_app.sh` | Falta permiso de ejecución | `chmod +x construir_app.sh` |
 | El `.app` no encuentra las plantillas | Falta `--add-data` en PyInstaller o se movió `motor/plantillas/` | No muevas `motor/plantillas/`; si cambias su ruta, actualiza `construir_app.sh` |
+| `FileNotFoundError: .../pptx/.../templates/notesMaster.xml` al escribir las notas | PyInstaller no copia los datos de un paquete si solo los abre en tiempo de ejecución | Ya está puesto `--collect-data pptx` en `construir_app.sh`; vuelve a construir la app |
 | «Comprobar que el motor está al día» avisa de diferencias | Se editó un lado sin replicar en el otro | Copia los cambios entre `pdf-a-pptx/pdf_a_pptx.py` y `macos/pdf-a-pptx/motor/pdf_a_pptx.py` |
 | La app se abre con la ventana en blanco en Linux/CI | Falta `QT_QPA_PLATFORM=offscreen` | Normal fuera de macOS: usa la configuración «sin pantalla» para probar |
 

@@ -56,6 +56,7 @@ from PySide6.QtWidgets import (
 
 import ajustes as aj
 import estilo
+import vocabulario as voc
 from dialogos import (
     DialogoBloques,
     DialogoHistorial,
@@ -72,12 +73,7 @@ from vista_plantilla import VistaPlantilla
 
 VERSION = "1.0.0"
 SIN_PLANTILLA = "(la incorporada)"
-SIN_PERFIL = "(ninguno)"
-MODOS = {
-    "auto": "auto · decide el programa",
-    "documento": "documento · el modelo ve las figuras",
-    "texto": "texto · solo el texto, más barato",
-}
+SIN_PERFIL = voc.SIN_PERFIL
 
 
 def _fuente_monoespaciada(tamano: int) -> QFont:
@@ -100,8 +96,8 @@ def _fuente_monoespaciada(tamano: int) -> QFont:
 
 
 # Anchos mínimos de los campos, para que no se corte el texto que contienen.
-ANCHO_RUTA = 230
-ANCHO_TEXTO = 190
+ANCHO_RUTA = 300
+ANCHO_TEXTO = 230
 ANCHO_CORTO = 120
 
 
@@ -175,14 +171,7 @@ class Ventana(QMainWindow):
 
     def _formulario(self) -> QFormLayout:
         """Un QFormLayout con el mismo reparto de espacio en todos los grupos."""
-        formulario = QFormLayout()
-        formulario.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        formulario.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        formulario.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        formulario.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
-        formulario.setHorizontalSpacing(10)
-        formulario.setVerticalSpacing(9)
-        return formulario
+        return estilo.formulario()
 
     @staticmethod
     def _ajustar_alto(etiqueta: QLabel) -> QLabel:
@@ -207,6 +196,18 @@ class Ventana(QMainWindow):
         cls._ajustar_alto(etiqueta)
         estilo.atenuar(etiqueta)
         return etiqueta
+
+    @staticmethod
+    def _poner_ruta(campo: QLineEdit, texto: str) -> None:
+        """
+        Escribe una ruta en su campo y la deja leída desde el principio.
+
+        Sin esto, el cursor se queda al final y el campo se desplaza con él: una
+        ruta larga aparece cortada por la izquierda, con el primer carácter a
+        medias, que es justo lo que confunde al mirarla.
+        """
+        campo.setText(texto)
+        campo.setCursorPosition(0)
 
     @staticmethod
     def _con_boton(campo: QWidget, *botones: QWidget) -> QWidget:
@@ -282,13 +283,13 @@ class Ventana(QMainWindow):
 
         self.campo_paginas = QLineEdit()
         self.campo_paginas.setMinimumWidth(ANCHO_CORTO)
-        self.campo_paginas.setPlaceholderText("todas · por ejemplo 8-30")
+        self.campo_paginas.setPlaceholderText("Todas · por ejemplo 8-30")
         formulario.addRow("Páginas:", self.campo_paginas)
 
         self.campo_contrasena = QLineEdit()
         self.campo_contrasena.setMinimumWidth(ANCHO_CORTO)
         self.campo_contrasena.setEchoMode(QLineEdit.EchoMode.Password)
-        self.campo_contrasena.setPlaceholderText("solo si el PDF está protegido")
+        self.campo_contrasena.setPlaceholderText("Solo si el PDF está protegido")
         formulario.addRow("Contraseña:", self.campo_contrasena)
 
         grupo.setLayout(formulario)
@@ -310,7 +311,7 @@ class Ventana(QMainWindow):
 
         self.campo_nombre = QLineEdit()
         self.campo_nombre.setMinimumWidth(ANCHO_RUTA)
-        self.campo_nombre.setPlaceholderText("se toma del nombre del PDF")
+        self.campo_nombre.setPlaceholderText("Se toma del nombre del PDF")
         self.campo_nombre.setClearButtonEnabled(True)
         formulario.addRow("Nombre:", self.campo_nombre)
 
@@ -402,7 +403,7 @@ class Ventana(QMainWindow):
         formulario.addRow("Modelo:", self.combo_modelo)
 
         self.combo_effort = QComboBox()
-        self.combo_effort.addItems(["low", "medium", "high", "xhigh", "max"])
+        voc.llenar(self.combo_effort, voc.ESFUERZOS)
         self.combo_effort.setMinimumWidth(ANCHO_CORTO)
         self.combo_effort.setToolTip(
             "Cuánto piensa el modelo antes de responder.\n"
@@ -423,8 +424,7 @@ class Ventana(QMainWindow):
 
         self.combo_modo = QComboBox()
         self.combo_modo.setMinimumWidth(ANCHO_TEXTO)
-        for clave, etiqueta in MODOS.items():
-            self.combo_modo.addItem(etiqueta, clave)
+        voc.llenar(self.combo_modo, voc.MODOS)
         formulario.addRow("Lectura:", self.combo_modo)
 
         self.spin_lote = QSpinBox()
@@ -439,6 +439,9 @@ class Ventana(QMainWindow):
         self.spin_diapositivas.setToolTip("Sin contar portada, índice ni cierre")
         formulario.addRow("Máx. diapositivas:", self.spin_diapositivas)
 
+        estilo.acortar(
+            self.combo_effort, self.spin_tokens, self.spin_lote, self.spin_diapositivas
+        )
         grupo.setLayout(formulario)
         return grupo
 
@@ -446,9 +449,18 @@ class Ventana(QMainWindow):
         grupo = QGroupBox("Contenido")
         formulario = self._formulario()
 
-        self.campo_idioma = QLineEdit()
-        self.campo_idioma.setMinimumWidth(ANCHO_TEXTO)
-        formulario.addRow("Idioma:", self.campo_idioma)
+        # Editable a propósito: casi siempre es uno de los dos, pero el idioma
+        # viaja al prompt tal cual, así que cualquier otro tiene que caber.
+        self.combo_idioma = QComboBox()
+        self.combo_idioma.setEditable(True)
+        self.combo_idioma.setMinimumWidth(ANCHO_TEXTO)
+        self.combo_idioma.addItems(voc.IDIOMAS + [voc.OTRO_IDIOMA])
+        self.combo_idioma.setToolTip(
+            "En qué idioma se redacta la presentación.\n"
+            "Con «Otro…» se puede escribir cualquier otro."
+        )
+        self.combo_idioma.activated.connect(self._al_elegir_idioma)
+        formulario.addRow("Idioma:", self.combo_idioma)
 
         self.campo_publico = QLineEdit()
         self.campo_publico.setMinimumWidth(ANCHO_TEXTO)
@@ -504,19 +516,14 @@ class Ventana(QMainWindow):
 
         self.spin_preguntas = QSpinBox()
         self.spin_preguntas.setRange(0, 5)
-        self.spin_preguntas.setSpecialValueText("ninguna")
+        self.spin_preguntas.setSpecialValueText("Ninguna")
         self.spin_preguntas.setSuffix(" por bloque")
         self.spin_preguntas.setToolTip(
             "Preguntas de repaso sobre lo que dice el guion, no sobre todo el PDF.\n"
             "La respuesta va a las notas del ponente, nunca a la diapositiva."
         )
         self.combo_preguntas = QComboBox()
-        for valor, nombre in (
-            ("diapositivas", "al final del .pptx"),
-            ("documento", "en un .md aparte"),
-            ("ambos", "las dos cosas"),
-        ):
-            self.combo_preguntas.addItem(nombre, valor)
+        voc.llenar(self.combo_preguntas, voc.DESTINOS_REPASO)
         self.combo_preguntas.setEnabled(False)
         self.spin_preguntas.valueChanged.connect(
             lambda n: self.combo_preguntas.setEnabled(bool(n))
@@ -529,12 +536,12 @@ class Ventana(QMainWindow):
         caja_preguntas.setLayout(fila_preguntas)
         formulario.addRow("Repaso:", caja_preguntas)
 
-        self.casilla_guion_clase = QCheckBox("guion de clase")
+        self.casilla_guion_clase = QCheckBox("Guion de clase")
         self.casilla_guion_clase.setToolTip(
             "Un .md con las notas del ponente en primer plano y la página del PDF\n"
             "de la que sale cada diapositiva. Para quien expone."
         )
-        self.casilla_resumen = QCheckBox("resumen")
+        self.casilla_resumen = QCheckBox("Resumen")
         self.casilla_resumen.setToolTip(
             "Un .md con lo expuesto, sin notas, para subirlo tal cual a isa.umh.es\n"
             "o a GitHub Pages. Para quien asistió."
@@ -764,7 +771,10 @@ class Ventana(QMainWindow):
         ejecutar.addAction(self._accion("Cancelar", self.cancelar, "Ctrl+."))
 
         ayuda = barra.addMenu("A&yuda")
-        ayuda.addAction(self._accion("Manual de la app", lambda: self._abrir_doc("MANUAL_VSCODE.md")))
+        ayuda.addAction(self._accion("Manual de la app", lambda: self._abrir_doc("MANUAL.md")))
+        ayuda.addAction(
+            self._accion("Manual para programarla", lambda: self._abrir_doc("MANUAL_VSCODE.md"))
+        )
         ayuda.addAction(self._accion("Guía del código", lambda: self._abrir_doc("docs/GUIA_APP_MACOS.md")))
         ayuda.addSeparator()
         ayuda.addAction(
@@ -819,12 +829,12 @@ class Ventana(QMainWindow):
         """
         for campo in (
             self.campo_carpeta, self.campo_nombre, self.campo_paginas,
-            self.campo_idioma, self.campo_publico, self.campo_tono,
+            self.campo_publico, self.campo_tono,
         ):
             campo.textChanged.connect(self._programar_guardado)
         self.campo_instrucciones.textChanged.connect(self._programar_guardado)
         for combo in (self.combo_modelo, self.combo_effort, self.combo_plantilla,
-                      self.combo_clave, self.combo_perfil):
+                      self.combo_clave, self.combo_perfil, self.combo_idioma):
             combo.currentTextChanged.connect(self._programar_guardado)
         self.combo_modo.currentIndexChanged.connect(self._programar_guardado)
         self.combo_clave.currentIndexChanged.connect(self._al_cambiar_clave)
@@ -870,16 +880,16 @@ class Ventana(QMainWindow):
         """Rellena el formulario con lo guardado en las preferencias."""
         self._cargando = True
         a = self.ajustes
-        self.campo_carpeta.setText(str(a.carpeta("carpeta_salidas")))
+        self._poner_ruta(self.campo_carpeta, str(a.carpeta("carpeta_salidas")))
         self.campo_paginas.setText(str(a.obtener("paginas")))
         self.combo_modelo.setCurrentText(str(a.obtener("modelo")))
-        self.combo_effort.setCurrentText(str(a.obtener("effort")))
+        voc.elegir(self.combo_effort, str(a.obtener("effort")))
         self.spin_tokens.setValue(int(a.obtener("max_tokens")))
         indice = self.combo_modo.findData(str(a.obtener("modo")))
         self.combo_modo.setCurrentIndex(max(0, indice))
         self.spin_lote.setValue(int(a.obtener("paginas_por_lote")))
         self.spin_diapositivas.setValue(int(a.obtener("max_diapositivas")))
-        self.campo_idioma.setText(str(a.obtener("idioma")))
+        voc.elegir(self.combo_idioma, str(a.obtener("idioma")))
         self.campo_publico.setText(str(a.obtener("publico")))
         self.campo_tono.setText(str(a.obtener("tono")))
         self.casilla_notas.setChecked(bool(a.obtener("notas")))
@@ -906,12 +916,12 @@ class Ventana(QMainWindow):
             {
                 "carpeta_salidas": self.campo_carpeta.text().strip(),
                 "modelo": self.combo_modelo.currentText().strip(),
-                "effort": self.combo_effort.currentText(),
+                "effort": voc.valor(self.combo_effort),
                 "max_tokens": self.spin_tokens.value(),
                 "modo": self.combo_modo.currentData(),
                 "paginas_por_lote": self.spin_lote.value(),
                 "max_diapositivas": self.spin_diapositivas.value(),
-                "idioma": self.campo_idioma.text().strip(),
+                "idioma": self._idioma(),
                 "publico": self.campo_publico.text().strip(),
                 "tono": self.campo_tono.text().strip(),
                 "notas": self.casilla_notas.isChecked(),
@@ -961,7 +971,7 @@ class Ventana(QMainWindow):
 
     def cargar_pdf(self, ruta: Path) -> None:
         """Pone el PDF en el formulario y enseña sus datos."""
-        self.campo_pdf.setText(str(ruta))
+        self._poner_ruta(self.campo_pdf, str(ruta))
         self._al_cambiar_pdf()
 
     def _al_cambiar_pdf(self) -> None:
@@ -1215,7 +1225,7 @@ class Ventana(QMainWindow):
             self, "Dónde se guardan las presentaciones", self.campo_carpeta.text()
         )
         if carpeta:
-            self.campo_carpeta.setText(carpeta)
+            self._poner_ruta(self.campo_carpeta, carpeta)
 
     def _cargar_color(self, hexadecimal: str, activo: bool) -> None:
         """Deja el selector de color en un estado coherente (y lo recuerda)."""
@@ -1335,20 +1345,9 @@ class Ventana(QMainWindow):
         modelo = self.combo_modelo.currentText().strip()
         # Sin preguntar a la API: la tabla local basta para informar y no
         # bloquea la ventana. El motor consulta el valor real al convertir.
-        tope = nucleo.max_tokens_del_modelo(modelo, preguntar=False)
+        tope, frase = nucleo.describir_modelo(modelo, preguntar=False)
         self.spin_tokens.setMaximum(tope)
-        # Cada número se formatea por separado: hacer un replace sobre la frase
-        # entera convertiría también la coma que separa los dos precios.
-        miles = f"{tope:,}".replace(",", ".")
-        tarifa = nucleo.PRECIOS.get(modelo)
-        precio = ""
-        if tarifa:
-            entrada = f"{tarifa[0]:.2f}".replace(".", ",")
-            salida = f"{tarifa[1]:.2f}".replace(".", ",")
-            precio = f" · {entrada} $/M de entrada y {salida} $/M de salida"
-        self.ayuda_tokens.setText(
-            f"{modelo or 'Este modelo'} admite hasta {miles} tokens de salida por llamada{precio}"
-        )
+        self.ayuda_tokens.setText(frase)
 
     def recargar_perfiles(self) -> None:
         """Rehace el desplegable de perfiles de redacción."""
@@ -1365,6 +1364,21 @@ class Ventana(QMainWindow):
         finally:
             self._cargando = estaba_cargando
 
+    def _idioma(self) -> str:
+        """El idioma tal y como hay que mandarlo al motor."""
+        texto = self.combo_idioma.currentText().strip()
+        # «Otro…» es una invitación a escribir, no un idioma: si se queda sin
+        # tocar, vale como no haber puesto nada.
+        return "" if texto == voc.OTRO_IDIOMA else texto
+
+    @Slot(int)
+    def _al_elegir_idioma(self, indice: int) -> None:
+        """Al elegir «Otro…», vacía el campo y deja el cursor dentro."""
+        if self.combo_idioma.itemText(indice) != voc.OTRO_IDIOMA:
+            return
+        self.combo_idioma.setCurrentText("")
+        self.combo_idioma.lineEdit().setFocus()
+
     def _al_elegir_perfil(self, *_) -> None:
         """Vuelca el perfil elegido en público, tono, idioma y encargo."""
         if self._cargando:
@@ -1378,7 +1392,7 @@ class Ventana(QMainWindow):
             QMessageBox.warning(self, "Perfil", str(exc))
             return
         if perfil.idioma:
-            self.campo_idioma.setText(perfil.idioma)
+            voc.elegir(self.combo_idioma, perfil.idioma)
         if perfil.publico:
             self.campo_publico.setText(perfil.publico)
         if perfil.tono:
@@ -1398,7 +1412,7 @@ class Ventana(QMainWindow):
         perfil = nucleo.Perfil(
             nombre=nombre.strip(),
             descripcion=self.campo_publico.text().strip()[:80],
-            idioma=self.campo_idioma.text().strip(),
+            idioma=self._idioma(),
             publico=self.campo_publico.text().strip(),
             tono=self.campo_tono.text().strip(),
             instrucciones=self.campo_instrucciones.toPlainText().strip(),
@@ -1410,7 +1424,7 @@ class Ventana(QMainWindow):
             QMessageBox.warning(self, "Perfil", str(exc))
             return
         self.recargar_perfiles()
-        indice = self.combo_perfil.findText(ruta.stem)
+        indice = self.combo_perfil.findText(perfil.nombre)
         if indice >= 0:
             self.combo_perfil.setCurrentIndex(indice)
         self.statusBar().showMessage(f"Perfil guardado en {ruta}", 6000)
@@ -1472,7 +1486,7 @@ class Ventana(QMainWindow):
     def preferencias(self) -> None:
         dialogo = DialogoPreferencias(self, self.ajustes, self.carpeta_app)
         if dialogo.exec():
-            self.campo_carpeta.setText(str(self.ajustes.carpeta("carpeta_salidas")))
+            self._poner_ruta(self.campo_carpeta, str(self.ajustes.carpeta("carpeta_salidas")))
             self.recargar_plantillas()
             self.recargar_claves()
 
@@ -1503,7 +1517,7 @@ class Ventana(QMainWindow):
             partes.append(f"--clave {self._clave_elegida()}")
         partes += [
             f"--modelo {self.combo_modelo.currentText().strip()}",
-            f"--effort {self.combo_effort.currentText()}",
+            f"--effort {voc.valor(self.combo_effort)}",
             f"--max-tokens {self.spin_tokens.value()}",
             f"--modo {self.combo_modo.currentData()}",
             f"--paginas-por-lote {self.spin_lote.value()}",
@@ -1516,7 +1530,7 @@ class Ventana(QMainWindow):
         if self.color_elegido:
             partes.append(f"--color {self.color_elegido}")
         for texto, opcion in (
-            (self.campo_idioma.text().strip(), "--idioma"),
+            (self._idioma(), "--idioma"),
             (self.campo_publico.text().strip(), "--publico"),
             (self.campo_tono.text().strip(), "--tono"),
         ):
@@ -1552,13 +1566,13 @@ class Ventana(QMainWindow):
             salida=salida,
             guardar_guion=self.casilla_guion.isChecked(),
             modelo=self.combo_modelo.currentText().strip(),
-            effort=self.combo_effort.currentText(),
+            effort=voc.valor(self.combo_effort),
             max_tokens=self.spin_tokens.value(),
             modo=str(self.combo_modo.currentData()),
             paginas=self._rango_paginas(),
             paginas_por_lote=self.spin_lote.value(),
             max_diapositivas=self.spin_diapositivas.value(),
-            idioma=self.campo_idioma.text().strip(),
+            idioma=self._idioma(),
             publico=self.campo_publico.text().strip(),
             tono=self.campo_tono.text().strip(),
             notas=self.casilla_notas.isChecked(),

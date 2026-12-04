@@ -34,10 +34,10 @@ from PySide6.QtWidgets import (
 
 import ajustes as aj
 import estilo
+import vocabulario as voc
 from motor import MODELOS
 from motor import pdf_a_pptx as nucleo
 
-NIVELES_EFFORT = ["low", "medium", "high", "xhigh", "max"]
 
 
 class CampoCarpeta(QWidget):
@@ -148,7 +148,8 @@ class DialogoPreferencias(QDialog):
         borrar.clicked.connect(self._borrar_clave)
 
         grupo = QGroupBox("Añadir o quitar claves del llavero")
-        formulario = QFormLayout(grupo)
+        formulario = estilo.formulario()
+        grupo.setLayout(formulario)
         formulario.addRow("Nombre:", self.campo_nombre_clave)
         formulario.addRow("Clave:", self.campo_clave)
         fila_guardar = QHBoxLayout()
@@ -183,7 +184,8 @@ class DialogoPreferencias(QDialog):
 
     def _pestana_carpetas(self) -> QWidget:
         pagina = QWidget()
-        formulario = QFormLayout(pagina)
+        formulario = estilo.formulario()
+        pagina.setLayout(formulario)
         self.carpeta_plantillas = CampoCarpeta(str(self.ajustes.carpeta("carpeta_plantillas")))
         self.carpeta_salidas = CampoCarpeta(str(self.ajustes.carpeta("carpeta_salidas")))
         formulario.addRow("Plantillas:", self.carpeta_plantillas)
@@ -199,7 +201,8 @@ class DialogoPreferencias(QDialog):
 
     def _pestana_autoria(self) -> QWidget:
         pagina = QWidget()
-        formulario = QFormLayout(pagina)
+        formulario = estilo.formulario()
+        pagina.setLayout(formulario)
         autoria = self.ajustes.autoria()
         self.autor_nombre = QLineEdit(autoria["nombre"])
         self.autor_departamento = QLineEdit(autoria["departamento"])
@@ -216,7 +219,8 @@ class DialogoPreferencias(QDialog):
 
     def _pestana_valores(self) -> QWidget:
         pagina = QWidget()
-        formulario = QFormLayout(pagina)
+        formulario = estilo.formulario()
+        pagina.setLayout(formulario)
 
         self.modelo = QComboBox()
         self.modelo.setEditable(True)
@@ -225,20 +229,32 @@ class DialogoPreferencias(QDialog):
         self.modelo.setCurrentText(str(self.ajustes.obtener("modelo")))
 
         self.effort = QComboBox()
-        self.effort.addItems(NIVELES_EFFORT)
-        self.effort.setCurrentText(str(self.ajustes.obtener("effort")))
+        voc.llenar(self.effort, voc.ESFUERZOS)
+        voc.elegir(self.effort, str(self.ajustes.obtener("effort")))
 
         self.max_tokens = QSpinBox()
-        self.max_tokens.setRange(1000, 64_000)
         self.max_tokens.setSingleStep(1000)
+        self.max_tokens.setGroupSeparatorShown(True)
+
+        self.ayuda_modelo = QLabel()
+        self.ayuda_modelo.setWordWrap(True)
+        estilo.atenuar(self.ayuda_modelo)
+
+        # El tope depende del modelo y hay que fijarlo ANTES de escribir el
+        # valor guardado: con un máximo más bajo, Qt recorta el valor al
+        # vuelo y la preferencia se perdería sin decir nada.
+        self._actualizar_limite_modelo()
         self.max_tokens.setValue(int(self.ajustes.obtener("max_tokens")))
+        self.modelo.currentTextChanged.connect(self._actualizar_limite_modelo)
 
         self.abrir_al_terminar = QCheckBox("Abrir la presentación al terminar")
         self.abrir_al_terminar.setChecked(bool(self.ajustes.obtener("abrir_al_terminar")))
 
+        estilo.acortar(self.effort, self.max_tokens)
         formulario.addRow("Modelo:", self.modelo)
         formulario.addRow("Esfuerzo:", self.effort)
         formulario.addRow("Máx. tokens por llamada:", self.max_tokens)
+        formulario.addRow(self.ayuda_modelo)
         formulario.addRow(self.abrir_al_terminar)
         nota = QLabel(
             "En los modelos 5.x el esfuerzo sustituye a «temperature», que la API eliminó."
@@ -247,6 +263,15 @@ class DialogoPreferencias(QDialog):
         estilo.atenuar(nota)
         formulario.addRow(nota)
         return pagina
+
+    def _actualizar_limite_modelo(self, *_) -> None:
+        """Enseña el tope de salida del modelo elegido y ajusta el campo."""
+        # Sin preguntar a la API: la tabla local basta para informar y no
+        # bloquea el diálogo. El motor consulta el valor de verdad al convertir.
+        modelo = self.modelo.currentText().strip()
+        tope, frase = nucleo.describir_modelo(modelo, preguntar=False)
+        self.max_tokens.setRange(1000, tope)
+        self.ayuda_modelo.setText(frase)
 
     # ── Acciones ────────────────────────────────────────────────────────────
 
@@ -333,7 +358,7 @@ class DialogoPreferencias(QDialog):
                 "autor_email": self.autor_email.text().strip(),
                 "autor_leyenda": self.autor_leyenda.text().strip(),
                 "modelo": self.modelo.currentText().strip(),
-                "effort": self.effort.currentText(),
+                "effort": voc.valor(self.effort),
                 "max_tokens": self.max_tokens.value(),
                 "abrir_al_terminar": self.abrir_al_terminar.isChecked(),
             }
@@ -359,10 +384,11 @@ class DialogoNuevaPlantilla(QDialog):
         fila.addWidget(examinar)
 
         self.nombre = QLineEdit()
-        self.nombre.setPlaceholderText("mi-estilo")
+        self.nombre.setPlaceholderText("mi-estilo  (en minúsculas y con guiones)")
         self.nombre.setMinimumWidth(240)
+        self.nombre.setMaximumWidth(320)
 
-        formulario = QFormLayout()
+        formulario = estilo.formulario()
         formulario.addRow("Presentación:", fila)
         formulario.addRow("Nombre:", self.nombre)
         formulario.addRow(QLabel(f"Se guardará en {carpeta_destino}"))

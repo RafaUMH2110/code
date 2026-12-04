@@ -50,6 +50,7 @@ import random
 import re
 import sys
 import time
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
@@ -821,6 +822,10 @@ def elegir_clave(nombre: str = "") -> ClaveApi:
 
 
 _limites: dict[str, int] = {}
+# Modelos cuyo tope sale del respaldo porque ni están en la tabla ni los ha
+# dicho la API. Va aparte de `_limites` para que la interfaz pueda decir que
+# el número es orientativo aunque ya esté en la caché.
+_estimados: set[str] = set()
 
 
 def max_tokens_del_modelo(modelo: str, clave: str = "", preguntar: bool = True) -> int:
@@ -843,6 +848,7 @@ def max_tokens_del_modelo(modelo: str, clave: str = "", preguntar: bool = True) 
                 tope = getattr(ficha, "max_tokens", None)
                 if tope:
                     _limites[str(ficha.id)] = int(tope)
+                    _estimados.discard(str(ficha.id))
             if modelo in _limites:
                 log.debug("Tope de %s según la API: %d tokens", modelo, _limites[modelo])
                 return _limites[modelo]
@@ -850,8 +856,41 @@ def max_tokens_del_modelo(modelo: str, clave: str = "", preguntar: bool = True) 
             log.debug("No he podido preguntar los límites a la API: %s", exc)
 
     tope = MAX_TOKENS_MODELO.get(modelo, MAX_TOKENS_RESPALDO)
+    if modelo not in MAX_TOKENS_MODELO:
+        _estimados.add(modelo)
     _limites[modelo] = tope
     return tope
+
+
+def describir_modelo(modelo: str, clave: str = "", preguntar: bool = True) -> tuple[int, str]:
+    """
+    Tope de salida del modelo y una frase lista para enseñar en la interfaz.
+
+    Devuelve `(tope, frase)`. Vive en el motor para que la ventana principal y
+    las preferencias digan exactamente lo mismo, y para que baste con tocar
+    MAX_TOKENS_MODELO y PRECIOS cuando cambien.
+    """
+    tope = max_tokens_del_modelo(modelo, clave, preguntar=preguntar)
+
+    # Cada número se formatea por separado: un replace sobre la frase entera
+    # cambiaría también la coma que separa los dos precios.
+    miles = f"{tope:,}".replace(",", ".")
+    tarifa = PRECIOS.get(modelo)
+    precio = ""
+    if tarifa:
+        entrada = f"{tarifa[0]:.2f}".replace(".", ",")
+        salida = f"{tarifa[1]:.2f}".replace(".", ",")
+        precio = f" · {entrada} $/M de entrada y {salida} $/M de salida"
+
+    frase = (
+        f"{modelo or 'Este modelo'} admite hasta {miles} tokens de salida "
+        f"por llamada{precio}"
+    )
+    if modelo in _estimados:
+        # Ni está en la tabla ni lo ha dicho la API: no prometas un tope que no
+        # sabemos. El motor consulta el de verdad al convertir.
+        frase += " (estimado: este modelo no está en la tabla)"
+    return tope, frase
 
 
 def ajustar_max_tokens(cfg: Config) -> None:
@@ -1157,13 +1196,35 @@ def carpeta_perfiles() -> Path:
     return carpeta if carpeta.parent.is_dir() else DIR_PLANTILLAS_LOCAL / "perfiles"
 
 
+def _nombre_de_perfil(ruta: Path) -> str:
+    """El nombre que lleva dentro el perfil; si no se puede leer, el del fichero."""
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ruta.stem
+    if not isinstance(datos, dict):
+        return ruta.stem
+    return str(datos.get("nombre") or "").strip() or ruta.stem
+
+
 def perfiles_disponibles() -> dict[str, Path]:
-    """Nombre → ruta de los perfiles guardados."""
+    """
+    Nombre → ruta de los perfiles guardados.
+
+    El nombre es el que lleva dentro el JSON, que es como lo escribió quien lo
+    guardó («SCTR»), no el del fichero, que va en minúsculas y con guiones
+    porque tiene que valer a la vez como nombre de fichero y como argumento de
+    `--perfil`. Si dos perfiles distintos se llamaran igual, el segundo se
+    queda con el nombre de su fichero para no desaparecer de la lista.
+    """
     encontrados: dict[str, Path] = {}
     for carpeta in (carpeta_perfiles(), DIR_PLANTILLAS_LOCAL / "perfiles"):
         if carpeta.is_dir():
             for ruta in sorted(carpeta.glob("*.json")):
-                encontrados.setdefault(ruta.stem, ruta)
+                nombre = _nombre_de_perfil(ruta)
+                if encontrados.get(nombre, ruta) != ruta:
+                    nombre = ruta.stem
+                encontrados.setdefault(nombre, ruta)
     return encontrados
 
 
@@ -1175,6 +1236,14 @@ def cargar_perfil(nombre: str) -> Perfil:
     for carpeta in (carpeta_perfiles(), DIR_PLANTILLAS_LOCAL / "perfiles"):
         candidatas += [carpeta / nombre, carpeta / f"{nombre}.json"]
     ruta = next((c for c in candidatas if c.is_file()), None)
+    if ruta is None:
+        # Puede llegar con el nombre que se lee en la lista («SCTR») en vez del
+        # que tiene el fichero («sctr»): se busca también por ahí.
+        guardados = perfiles_disponibles()
+        buscado = nombre.strip().casefold()
+        ruta = guardados.get(nombre) or next(
+            (r for n, r in guardados.items() if n.casefold() == buscado), None
+        )
     if ruta is None:
         disponibles = ", ".join(perfiles_disponibles()) or "ninguno"
         raise ErrorDeUso(
@@ -1190,9 +1259,21 @@ def cargar_perfil(nombre: str) -> Perfil:
     return Perfil.desde_json(datos, ruta.stem)
 
 
+def _nombre_de_fichero(nombre: str) -> str:
+    """
+    El nombre de un perfil, convertido en algo que valga como nombre de fichero.
+
+    Las tildes y la eñe se reducen a su letra de base antes de limpiar, porque
+    si no desaparecían y dejaban agujeros: «Técnico» se guardaba como
+    «t-cnico» y «Año 1» como «a-o-1».
+    """
+    base = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", base.lower()).strip("-")
+
+
 def guardar_perfil(perfil: Perfil, destino: Path | None = None) -> Path:
     """Guarda un perfil con el nombre que lleve dentro."""
-    nombre = re.sub(r"[^a-z0-9]+", "-", perfil.nombre.lower()).strip("-")
+    nombre = _nombre_de_fichero(perfil.nombre)
     if not nombre:
         raise ErrorDeUso("El perfil necesita un nombre.")
     carpeta = destino or carpeta_perfiles()
@@ -1201,7 +1282,14 @@ def guardar_perfil(perfil: Perfil, destino: Path | None = None) -> Path:
     except OSError:
         carpeta = DIR_PLANTILLAS_LOCAL / "perfiles"
         carpeta.mkdir(parents=True, exist_ok=True)
-    ruta = carpeta / f"{nombre}.json"
+    # Si ya existe un perfil que se llama así, se actualiza el suyo aunque su
+    # fichero tenga otro nombre: volver a guardar no debe dejar dos perfiles
+    # iguales en la lista. Solo vale si vive en esta misma carpeta: los que
+    # vienen dentro de la app no se tocan, se copian a la del usuario.
+    anterior = perfiles_disponibles().get(perfil.nombre) if destino is None else None
+    if anterior is not None and anterior.parent != carpeta:
+        anterior = None
+    ruta = anterior or carpeta / f"{nombre}.json"
     ruta.write_text(
         json.dumps(perfil.a_json(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
