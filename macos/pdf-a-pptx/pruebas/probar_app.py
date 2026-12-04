@@ -15,7 +15,6 @@ import json
 import os
 import shutil
 import sys
-import threading
 import time
 from pathlib import Path
 
@@ -28,9 +27,9 @@ def _buscar_carpeta(candidatas: list[str]) -> Path:
     hermanas), probando los nombres en orden desde esta carpeta hacia arriba.
     """
     aqui = Path(__file__).resolve().parent
-    for base in (aqui, *aqui.parents):
+    for carpeta_base in (aqui, *aqui.parents):
         for relativa in candidatas:
-            candidata = base / relativa
+            candidata = carpeta_base / relativa
             if candidata.is_dir():
                 return candidata
     raise SystemExit(f"No encuentro ninguna de estas carpetas: {', '.join(candidatas)}")
@@ -49,7 +48,6 @@ import probar as base  # noqa: E402  (trae ClienteFalso, lote(), marco(), ENTRAD
 
 anthropic.Anthropic = base.ClienteFalso  # type: ignore[assignment]
 
-import motor  # noqa: E402
 from motor import pdf_a_pptx as nucleo  # noqa: E402
 from trabajador import Peticion, Trabajador  # noqa: E402
 import vocabulario as voc  # noqa: E402
@@ -1005,7 +1003,7 @@ def _revisar_figura_propia_y_salidas() -> None:
     """Imagen propia, recorte a mano y documentos extra."""
     print("\n17) Figura propia, recorte y salidas extra")
     import ajustes as aj
-    from galeria import DialogoRecorte, LienzoRecorte
+    from galeria import DialogoRecorte
     from repaso import DialogoRepaso
     from trabajador import configuracion_de
     from ventana import Ventana
@@ -1687,7 +1685,6 @@ def _revisar_dependencias_e_idioma() -> None:
     texto = v.etiqueta_idioma.text()
     comprobar("No reconozco «klingon»" in texto and "fr-FR" in texto, "un idioma raro se avisa al escribirlo")
     aviso = v.etiqueta_idioma.palette().color(v.etiqueta_idioma.foregroundRole())
-    normal = v.etiqueta_idioma.palette().color(v.menuBar().foregroundRole())
     v.combo_idioma.setCurrentText("")
     comprobar("Sin idioma" in v.etiqueta_idioma.text(), "vacío también se explica")
     v.combo_idioma.setCurrentText("Español")

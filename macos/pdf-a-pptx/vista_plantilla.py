@@ -12,7 +12,7 @@ parecerse un poco; nunca rompe una conversión.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -104,7 +104,7 @@ class VistaPlantilla(QWidget):
 
     def _marco(self) -> QRectF:
         """Rectángulo 16:9 centrado, con sitio para la sombra."""
-        alto = self.height() - 8
+        alto: float = self.height() - 8
         ancho = alto / PROPORCION
         if ancho > self.width() - 8:
             ancho = self.width() - 8
@@ -171,7 +171,7 @@ class VistaPlantilla(QWidget):
         # Filete bajo el título, si lo lleva.
         if p.estilo("filete"):
             pintor.setPen(QPen(tono("acento"), max(1.0, 3 * escala)))
-            pintor.drawLine(izquierda, y + 3, izquierda + ancho_util * 0.22, y + 3)
+            pintor.drawLine(QPointF(izquierda, y + 3), QPointF(izquierda + ancho_util * 0.22, y + 3))
             y += 7
 
         # Subtítulo.

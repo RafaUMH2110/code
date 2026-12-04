@@ -1,0 +1,10 @@
+# Revisión de estilo y errores: `ruff check` desde esta carpeta.
+line-length = 110
+extend-exclude = ["build", "dist", ".venv", ".empaquetado"]
+
+[lint]
+# E/W: estilo básico · F: nombres sin usar o sin definir · B: errores típicos
+select = ["E", "F", "W", "B"]
+# E501: las líneas largas son casi siempre texto en español (mensajes, avisos);
+# partirlas empeora la lectura.
+ignore = ["E501"]

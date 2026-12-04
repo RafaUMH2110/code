@@ -2069,7 +2069,6 @@ def prueba_plantillas() -> None:
     comprobar(codigo == 0, "umh-azul construye el .pptx")
 
     from pptx import Presentation
-    from pptx.util import Pt
 
     prs, diapositivas = leer_pptx(salida)
     plano = " | ".join(" ".join(d["textos"]) for d in diapositivas)
@@ -2189,6 +2188,51 @@ def _reiniciar_respaldo() -> None:
         modulo.parse_from_template = real
 
 
+def prueba_fallos_ignorados_dejan_rastro() -> None:
+    """Un `except Exception` que se traga un fallo deja el traceback en el registro de depuración."""
+    import logging
+
+    print("\n28) Los fallos que se ignoran dejan rastro en el registro de depuración")
+
+    class PaginaRota:
+        def extract_text(self):
+            raise KeyError("/Contents")
+
+    lector = SimpleNamespace(pages=[PaginaRota()])
+    registros: list[logging.LogRecord] = []
+
+    class Captura(logging.Handler):
+        def emit(self, registro):
+            registros.append(registro)
+
+    log = logging.getLogger("pdf_a_pptx")
+    captura = Captura(level=logging.DEBUG)
+    nivel = log.level
+    log.addHandler(captura)
+    log.setLevel(logging.DEBUG)
+    try:
+        resultado = app.texto_de_pagina(lector, 0)
+    finally:
+        log.removeHandler(captura)
+        log.setLevel(nivel)
+    comprobar(resultado == "", "una página rota se da por vacía, sin abortar")
+    con_traceback = [r for r in registros if r.exc_info and r.exc_info[0] is KeyError]
+    comprobar(len(con_traceback) == 1, "pero el fallo queda en el registro de depuración con su traceback")
+
+    # Ningún «except Exception» del motor se queda mudo: o registra, o relanza, o
+    # informa (print/warning), o devuelve el propio error al que llama.
+    import ast
+
+    fuente = Path(app.__file__).read_text(encoding="utf-8")
+    mudos = []
+    for nodo in ast.walk(ast.parse(fuente)):
+        if isinstance(nodo, ast.ExceptHandler) and isinstance(nodo.type, ast.Name) and nodo.type.id == "Exception":
+            texto = "\n".join(ast.get_source_segment(fuente, n) or "" for n in nodo.body)
+            if not any(clave in texto for clave in ("log.", "raise", "print(", "exc", "exc_info")):
+                mudos.append(nodo.lineno)
+    comprobar(not mudos, f"ningún «except Exception» del motor se traga el fallo en silencio (líneas {mudos})")
+
+
 def prueba_notas_que_fallan() -> None:
     """Si las notas del ponente no se pueden escribir, no se pierde el .pptx."""
     print("\n6 novodecies) Notas del ponente que no se pueden escribir")
@@ -2245,8 +2289,8 @@ def prueba_notas_que_fallan() -> None:
 
     import pptx
     import pptx.oxml as _oxml
-    import pptx.oxml.slide as _oxml_slide
-    import pptx.oxml.theme as _oxml_tema
+    import pptx.oxml.slide as _oxml_slide  # noqa: F401 - hay que importarlos para que existan
+    import pptx.oxml.theme as _oxml_tema  # noqa: F401
 
     verdadero_file = pptx.__file__
     verdadero_oxml_file = _oxml.__file__
@@ -2659,6 +2703,7 @@ if __name__ == "__main__":
     prueba_notas_en_app_de_pyinstaller()
     prueba_scripts_de_construccion()
     prueba_notas_que_fallan()
+    prueba_fallos_ignorados_dejan_rastro()
 
     print("\n" + "═" * 70)
     if FALLOS:
