@@ -261,7 +261,13 @@ tienes puesta la preferencia correspondiente, la presentación se abre sola.
 2. **Mira la previsión.** Si el modelo caro no compensa para este documento, se
    ve aquí, antes de gastar nada.
 3. **Ajusta el contenido**: idioma, público, tono. Si das esta asignatura todos
-   los años, guárdalo como perfil y ya no lo vuelves a escribir.
+   los años, guárdalo como perfil y ya no lo vuelves a escribir. El idioma no
+   solo decide en qué se redacta: se **etiqueta** en el .pptx (diapositivas,
+   notas del ponente y propiedades del documento), así PowerPoint corrige con el
+   diccionario de ese idioma y no subraya en rojo un texto bien escrito. Vale
+   cualquier idioma: elige «Otro…» y escribe su nombre («Francés», «Català»,
+   «English UK») o un código («fr-FR», «pt-BR»). Si no lo reconoce, el registro
+   lo avisa y los textos salen sin etiqueta.
 4. **Decide los bloques** si el PDF trae índice (§7.3). Es lo que evita que
    salgan veinte diapositivas con la misma etiqueta de sección.
 5. **Mira las figuras** con *Ver las figuras…* y descarta lo que no sirva.

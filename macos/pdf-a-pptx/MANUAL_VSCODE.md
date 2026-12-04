@@ -72,6 +72,12 @@ Desde la propia app: *Archivo → Preferencias… → Clave de API → Guardar e
 | **PDF a PPTX (sin pantalla, para probar)** | Igual, con `QT_QPA_PLATFORM=offscreen` (sin ventana visible; útil en CI o sin Mac) |
 | **Motor: pdf_a_pptx.py (línea de órdenes)** | Lanza el motor directamente con `--help`, para probar la copia de `motor/` |
 
+**Fuera de VS Code:** `./ejecutar.sh` abre la app con ese mismo `.venv` (no crea ni
+instala nada; si falta una dependencia, dice cuál). `./ejecutar.sh --comprobar`
+solo revisa el entorno. El registro de cada conversión dice con qué corre
+(«Python 3.13.1 · entorno virtual .venv · python-pptx 1.0.2»), útil para comparar
+VS Code con la app empaquetada.
+
 **Atajos de depuración:** `F5` iniciar/continuar · `Ctrl+F5` ejecutar sin depurar · `F9` punto de interrupción · `F10`/`F11` paso por encima/al interior · `Shift+F5` detener.
 
 **Flujo típico:** pon un punto de interrupción en `Trabajador._convertir` o en el manejador de una señal en `ventana.py`, pulsa `F5`, arrastra un PDF a la ventana y usa la app con normalidad; VS Code se detiene al llegar a esa línea.
