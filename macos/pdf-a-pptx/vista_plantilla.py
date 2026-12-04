@@ -93,14 +93,20 @@ class VistaPlantilla(QWidget):
 
     def paintEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
         pintor = QPainter(self)
-        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pintor.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        # Se cierra siempre, también si algo falla o si no hay plantilla: un
+        # QPainter vivo al destruirse el widget tumba Qt con un fallo de segmento
+        # («Cannot destroy paint device that is being painted»).
+        try:
+            pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+            pintor.setRenderHint(QPainter.RenderHint.TextAntialiasing)
 
-        marco = self._marco()
-        if self.plantilla is None:
-            self._pintar_vacio(pintor, marco)
-            return
-        self._pintar_diapositiva(pintor, marco, self.plantilla)
+            marco = self._marco()
+            if self.plantilla is None:
+                self._pintar_vacio(pintor, marco)
+            else:
+                self._pintar_diapositiva(pintor, marco, self.plantilla)
+        finally:
+            pintor.end()
 
     def _marco(self) -> QRectF:
         """Rectángulo 16:9 centrado, con sitio para la sombra."""

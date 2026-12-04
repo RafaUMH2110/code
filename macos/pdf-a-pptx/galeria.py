@@ -433,22 +433,24 @@ class LienzoRecorte(QLabel):
         if marco is None:
             return
         pintor = QPainter(self)
-        # Lo de fuera, velado: se ve de un vistazo qué se queda y qué se va.
-        velo = QColor(0, 0, 0, 110)
-        for trozo in (
-            QRect(0, 0, self.width(), marco.top()),
-            QRect(0, marco.bottom() + 1, self.width(), self.height() - marco.bottom()),
-            QRect(0, marco.top(), marco.left(), marco.height()),
-            QRect(marco.right() + 1, marco.top(), self.width() - marco.right(), marco.height()),
-        ):
-            pintor.fillRect(trozo, velo)
-        # Doble línea, clara sobre oscura: un borde de un solo color desaparece
-        # contra una figura blanca o contra el velo, según dónde caiga.
-        pintor.setPen(QPen(QColor(0, 0, 0, 200), 3))
-        pintor.drawRect(marco)
-        pintor.setPen(QPen(QColor(255, 255, 255), 1))
-        pintor.drawRect(marco)
-        pintor.end()
+        try:
+            # Lo de fuera, velado: se ve de un vistazo qué se queda y qué se va.
+            velo = QColor(0, 0, 0, 110)
+            for trozo in (
+                QRect(0, 0, self.width(), marco.top()),
+                QRect(0, marco.bottom() + 1, self.width(), self.height() - marco.bottom()),
+                QRect(0, marco.top(), marco.left(), marco.height()),
+                QRect(marco.right() + 1, marco.top(), self.width() - marco.right(), marco.height()),
+            ):
+                pintor.fillRect(trozo, velo)
+            # Doble línea, clara sobre oscura: un borde de un solo color desaparece
+            # contra una figura blanca o contra el velo, según dónde caiga.
+            pintor.setPen(QPen(QColor(0, 0, 0, 200), 3))
+            pintor.drawRect(marco)
+            pintor.setPen(QPen(QColor(255, 255, 255), 1))
+            pintor.drawRect(marco)
+        finally:
+            pintor.end()
 
     def _marco(self) -> QRect | None:
         if self._desde is None or self._hasta is None:
