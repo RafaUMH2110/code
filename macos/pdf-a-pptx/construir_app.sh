@@ -25,7 +25,13 @@ rm -rf build dist ./*.spec
 ARGS=(--noconfirm --clean --windowed
       --name "PDF a PPTX"
       --osx-bundle-identifier es.umh.isa.pdf-a-pptx
-      --add-data "motor/plantillas:motor/plantillas")
+      --add-data "motor/plantillas:motor/plantillas"
+      # python-pptx lleva sus propias plantillas XML (templates/notesMaster.xml
+      # y compañía) como datos del paquete. PyInstaller no las ve al analizar
+      # el código, así que sin esto la app empaquetada se construye bien pero
+      # revienta al escribir las notas del ponente:
+      #   FileNotFoundError: .../pptx/oxml/../templates/notesMaster.xml
+      --collect-data pptx)
 
 # PyMuPDF se importa a propósito de forma dinámica (es opcional), así que
 # PyInstaller no lo ve al analizar el código: hay que nombrarlo a mano o la

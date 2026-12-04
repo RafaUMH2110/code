@@ -821,6 +821,10 @@ def elegir_clave(nombre: str = "") -> ClaveApi:
 
 
 _limites: dict[str, int] = {}
+# Modelos cuyo tope sale del respaldo porque ni están en la tabla ni los ha
+# dicho la API. Va aparte de `_limites` para que la interfaz pueda decir que
+# el número es orientativo aunque ya esté en la caché.
+_estimados: set[str] = set()
 
 
 def max_tokens_del_modelo(modelo: str, clave: str = "", preguntar: bool = True) -> int:
@@ -843,6 +847,7 @@ def max_tokens_del_modelo(modelo: str, clave: str = "", preguntar: bool = True) 
                 tope = getattr(ficha, "max_tokens", None)
                 if tope:
                     _limites[str(ficha.id)] = int(tope)
+                    _estimados.discard(str(ficha.id))
             if modelo in _limites:
                 log.debug("Tope de %s según la API: %d tokens", modelo, _limites[modelo])
                 return _limites[modelo]
@@ -850,8 +855,41 @@ def max_tokens_del_modelo(modelo: str, clave: str = "", preguntar: bool = True) 
             log.debug("No he podido preguntar los límites a la API: %s", exc)
 
     tope = MAX_TOKENS_MODELO.get(modelo, MAX_TOKENS_RESPALDO)
+    if modelo not in MAX_TOKENS_MODELO:
+        _estimados.add(modelo)
     _limites[modelo] = tope
     return tope
+
+
+def describir_modelo(modelo: str, clave: str = "", preguntar: bool = True) -> tuple[int, str]:
+    """
+    Tope de salida del modelo y una frase lista para enseñar en la interfaz.
+
+    Devuelve `(tope, frase)`. Vive en el motor para que la ventana principal y
+    las preferencias digan exactamente lo mismo, y para que baste con tocar
+    MAX_TOKENS_MODELO y PRECIOS cuando cambien.
+    """
+    tope = max_tokens_del_modelo(modelo, clave, preguntar=preguntar)
+
+    # Cada número se formatea por separado: un replace sobre la frase entera
+    # cambiaría también la coma que separa los dos precios.
+    miles = f"{tope:,}".replace(",", ".")
+    tarifa = PRECIOS.get(modelo)
+    precio = ""
+    if tarifa:
+        entrada = f"{tarifa[0]:.2f}".replace(".", ",")
+        salida = f"{tarifa[1]:.2f}".replace(".", ",")
+        precio = f" · {entrada} $/M de entrada y {salida} $/M de salida"
+
+    frase = (
+        f"{modelo or 'Este modelo'} admite hasta {miles} tokens de salida "
+        f"por llamada{precio}"
+    )
+    if modelo in _estimados:
+        # Ni está en la tabla ni lo ha dicho la API: no prometas un tope que no
+        # sabemos. El motor consulta el de verdad al convertir.
+        frase += " (estimado: este modelo no está en la tabla)"
+    return tope, frase
 
 
 def ajustar_max_tokens(cfg: Config) -> None:

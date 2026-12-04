@@ -526,6 +526,13 @@ diapositivas y al final del resumen en Markdown. La leyenda por defecto es
 **Valores por defecto.** Modelo, esfuerzo y máximo de tokens con los que arranca
 una conversión nueva, y si **abrir la presentación al terminar**.
 
+Debajo de *Máx. tokens por llamada* aparece lo que admite el modelo elegido y su
+tarifa, igual que en la ventana (§4.4): «claude-sonnet-5-5 admite hasta 128.000
+tokens de salida por llamada · 2,00 $/M de entrada y 10,00 $/M de salida». El
+campo no te deja pasarte de ese tope, y al cambiar de modelo se ajusta solo. Si
+escribes un identificador que no está en la tabla, el número sale marcado como
+*estimado*: el bueno lo pregunta el motor a la API al convertir.
+
 ---
 
 ## 11. Los menús
@@ -656,6 +663,12 @@ instalada, PowerPoint pondrá otra. La miniatura te avisa de cuáles te faltan a
 **La conversión se cortó a la mitad.**
 Vuelve a lanzarla igual: los lotes ya pagados están en la caché y no se repiten
 (§7.9).
+
+**Falla al terminar con un error de `notesMaster.xml`.**
+Le pasaba a las versiones empaquetadas antes del 4-12-2026: al `.app` le faltaba
+una plantilla interna de python-pptx y reventaba justo al escribir las notas del
+ponente. Vuelve a construirla con `./construir_app.sh`. Si no puedes, desmarca
+*Notas del ponente* y la conversión termina.
 
 **Algo va raro y no sé qué.**
 *Edición → Copiar el registro* y *Copiar la orden equivalente*: con esas dos
