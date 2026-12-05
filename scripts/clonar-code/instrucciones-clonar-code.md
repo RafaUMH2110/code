@@ -56,3 +56,16 @@ Sin `--forzar`, si no se puede avanzar el script termina con error y no toca nad
 - El **modo web** de `instalar-todo.sh` publica las apps, no el repo `code` completo: este script es para tener el código fuente en el servidor, no para desplegarlo en Apache.
 - Una selección guardada de `instalar-todo` (sparse) no afecta a este clon: viven en carpetas distintas salvo que uses el mismo `-o`; en ese caso `clonar-code.sh` completará el clon parcial.
 - Para añadir un directorio nuevo a la comprobación: `--exigir "…,nuevo-dir"` (o edita `EXIGIR_DEF` en el script).
+
+## Versión corta para Linux: `clonar-code-linux.sh`
+
+Para clonar, actualizar o cambiar de rama sin informes ni comprobaciones:
+
+```bash
+./clonar-code-linux.sh                    # rama main en ~/RafaUMH2110/code
+./clonar-code-linux.sh NOMBRE-DE-RAMA     # por ejemplo, para probar un PR sin fusionar
+DESTINO=~/otra/code ./clonar-code-linux.sh
+```
+
+Completa un clon parcial, añade la rama si el clon era de una sola y solo avanza con
+*fast-forward*. No borra nada: si los cambios locales impiden actualizar, se detiene.
