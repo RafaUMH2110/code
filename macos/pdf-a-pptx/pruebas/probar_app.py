@@ -2153,7 +2153,7 @@ def _revisar_avisos_avanzado_y_notificacion() -> None:
     v2._avisos_conversion = []
     v2._al_terminar({
         "tarea": "convertir", "salida": Path("/tmp/x.pptx"), "diapositivas": 38,
-        "plantilla": "umh-azul", "uso": "5 llamadas", "coste": "coste aproximado 0,01 $ · tarifa de 3-12-2026",
+        "plantilla": "umh-azul", "uso": "5 llamadas", "coste": "Coste aproximado 0,01 $ · tarifa de 3-12-2026",
         "figuras": 5, "figuras_svg": 4, "segundos": 61,
         "avisos": r.avisos,
     })
@@ -2242,6 +2242,14 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     comprobar("motor 1.2.0" in textos and "Python" in textos, "y de qué copia se trata")
     comprobar(dialogo.width() >= 640, f"y es más ancho que antes ({dialogo.width()} px)")
     comprobar(dialogo.windowTitle() == "Acerca de PDF2PPTX", "con título propio en la barra")
+    comprobar(all(not e.wordWrap() for e in dialogo.findChildren(QLabel) if e.text() and "<" not in e.text()),
+              "los datos técnicos no se parten ni se cortan")
+    comprobar("Ejecución" in textos and "·" in textos and "platform" not in textos,
+              "Python y Sistema van en líneas cortas")
+    # El registro pinta el coste en rojo y con mayúscula inicial.
+    html_coste = v._html_de_linea("  Coste aproximado 0,01 $ · tarifa de 3-12-2026")
+    comprobar("Coste aproximado" in html_coste and "#B3261E".lower() in html_coste.lower() or "#ff9b92" in html_coste.lower(),
+              "el coste sale en rojo")
     dialogo.close()
 
     # c) El nombre de la app, también en la ventana.

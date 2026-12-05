@@ -311,6 +311,8 @@ class ConversionMixin:
             tono, negrita = "error", True
         elif desnudo.startswith(("⚠", "■")):
             tono, negrita = "aviso", True
+        elif desnudo.startswith("Coste aproximado"):
+            tono = "error"  # el gasto, en rojo para que no pase desapercibido
 
         sangria = len(linea) - len(linea.lstrip(" "))
         texto = "&nbsp;" * sangria + html.escape(linea.strip())

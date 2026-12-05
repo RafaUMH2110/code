@@ -203,6 +203,7 @@ FIGURA_AREA_MAXIMA: float = 0.93  # por encima es el fondo de la página, no una
 FIGURA_PROPORCION: tuple[float, float] = (0.10, 9.0)  # alto/ancho admisible
 FIGURA_MARGEN_CABECERA: float = 0.07  # banda superior e inferior que se descarta
 FIGURA_TINTA_MINIMA: float = 0.006  # fracción de píxeles no-fondo: menos es papel en blanco
+FIGURA_ZONA_TITULO: float = 0.21  # en una página apaisada (diapositiva), lo de aquí arriba es el título
 FIGURA_PAGINAS_MUESTRA: int = 14  # páginas que se miran para detectar logotipos
 FIGURA_REPETICIONES_LOGOTIPO: int = 3  # apariciones a partir de las cuales es un logotipo
 
@@ -554,7 +555,7 @@ class Contador:
             texto = f"{dolares:.2f} $".replace(".", ",")
             if CAMBIO_EUR:
                 texto += f" (~{dolares * CAMBIO_EUR:.2f} €".replace(".", ",") + ")"
-        return f"coste aproximado {texto} · tarifa de {FECHA_TARIFA}"
+        return f"Coste aproximado {texto} · tarifa de {FECHA_TARIFA}"
 
 
 @dataclass(slots=True)
@@ -2102,7 +2103,7 @@ class Figura:
     datos: bytes  # PNG
     ancho: int  # píxeles
     alto: int
-    tipo: str  # "vectorial" | "imagen" | "mixta"
+    tipo: str  # "vectorial" | "imagen" | "mixta" | "ecuación"
     puntuacion: float
     huella: int  # huella visual (dHash de 64 bits)
     rotulo: str = ""  # «Figura 3: …», si la lleva
@@ -2221,15 +2222,54 @@ def _fusionar(cajas: Sequence[Caja], holgura: float) -> list[Caja]:
     return grupos
 
 
+def _es_franja_de_pagina(caja: Caja, pagina: Caja) -> bool:
+    """La banda de color de la cabecera o del pie de una plantilla: pegada al borde y a todo lo ancho."""
+    ancho_pagina, alto_pagina = pagina[2] - pagina[0], pagina[3] - pagina[1]
+    ancho, alto = caja[2] - caja[0], caja[3] - caja[1]
+    al_borde = caja[1] <= pagina[1] + 2.0 or caja[3] >= pagina[3] - 2.0
+    return al_borde and ancho >= ancho_pagina * 0.75 and alto <= alto_pagina * 0.12
+
+
+def _es_marco_fantasma(dibujo: dict[str, Any], area_pagina: float) -> bool:
+    """
+    Un rectángulo grande, sin relleno y de trazo finísimo: no se ve.
+
+    PowerPoint exporta así los contenedores de las ecuaciones y de los cuadros
+    de texto. Uno de ellos, grande, une con sus trazos todo lo que tiene
+    dentro —el esquema, las fórmulas, la cabecera— y la página entera sale como
+    una sola región del 97 %, que se descarta por ser «el fondo».
+    """
+    caja = dibujo["rect"]
+    sin_trazo = dibujo.get("color") is None or dibujo.get("stroke_opacity") == 0
+    sin_relleno = dibujo.get("fill") is None or dibujo.get("fill_opacity") == 0
+    if sin_trazo and sin_relleno:
+        return True  # transparente del todo: no se dibuja nada
+    if dibujo.get("fill") is None and dibujo.get("stroke_opacity") == 0:
+        return True  # el contenedor invisible de una ecuación, del tamaño que sea
+    if caja.width * caja.height < area_pagina * 0.12:
+        return False
+    if dibujo.get("fill") is not None:
+        return False
+    anchura = dibujo.get("width")
+    if anchura is not None and float(anchura) > 0.5:
+        return False  # un marco de verdad se ve: se queda
+    return all(elemento[0] == "re" for elemento in dibujo.get("items", ()))
+
+
 def _trozos_graficos(pagina: Any) -> list[tuple[Caja, str]]:
     """Rásteres y trazos vectoriales de la página, cada uno con su tipo."""
     area_pagina = _area(tuple(pagina.rect)) or 1.0
     trozos: list[tuple[Caja, str]] = []
+    ancho_p, alto_p = float(pagina.rect.width), float(pagina.rect.height)
+    # En una diapositiva el título a veces viene troceado en imágenes (cada
+    # fórmula de un título lo es): no son figuras y, si se dejan, se pegan a lo
+    # que haya justo debajo.
+    limite_titulo = alto_p * FIGURA_ZONA_TITULO if ancho_p > alto_p else -1.0
 
     try:
         for imagen in pagina.get_image_info():
             caja = cast(Caja, tuple(float(v) for v in imagen["bbox"]))
-            if 4.0 < _area(caja) < area_pagina * 1.02:
+            if 4.0 < _area(caja) < area_pagina * 1.02 and caja[3] > limite_titulo:
                 trozos.append((caja, "imagen"))
     except Exception as exc:  # noqa: BLE001 - alguna página rara no lo admite
         log.debug("Sin información de imágenes en una página: %s", exc, exc_info=True)
@@ -2244,6 +2284,10 @@ def _trozos_graficos(pagina: Any) -> list[tuple[Caja, str]]:
             if max(ancho, alto) < 8.0:  # motas y puntos sueltos
                 continue
             if ancho * alto > area_pagina * 0.85:  # el fondo de la página
+                continue
+            if _es_marco_fantasma(dibujo, area_pagina):
+                continue
+            if _es_franja_de_pagina(caja, tuple(pagina.rect)) or caja[3] <= limite_titulo:
                 continue
             trozos.append((caja, "vectorial"))
     except Exception as exc:  # noqa: BLE001 - idem
@@ -2263,6 +2307,60 @@ def _bloques_de_texto(pagina: Any) -> list[tuple[Caja, str]]:
     except Exception as exc:  # noqa: BLE001 - página sin texto extraíble
         log.debug("Sin bloques de texto en una página: %s", exc, exc_info=True)
         return []
+
+
+FUENTES_MATEMATICAS: Final[tuple[str, ...]] = ("math", "cmmi", "cmsy", "cmex", "stix", "symbol")
+ECUACION_HUECO_LINEAS: Final[float] = 16.0  # separación máxima entre líneas de una misma ecuación
+
+
+def _cajas_de_ecuacion(pagina: Any) -> list[Caja]:
+    """
+    Ecuaciones «de exposición» de la página: líneas escritas casi todas en una
+    fuente matemática (Cambria Math, Computer Modern…), juntando las que están
+    una bajo otra. Las fórmulas dentro de una frase no cuentan: en ellas la
+    fuente matemática es una parte pequeña de la línea.
+    """
+    try:
+        bloques = pagina.get_text("dict")["blocks"]
+    except Exception as exc:  # noqa: BLE001 - página sin texto extraíble
+        log.debug("Sin texto estructurado para buscar ecuaciones: %s", exc, exc_info=True)
+        return []
+    lineas: list[Caja] = []
+    for bloque in bloques:
+        for linea in bloque.get("lines", ()):
+            spans = linea.get("spans", ())
+            total = sum(len(s["text"].strip()) for s in spans)
+            mates = sum(
+                len(s["text"].strip()) for s in spans if any(f in s["font"].lower() for f in FUENTES_MATEMATICAS)
+            )
+            if total >= 5 and mates >= 3 and mates / total >= 0.4:
+                x0, y0, x1, y1 = (float(v) for v in linea["bbox"])
+                lineas.append((x0, y0, x1, y1))
+    return _fusionar(lineas, holgura=ECUACION_HUECO_LINEAS / 2)
+
+
+def _candidatas_de_ecuacion(
+    pagina: Any, trozos: Sequence[tuple[Caja, str]], cabecera: Caja, pie: Caja
+) -> list[tuple[Caja, str, str]]:
+    """Cada ecuación de exposición como región recortable, con su marco y sus barras de fracción."""
+    caja_pagina: Caja = tuple(float(v) for v in pagina.rect)  # type: ignore[assignment]
+    area_pagina = _area(caja_pagina)
+    resultado: list[tuple[Caja, str, str]] = []
+    for base in _cajas_de_ecuacion(pagina):
+        region = (base[0] - 6.0, base[1] - 4.0, base[2] + 6.0, base[3] + 4.0)
+        # Barras de fracción, radicales, corchetes y el recuadro que la rodea.
+        for caja, tipo in trozos:
+            if tipo == "vectorial" and _area(caja) < area_pagina * 0.2 and _solapan(region, caja) > 0:
+                region = _union(region, caja)
+        ancho, alto = region[2] - region[0], region[3] - region[1]
+        if ancho < 40.0 or alto < 12.0 or _area(region) > area_pagina * 0.4:
+            continue
+        if (_solapan(region, cabecera) + _solapan(region, pie)) > _area(region) * 0.7:
+            continue
+        resultado.append((region, "ecuación", ""))
+    # Una ecuación dentro de un recuadro que ya es otra ecuación: se queda la grande.
+    unidas = _fusionar([r for r, _t, _x in resultado], holgura=-0.5)
+    return [(region, "ecuación", "") for region in unidas]
 
 
 def _con_sus_etiquetas(region: Caja, bloques: Sequence[tuple[Caja, str]], area_original: float) -> Caja:
@@ -2302,7 +2400,7 @@ def _con_sus_etiquetas(region: Caja, bloques: Sequence[tuple[Caja, str]], area_o
     return region
 
 
-def _candidatas(pagina: Any) -> list[tuple[Caja, str, str]]:
+def _candidatas(pagina: Any, con_ecuaciones: bool = True) -> list[tuple[Caja, str, str]]:
     """
     Regiones de la página que pueden ser una figura: (caja, tipo, rótulo).
 
@@ -2378,6 +2476,18 @@ def _candidatas(pagina: Any) -> list[tuple[Caja, str, str]]:
                 break
 
         candidatas.append((region, tipo, rotulo))
+    if con_ecuaciones:
+        # Una ecuación no es mobiliario ni un esquema: va aparte, con menos
+        # puntuación, para que un diagrama de la misma página gane siempre.
+        for region, tipo, rotulo in _candidatas_de_ecuacion(pagina, trozos, cabecera, pie):
+            for i, (ya, tipo_ya, rotulo_ya) in enumerate(candidatas):
+                if _solapan(region, ya) > _area(region) * 0.3:
+                    # La fórmula es parte de ese esquema (sus resultados, sus
+                    # etiquetas): se incorpora, no se ofrece aparte.
+                    candidatas[i] = (_union(ya, region), tipo_ya, rotulo_ya)
+                    break
+            else:
+                candidatas.append((region, tipo, rotulo))
     return candidatas
 
 
@@ -2388,11 +2498,13 @@ def _puntuar(region: Caja, tipo: str, rotulo: str, caja_pagina: Caja) -> float:
     puntos = 100.0 * _area(region) / area_pagina
     if tipo in {"vectorial", "mixta"}:
         puntos += 12.0  # un esquema explica más que una foto de adorno
+    elif tipo == "ecuación":
+        puntos -= 4.0  # vale como figura solo si la página no trae nada mejor
     if rotulo:
         puntos += 18.0  # si el autor la ha rotulado, es que importa
     proporcion = alto / ancho if ancho else 1.0
-    if proporcion < 0.25 or proporcion > 4.0:
-        puntos -= 15.0  # tiras muy alargadas: casi siempre adorno
+    if tipo != "ecuación" and (proporcion < 0.25 or proporcion > 4.0):
+        puntos -= 15.0  # tiras muy alargadas: casi siempre adorno (una ecuación es así)
     centro = (region[0] + region[2]) / 2
     if abs(centro - (caja_pagina[0] + caja_pagina[2]) / 2) < (caja_pagina[2] - caja_pagina[0]) * 0.12:
         puntos += 6.0  # centrada en la caja de texto
@@ -2571,7 +2683,7 @@ def _repetidas(ruta: Path, contrasena: str | None) -> tuple[list[int], list[Caja
             banda = (caja_pagina[3] - caja_pagina[1]) * FIGURA_MARGEN_CABECERA
             cabecera = (caja_pagina[0], caja_pagina[1], caja_pagina[2], caja_pagina[1] + banda * 1.8)
             pie = (caja_pagina[0], caja_pagina[3] - banda * 1.8, caja_pagina[2], caja_pagina[3])
-            for region, _tipo, _rotulo in _candidatas(pagina):
+            for region, _tipo, _rotulo in _candidatas(pagina, con_ecuaciones=False):
                 datos = _rasterizar(pagina, region, dpi=50)
                 limpia = _limpiar(datos, ancho_maximo=180) if datos else None
                 if limpia is None:
@@ -2615,6 +2727,11 @@ def _repetidas(ruta: Path, contrasena: str | None) -> tuple[list[int], list[Caja
 
 
 # ── Punto de entrada ────────────────────────────────────────────────────────
+
+
+def _orden_de_figura(figura: Figura) -> tuple[bool, float]:
+    """Primero lo que no es una ecuación, y dentro de cada grupo, lo que más promete."""
+    return (figura.tipo == "ecuación", -figura.puntuacion)
 
 
 def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Figura]:
@@ -2664,7 +2781,7 @@ def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Fi
                 caja=caja_figura,
             )
         )
-    figuras.sort(key=lambda f: f.puntuacion, reverse=True)
+    figuras.sort(key=_orden_de_figura)
     return figuras
 
 

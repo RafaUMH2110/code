@@ -223,7 +223,7 @@ aproximado de esa conversión:
 
 ```
   2 llamada(s) · entrada 48.200 · salida 12.400 · caché escrita 6.000 · leída 36.000
-  coste aproximado 0,48 $ · tarifa de 3-12-2026
+  Coste aproximado 0,48 $ · tarifa de 3-12-2026
 ```
 
 Las tarifas están en el bloque `PRECIOS` del script (dólares por millón de

@@ -333,6 +333,16 @@ Abajo, dos botones para no ir una por una: **Descartar todas** —la presentaci�
 sale sin ninguna imagen del PDF— y **No descartar ninguna**, que las devuelve
 todas.
 
+**Ecuaciones.** Las fórmulas de exposición escritas en una fuente matemática (Cambria Math,
+Computer Modern, STIX…) se ofrecen también como figuras, con el tipo «ecuación»: se recorta cada
+una con sus fracciones, sus radicales y su recuadro. Valen como figura de una página solo si no hay
+nada mejor: un esquema o una imagen de esa página siempre pasan por delante. Van como imagen
+(PNG); no son ecuaciones editables de PowerPoint. Si una página tiene varias, la galería las
+enseña todas y se elige cuál usar. Los rectángulos invisibles que PowerPoint añade al exportar a
+PDF alrededor de los cuadros de texto no cuentan como dibujo: antes unían todo el contenido de la
+diapositiva en una sola región del 97 % de la página, que se descartaba, y por eso casi no se
+encontraba ninguna figura en las diapositivas con ecuaciones.
+
 La búsqueda rasteriza cada región, así que en un PDF largo tarda: va en su propio
 hilo, con barra de progreso y botón de parar, y la ventana se puede cerrar
 mientras busca.
