@@ -2,6 +2,8 @@
 """
 Punto de entrada de la app.
 
+Última modificación: 2026-12-05 15:30 (hora de España)
+
 Para ejecutarla desde VS Code: abre esta carpeta, pulsa F5 (la configuración
 de `.vscode/launch.json` ya apunta aquí) o simplemente:
 
@@ -16,6 +18,9 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+
+# Se actualiza junto con la línea «Última modificación» de la cabecera.
+_ULTIMA_MODIFICACION = "última modificación 2026-12-05 15:30"
 
 CARPETA_APP = Path(__file__).resolve().parent
 if str(CARPETA_APP) not in sys.path:
@@ -51,6 +56,7 @@ def main() -> int:
     import faulthandler
 
     faulthandler.enable()
+    print(f"PDF2PPTX · {_ULTIMA_MODIFICACION}", file=sys.stderr)
 
     try:
         from PySide6.QtCore import QCoreApplication, Qt  # noqa: F401 - se comprueba que Qt está instalado
