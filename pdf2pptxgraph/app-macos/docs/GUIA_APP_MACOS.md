@@ -628,6 +628,11 @@ medias si la copia falla. La prueba 36 lo ejercita.
   dibujo de `VistaPlantilla`, que ahora admite una `Diapositiva` real (`mostrar(plantilla,
   diapositiva, numero)`) y, sin ella, sigue pintando el texto de muestra del editor de
   plantillas. Menos fiel que LibreOffice, pero sin dependencias ni procesos externos.
+- **En Linux, con LibreOffice** (`render_libreoffice.py`): un `QProcess` convierte el `.pptx` a
+  PDF con un perfil temporal (`-env:UserInstallation`, para no chocar con un LibreOffice
+  abierto), PyMuPDF dibuja las páginas y sustituyen a la vista aproximada. Los avisos se
+  sitúan emparejando títulos, porque el `.pptx` tiene además portada, índice y cierre. En
+  macOS no se activa. Inkscape no se usa.
 - **De dónde sale el guion.** `Trabajador._montar` es el punto por el que pasan los tres
   caminos que acaban en un `.pptx`; guarda ahí `(guion, plantilla)` y `run()` lo añade al
   resultado como `"vista"`. La ventana lo conserva en `vista_resultado` y activa el botón.
@@ -652,6 +657,15 @@ medias si la copia falla. La prueba 36 lo ejercita.
   (prueba 31); falta una pasada real en un Mac, incluida la firma y la notarización.
 
 Las demás apps PySide6 del repositorio (`macos/notas-rapidas/app_pyside6`) también usan **PyInstaller**, no `py2app`: con Qt, PyInstaller detecta mejor los *plugins* nativos (plataforma, estilos, códecs de imagen) sin configuración adicional. `construir_app.sh` sigue el mismo patrón que esa app: entorno virtual propio, conversión de icono con `sips`/`iconutil`, `pyinstaller --windowed`, firma *ad-hoc* con `codesign`. Para distribuir el `.app` a otros Macs (fuera del que lo construyó) hace falta una cuenta de desarrollador de Apple, firma con certificado real y notarización — fuera del alcance de este script.
+
+## Versión para Linux
+
+Mismo código; en `../../app-linux/` solo hay scripts. Lo que cambia según el sistema se decide en
+`ajustes.py` (`ES_MAC`, `EXPLORADOR`, `NOMBRE_LLAVERO`): el llavero es `security` en macOS y
+`secret-tool` en Linux (el secreto entra por la entrada estándar). Empaquetada en Linux, el `.env`
+se busca en `~/.config/pdf2pptxgraph/` y `main.py` repone `LD_LIBRARY_PATH` para que las órdenes
+del sistema no hereden las bibliotecas de PyInstaller. Se ha construido y arrancado en Ubuntu 24.04
+con Python 3.13; **falta probarla en Debian 13**.
 
 ## Ecuaciones de Word y MathType
 

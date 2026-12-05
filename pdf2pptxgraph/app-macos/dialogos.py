@@ -53,7 +53,7 @@ class CampoCarpeta(QWidget):
         boton = QPushButton("Elegir…")
         boton.clicked.connect(self._elegir)
         abrir = QPushButton("Abrir")
-        abrir.setToolTip("Abrir la carpeta en el Finder")
+        abrir.setToolTip(f"Abrir la carpeta en {aj.EXPLORADOR}")
         abrir.clicked.connect(self._abrir)
         caja.addWidget(self.campo, 1)
         caja.addWidget(boton)
@@ -165,10 +165,11 @@ class DialogoPreferencias(QDialog):
         formulario.addRow("Guardadas:", fila_borrar)
 
         aviso = QLabel(
-            "Las claves del llavero se guardan en el llavero de macOS, nunca en las "
+            f"Las claves del llavero se guardan en {aj.NOMBRE_LLAVERO}, nunca en las "
             "preferencias de la app. A la lista se suman solas las variables de entorno "
             "que se llamen ANTHROPIC_API_KEY o parecido (ANTHROPIC_API_KEY_UMH, "
-            "ANTHROPIC_PERSONAL_API_KEY…) y las de un fichero .env junto a la app.\n\n"
+            "ANTHROPIC_PERSONAL_API_KEY…) y las de un fichero .env "
+            f"{'junto a la app' if aj.ES_MAC else 'en ~/.config/pdf2pptxgraph/'}.\n\n"
             "Si hay más de una, el desplegable «Clave» de la ventana principal decide "
             "cuál paga cada conversión, y el botón «Probar» comprueba que sirve sin "
             "gastar tokens.\n\n"
@@ -304,7 +305,7 @@ class DialogoPreferencias(QDialog):
         formulario.addRow(self.ayuda_modelo)
         self.avisar_al_terminar = QCheckBox("Avisar al terminar si la ventana está detrás")
         self.avisar_al_terminar.setToolTip(
-            "Notificación del sistema y rebote del icono en el Dock cuando acaba\n"
+            "Aviso del sistema en el icono de la app cuando acaba\n"
             "una conversión (o falla) y no estás mirando la ventana."
         )
         self.avisar_al_terminar.setChecked(bool(self.ajustes.obtener("avisar_al_terminar")))
@@ -795,6 +796,11 @@ def _sistema_legible() -> str:
 
     version = platform.mac_ver()[0]
     nombre = f"macOS {version}" if version else f"{platform.system()} {platform.release()}"
+    if not version and platform.system() == "Linux":
+        try:  # «Debian GNU/Linux 13 (trixie)» dice más que la versión del núcleo
+            nombre = platform.freedesktop_os_release().get("PRETTY_NAME", nombre)
+        except OSError:
+            pass
     return f"{nombre} · {platform.machine()}"
 
 

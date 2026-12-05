@@ -14,6 +14,7 @@ from PySide6.QtGui import (
     QKeySequence,
 )
 
+import ajustes as aj
 from dialogos import (
     mostrar_acerca_de,
 )
@@ -48,7 +49,11 @@ class MenusMixin:
         archivo.addSeparator()
         archivo.addAction(self._accion("Abrir la carpeta de salidas", self.abrir_carpeta_salidas))
         archivo.addAction(
-            self._accion("Mostrar el resultado en el Finder", self.mostrar_en_finder, "Ctrl+Shift+J")
+            self._accion(
+                "Mostrar el resultado en el Finder" if aj.ES_MAC else "Abrir la carpeta del resultado",
+                self.mostrar_en_finder,
+                "Ctrl+Shift+J",
+            )
         )
         archivo.addSeparator()
         archivo.addAction(
@@ -80,6 +85,8 @@ class MenusMixin:
         ejecutar.addAction(self._accion("Cancelar", self.cancelar, "Ctrl+."))
 
         ayuda = barra.addMenu("A&yuda")
+        if not aj.ES_MAC:
+            ayuda.addAction(self._accion("Manual para Linux", lambda: self._abrir_doc("MANUAL_LINUX.md")))
         ayuda.addAction(self._accion("Manual de la app", lambda: self._abrir_doc("MANUAL.md")))
         ayuda.addAction(
             self._accion("Manual para programarla", lambda: self._abrir_doc("MANUAL_VSCODE.md"))

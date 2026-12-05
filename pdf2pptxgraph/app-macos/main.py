@@ -2,7 +2,7 @@
 """
 PDF2PPTXGraph · Punto de entrada de la app.
 
-Última modificación: 2026-12-05 20:04 (hora de España)
+Última modificación: 2026-12-05 20:55 (hora de España)
 
 Para ejecutarla desde VS Code: abre esta carpeta, pulsa F5 (la configuración
 de `.vscode/launch.json` ya apunta aquí) o simplemente:
@@ -16,11 +16,12 @@ La primera vez, instala las dependencias:
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 # Se actualiza junto con la línea «Última modificación» de la cabecera.
-_ULTIMA_MODIFICACION = "última modificación 2026-12-05 20:04"
+_ULTIMA_MODIFICACION = "última modificación 2026-12-05 20:55"
 
 CARPETA_APP = Path(__file__).resolve().parent
 if str(CARPETA_APP) not in sys.path:
@@ -50,12 +51,28 @@ def _traducir_qt(aplicacion) -> None:
             aplicacion.traductores.append(traductor)
 
 
+def _entorno_para_las_ordenes_del_sistema() -> None:
+    """
+    En Linux, empaquetada, PyInstaller apunta LD_LIBRARY_PATH a sus bibliotecas y
+    las órdenes del sistema (xdg-open, secret-tool) las heredarían y podrían
+    fallar. Se repone el valor original; a este proceso ya no le afecta.
+    """
+    if not (sys.platform.startswith("linux") and getattr(sys, "frozen", False)):
+        return
+    original = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+    if original is None:
+        os.environ.pop("LD_LIBRARY_PATH", None)
+    else:
+        os.environ["LD_LIBRARY_PATH"] = original
+
+
 def main() -> int:
     # Si Qt tumba el programa con un fallo de segmento, que al menos diga en qué
     # línea de Python estaba (sin esto solo se ve «segmentation fault»).
     import faulthandler
 
     faulthandler.enable()
+    _entorno_para_las_ordenes_del_sistema()
     print(f"PDF2PPTXGraph · {_ULTIMA_MODIFICACION}", file=sys.stderr)
 
     try:
@@ -85,6 +102,9 @@ def main() -> int:
 
     aplicacion = QApplication(sys.argv)
     aplicacion.setApplicationDisplayName("PDF2PPTXGraph")
+    if sys.platform.startswith("linux"):
+        # Con esto el escritorio une la ventana con su lanzador y su icono.
+        aplicacion.setDesktopFileName("es.umh.isa.pdf2pptxgraph")
     _traducir_qt(aplicacion)
 
     import ajustes as aj
@@ -95,7 +115,7 @@ def main() -> int:
     recursos = aj.carpeta_de_recursos()
     carpeta = aj.carpeta_junto_a_la_app()
 
-    icono = recursos / "recursos" / "icono.icns"
+    icono = recursos / "recursos" / ("icono.icns" if sys.platform == "darwin" else "icono.png")
     if icono.is_file():
         aplicacion.setWindowIcon(QIcon(str(icono)))
 

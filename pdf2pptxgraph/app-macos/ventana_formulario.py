@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import ajustes as aj
 import estilo
 import vocabulario as voc
 from motor import MODELOS
@@ -249,7 +250,7 @@ class FormularioMixin:
         boton = QPushButton("Elegir…")
         boton.clicked.connect(self._elegir_carpeta_salida)
         abrir = QPushButton("Abrir")
-        abrir.setToolTip("Abrir esta carpeta en el Finder")
+        abrir.setToolTip(f"Abrir esta carpeta en {aj.EXPLORADOR}")
         abrir.clicked.connect(self.abrir_carpeta_salidas)
         formulario.addRow("Carpeta:", self._con_boton(self.campo_carpeta, boton, abrir))
 
@@ -754,7 +755,7 @@ class FormularioMixin:
         self.boton_abrir = QPushButton("Abrir presentación")
         self.boton_abrir.setEnabled(False)
         self.boton_abrir.clicked.connect(self.abrir_resultado)
-        self.boton_finder = QPushButton("Mostrar en el Finder")
+        self.boton_finder = QPushButton("Mostrar en el Finder" if aj.ES_MAC else "Abrir su carpeta")
         self.boton_finder.setEnabled(False)
         self.boton_finder.clicked.connect(self.mostrar_en_finder)
         self.boton_diapositivas = QPushButton("Ver diapositivas…")

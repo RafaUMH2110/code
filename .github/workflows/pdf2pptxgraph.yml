@@ -1,6 +1,6 @@
 name: pdf2pptxgraph
 
-# Pruebas de PDF2PPTXGraph (motor suelto + app de macOS) sin gastar API:
+# Pruebas de PDF2PPTXGraph (motor suelto + app de macOS y Linux) sin gastar API:
 # el cliente de Anthropic está simulado y Qt corre sin pantalla.
 on:
   push:
@@ -51,7 +51,7 @@ jobs:
 
       - name: Sintaxis de los scripts de shell
         run: |
-          for f in pdf2pptxgraph/app-macos/*.sh; do
+          for f in pdf2pptxgraph/app-macos/*.sh pdf2pptxgraph/app-linux/*.sh; do
             echo "bash -n $f"
             bash -n "$f"
           done

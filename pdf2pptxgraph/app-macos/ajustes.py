@@ -1,5 +1,5 @@
 """
-Preferencias de la app y acceso al llavero de macOS.
+Preferencias de la app y acceso al llavero (macOS y Linux).
 
 Las preferencias se guardan con `QSettings`, que en macOS escribe un
 `~/Library/Preferences/es.umh.isa.pdf2pptxgraph.plist`. **La clave de API no se
@@ -10,6 +10,7 @@ secreto, y la app solo pide al llavero lo que necesita cuando va a convertir.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -28,6 +29,11 @@ APLICACION: str = "pdf2pptxgraph"
 SERVICIO_LLAVERO: str = "pdf2pptxgraph · Anthropic API"
 CUENTA_LLAVERO: str = "ANTHROPIC_API_KEY"
 VARIABLE_CLAVE: str = "ANTHROPIC_API_KEY"
+
+# Cómo se llaman las cosas en cada sistema: la interfaz usa estos textos.
+ES_MAC: bool = sys.platform == "darwin"
+NOMBRE_LLAVERO: str = "el llavero de macOS" if ES_MAC else "el llavero del sistema"
+EXPLORADOR: str = "el Finder" if ES_MAC else "el explorador de archivos"
 
 # Valor por defecto de cada preferencia. El tipo de este diccionario manda al
 # leer, porque QSettings en macOS devuelve casi todo como texto.
@@ -175,31 +181,52 @@ class Ajustes:
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
-# ║ Llavero de macOS                                                         ║
+# ║ Llavero del sistema                                                      ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 #
-# Se usa la orden `security`, que viene con el sistema: así no hace falta
-# ninguna dependencia más. En otro sistema operativo estas funciones devuelven
-# False y la app se queda con la variable de entorno o el .env.
+# Sin dependencias de Python: en macOS se usa la orden `security`, que viene con
+# el sistema; en Linux, `secret-tool` (paquete libsecret-tools), que guarda en
+# GNOME Keyring o KWallet. Si no hay ninguna, estas funciones devuelven False y
+# la app se queda con la variable de entorno o el .env.
+
+AVISO_SIN_LLAVERO: str = (
+    "No encuentro la orden security de macOS."
+    if ES_MAC
+    else "Falta secret-tool (sudo apt install libsecret-tools). Mientras tanto, usa la "
+    "variable ANTHROPIC_API_KEY o un fichero .env."
+)
+# En Linux el llavero puede pedir la contraseña para desbloquearse: se da tiempo
+# a escribirla.
+ESPERA_LLAVERO: int = 15 if ES_MAC else 60
+
+
+def _secret_tool() -> str:
+    """Ruta de `secret-tool` en Linux; cadena vacía si no está o no toca."""
+    return "" if ES_MAC else (shutil.which("secret-tool") or "")
 
 
 def hay_llavero() -> bool:
-    """¿Está disponible la orden `security` de macOS?"""
-    return Path("/usr/bin/security").is_file()
+    """¿Hay una orden con la que usar el llavero del sistema?"""
+    if ES_MAC:
+        return Path("/usr/bin/security").is_file()
+    return bool(_secret_tool())
+
+
+def _orden_llavero(orden: list[str], entrada: str | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(orden, input=entrada, capture_output=True, text=True, timeout=ESPERA_LLAVERO)
 
 
 def leer_clave_llavero(cuenta: str = "") -> str:
     """Clave de API guardada en el llavero con ese nombre, o cadena vacía."""
     if not hay_llavero():
         return ""
+    cuenta = cuenta or CUENTA_LLAVERO
+    if ES_MAC:
+        orden = ["/usr/bin/security", "find-generic-password", "-s", SERVICIO_LLAVERO, "-a", cuenta, "-w"]
+    else:
+        orden = [_secret_tool(), "lookup", "service", SERVICIO_LLAVERO, "account", cuenta]
     try:
-        resultado = subprocess.run(
-            ["/usr/bin/security", "find-generic-password", "-s", SERVICIO_LLAVERO,
-             "-a", cuenta or CUENTA_LLAVERO, "-w"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
+        resultado = _orden_llavero(orden)
     except (OSError, subprocess.SubprocessError):
         return ""
     return resultado.stdout.strip() if resultado.returncode == 0 else ""
@@ -208,20 +235,25 @@ def leer_clave_llavero(cuenta: str = "") -> str:
 def guardar_clave_llavero(clave: str, cuenta: str = "") -> tuple[bool, str]:
     """Guarda (o sustituye) una clave en el llavero. Devuelve (bien, mensaje)."""
     if not hay_llavero():
-        return False, "El llavero solo está disponible en macOS."
+        return False, AVISO_SIN_LLAVERO
     if not clave.strip():
         return False, "La clave está vacía."
+    etiqueta = f"{SERVICIO_LLAVERO} · {cuenta}" if cuenta else SERVICIO_LLAVERO
+    entrada = None
+    if ES_MAC:
+        orden = ["/usr/bin/security", "add-generic-password", "-s", SERVICIO_LLAVERO,
+                 "-a", cuenta or CUENTA_LLAVERO, "-w", clave.strip(), "-U",
+                 "-l", etiqueta,
+                 "-D", "clave de API",
+                 "-j", "Clave de la API de Anthropic que usa la app pdf2pptxgraph"]
+    else:
+        # secret-tool lee el secreto por la entrada: no queda a la vista en la
+        # lista de procesos.
+        orden = [_secret_tool(), "store", f"--label={etiqueta}",
+                 "service", SERVICIO_LLAVERO, "account", cuenta or CUENTA_LLAVERO]
+        entrada = clave.strip()
     try:
-        resultado = subprocess.run(
-            ["/usr/bin/security", "add-generic-password", "-s", SERVICIO_LLAVERO,
-             "-a", cuenta or CUENTA_LLAVERO, "-w", clave.strip(), "-U",
-             "-l", f"{SERVICIO_LLAVERO} · {cuenta}" if cuenta else SERVICIO_LLAVERO,
-             "-D", "clave de API",
-             "-j", "Clave de la API de Anthropic que usa la app pdf2pptxgraph"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
+        resultado = _orden_llavero(orden, entrada)
     except (OSError, subprocess.SubprocessError) as exc:
         return False, f"No he podido usar el llavero: {exc}"
     if resultado.returncode != 0:
@@ -232,15 +264,17 @@ def guardar_clave_llavero(clave: str, cuenta: str = "") -> tuple[bool, str]:
 def borrar_clave_llavero(cuenta: str = "") -> tuple[bool, str]:
     """Quita una clave del llavero."""
     if not hay_llavero():
-        return False, "El llavero solo está disponible en macOS."
+        return False, AVISO_SIN_LLAVERO
+    if ES_MAC:
+        orden = ["/usr/bin/security", "delete-generic-password", "-s", SERVICIO_LLAVERO,
+                 "-a", cuenta or CUENTA_LLAVERO]
+    else:
+        # `secret-tool clear` no distingue entre borrar y no encontrar nada.
+        if not leer_clave_llavero(cuenta):
+            return False, "No había ninguna clave guardada."
+        orden = [_secret_tool(), "clear", "service", SERVICIO_LLAVERO, "account", cuenta or CUENTA_LLAVERO]
     try:
-        resultado = subprocess.run(
-            ["/usr/bin/security", "delete-generic-password", "-s", SERVICIO_LLAVERO,
-             "-a", cuenta or CUENTA_LLAVERO],
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
+        resultado = _orden_llavero(orden)
     except (OSError, subprocess.SubprocessError) as exc:
         return False, f"No he podido usar el llavero: {exc}"
     if resultado.returncode != 0:
@@ -265,8 +299,13 @@ def carpeta_junto_a_la_app() -> Path:
 
     Es donde tiene sentido buscar un `.env` suyo. Dentro del `.app` no vale:
     va firmado y es de solo lectura, así que nadie pone ahí sus cosas.
+
+    En Linux la app instalada vive en /opt o en ~/.local, donde tampoco se ponen
+    ficheros propios: el `.env` va en ~/.config/pdf2pptxgraph/.
     """
     if getattr(sys, "frozen", False):
+        if not ES_MAC:
+            return Path.home() / ".config" / APLICACION
         try:
             # …/PDF2PPTXGraph.app/Contents/MacOS/PDF2PPTXGraph → la carpeta de arriba
             return Path(sys.executable).resolve().parents[3]
@@ -300,7 +339,7 @@ def origen_de_la_clave(carpeta_app: Path) -> tuple[str, str]:
     """
     clave = leer_clave_llavero()
     if clave:
-        return clave, "el llavero de macOS"
+        return clave, NOMBRE_LLAVERO
     if os.environ.get(VARIABLE_CLAVE, "").strip():
         return os.environ[VARIABLE_CLAVE].strip(), "la variable de entorno"
     cargar_env(carpeta_app)
@@ -353,11 +392,11 @@ def claves_disponibles(carpeta_app: Path) -> list[Any]:
     # que se pudieran tener varias.
     principal = leer_clave_llavero()
     if principal:
-        motor.registrar_clave("llavero", principal, "el llavero de macOS")
+        motor.registrar_clave("llavero", principal, NOMBRE_LLAVERO)
     for nombre in nombres_en_llavero():
         valor = leer_clave_llavero(nombre)
         if valor:
-            motor.registrar_clave(f"llavero: {nombre}", valor, "el llavero de macOS")
+            motor.registrar_clave(f"llavero: {nombre}", valor, NOMBRE_LLAVERO)
 
     return list(motor.claves_disponibles())
 
