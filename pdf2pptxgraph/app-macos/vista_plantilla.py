@@ -17,7 +17,7 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPainterPath, 
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 import estilo
-from motor import Plantilla
+from motor import Diapositiva, Plantilla
 
 PROPORCION = 9 / 16  # las diapositivas que genera el motor son 16:9
 
@@ -65,13 +65,20 @@ class VistaPlantilla(QWidget):
     def __init__(self, alto: int = 168) -> None:
         super().__init__()
         self.plantilla: Plantilla | None = None
+        self.diapositiva: Diapositiva | None = None  # None → texto de muestra
+        self.numero = 7
         self.aviso_fuente = ""  # qué sustitución se ha hecho, si alguna
         self.setFixedHeight(alto)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setToolTip("Así queda una diapositiva de contenido con esta plantilla")
 
-    def mostrar(self, plantilla: Plantilla | None) -> None:
+    def mostrar(
+        self, plantilla: Plantilla | None, diapositiva: Diapositiva | None = None, numero: int = 7
+    ) -> None:
+        """Con `diapositiva` pinta su contenido real; sin ella, un texto de muestra."""
         self.plantilla = plantilla
+        self.diapositiva = diapositiva
+        self.numero = numero
         self.aviso_fuente = ""
         if plantilla is not None:
             pedidas = {plantilla.fuente("titulos"), plantilla.fuente("cuerpo")}
@@ -154,12 +161,14 @@ class VistaPlantilla(QWidget):
         y = marco.top() + margen * 0.8
 
         # Etiqueta de sección («kicker»), si la plantilla la usa.
-        if p.estilo("kicker"):
+        d = self.diapositiva
+        etiqueta = "SECCIÓN" if d is None else d.seccion.upper()
+        if p.estilo("kicker") and etiqueta:
             fuente = letra(p.fuente("titulos"), p.tam("kicker"), negrita=True)
             pintor.setFont(fuente)
             pintor.setPen(tono("acento"))
             alto = pintor.fontMetrics().height()
-            pintor.drawText(QRectF(izquierda, y, ancho_util, alto), Qt.AlignmentFlag.AlignLeft, "SECCIÓN")
+            pintor.drawText(QRectF(izquierda, y, ancho_util, alto), Qt.AlignmentFlag.AlignLeft, etiqueta)
             y += alto + 2 * escala * 4
 
         # Título.
@@ -170,7 +179,11 @@ class VistaPlantilla(QWidget):
         pintor.drawText(
             QRectF(izquierda, y, ancho_util, alto_titulo),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            "Título de la diapositiva",
+            pintor.fontMetrics().elidedText(
+                "Título de la diapositiva" if d is None else d.titulo,
+                Qt.TextElideMode.ElideRight,
+                int(ancho_util),
+            ),
         )
         y += alto_titulo
 
@@ -181,18 +194,24 @@ class VistaPlantilla(QWidget):
             y += 7
 
         # Subtítulo.
-        pintor.setFont(letra(p.fuente("cuerpo"), p.tam("subtitulo")))
-        pintor.setPen(tono("texto_suave"))
-        alto_sub = pintor.fontMetrics().height()
-        pintor.drawText(QRectF(izquierda, y, ancho_util, alto_sub), Qt.AlignmentFlag.AlignLeft, "Subtítulo de apoyo")
-        y += alto_sub + 4 * escala * 2
+        subtitulo = "Subtítulo de apoyo" if d is None else d.subtitulo
+        if subtitulo:
+            pintor.setFont(letra(p.fuente("cuerpo"), p.tam("subtitulo")))
+            pintor.setPen(tono("texto_suave"))
+            alto_sub = pintor.fontMetrics().height()
+            pintor.drawText(QRectF(izquierda, y, ancho_util, alto_sub), Qt.AlignmentFlag.AlignLeft, subtitulo)
+            y += alto_sub + 4 * escala * 2
 
         # Viñetas, con el carácter que declare la plantilla.
         vinetas = p.estilo("vinetas") or ["•", "–", "·"]
         pintor.setFont(letra(p.fuente("cuerpo"), p.tam("cuerpo")))
         pintor.setPen(tono("texto"))
         alto_linea = pintor.fontMetrics().height() * 1.35
-        for nivel, texto in ((0, "Idea principal del apartado"), (1, "Matiz que la desarrolla"), (0, "Segunda idea")):
+        if d is None:
+            lineas = [(0, "Idea principal del apartado"), (1, "Matiz que la desarrolla"), (0, "Segunda idea")]
+        else:
+            lineas = [(min(max(pt.nivel, 0), 2), pt.texto) for pt in d.puntos]
+        for nivel, texto in lineas:
             if y + alto_linea > marco.bottom() - margen * 0.9:
                 break
             sangria = izquierda + nivel * 14 * escala * 2
@@ -200,7 +219,9 @@ class VistaPlantilla(QWidget):
             pintor.drawText(
                 QRectF(sangria, y, ancho_util, alto_linea),
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                f"{marca}  {texto}",
+                pintor.fontMetrics().elidedText(
+                    f"{marca}  {texto}", Qt.TextElideMode.ElideRight, int(ancho_util - nivel * 28 * escala)
+                ),
             )
             y += alto_linea
 
@@ -210,7 +231,8 @@ class VistaPlantilla(QWidget):
         alto_pie = pintor.fontMetrics().height()
         fila_pie = QRectF(izquierda, marco.bottom() - margen * 0.5 - alto_pie, ancho_util, alto_pie)
 
-        if p.estilo("banda_remate"):
+        remate = "La frase que resume el apartado" if d is None else d.remate
+        if p.estilo("banda_remate") and remate:
             pintor.setFont(letra(p.fuente("cuerpo"), p.tam("banda"), negrita=True))
             alto_banda = pintor.fontMetrics().height() * 1.5
             arriba = fila_pie.top() - 4 - alto_banda
@@ -221,14 +243,16 @@ class VistaPlantilla(QWidget):
                 pintor.drawText(
                     banda.adjusted(alto_banda * 0.4, 0, -alto_banda * 0.4, 0),
                     Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                    "La frase que resume el apartado",
+                    pintor.fontMetrics().elidedText(
+                        remate, Qt.TextElideMode.ElideRight, int(ancho_util - alto_banda * 0.8)
+                    ),
                 )
 
         pintor.setFont(letra(p.fuente("cuerpo"), p.tam("pie")))
         pintor.setPen(tono("texto_suave"))
         pie = p.texto_pie("Presentación")
         if p.estilo("numero_diapositiva"):
-            pintor.drawText(fila_pie, Qt.AlignmentFlag.AlignRight, "7")
+            pintor.drawText(fila_pie, Qt.AlignmentFlag.AlignRight, str(self.numero))
             # Se recorta el pie para que nunca llegue a pisar el número.
             pie = pintor.fontMetrics().elidedText(
                 pie, Qt.TextElideMode.ElideRight, int(ancho_util - alto_pie * 2)

@@ -1291,6 +1291,32 @@ def prueba_cache() -> None:
     comprobar(len(clave) == 24, f"la clave es corta y estable ({clave})")
     comprobar(app.clave_de_conversion(base_cfg, info, "texto") == clave, "y determinista")
 
+    # a ter) Previsión del número de diapositivas.
+    from dataclasses import replace as _rp
+    p0 = app.prever_diapositivas(base_cfg, info)
+    comprobar(p0.minimo <= p0.probable <= p0.maximo and p0.origen == "densidad del PDF",
+              f"sin historial se parte de la densidad ({p0.escrito()})")
+    comprobar(p0.probable >= 1 + p0.extras - 1, "incluye portada, índice y cierre")
+    pequeno = app.prever_diapositivas(_rp(base_cfg, max_diapositivas=1), info)
+    comprobar(pequeno.probable == 1 + pequeno.extras and (pequeno.recortado or info.paginas <= 1),
+              "el máximo de diapositivas manda sobre la previsión")
+    ap = app.Apunte(fecha="2026-12-01T10:00:00+01:00", pdf="a.pdf", paginas=10, diapositivas=24, modelo="m",
+                    modo="texto", plantilla="p", salida="a.pptx", entrada=1, salida_tokens=1, coste=None, segundos=5)
+    ph = app.prever_diapositivas(_rp(base_cfg, max_diapositivas=200), info, [ap])
+    comprobar(ph.origen == "historial", "con historial se usa el ritmo real")
+    ritmo = (24 - ph.extras) / 10
+    esperado = max(1, round(info.paginas * ritmo)) + ph.extras
+    comprobar(ph.probable == esperado, f"y es el del historial ({ph.probable} = {esperado})")
+
+    # a bis) olvidar_conversion borra solo esa entrada (base de «Regenerar»).
+    app.escribir_cache(clave, {"lotes": {"1": {}}})
+    app.escribir_cache("otra" * 6, {"lotes": {}})
+    comprobar(bool(app.leer_cache(clave)), "la entrada se guarda")
+    comprobar(app.olvidar_conversion(clave) is True, "olvidar_conversion borra la de esta conversión")
+    comprobar(app.leer_cache(clave) == {}, "y ya no se lee")
+    comprobar(bool(app.leer_cache("otra" * 6)), "sin tocar las demás")
+    comprobar(app.olvidar_conversion(clave) is False, "y si no había nada, lo dice")
+
     from dataclasses import replace as _replace
     cambian = {
         "modelo": "claude-opus-5",
