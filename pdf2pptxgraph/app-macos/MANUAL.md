@@ -150,6 +150,7 @@ resultado dependerá de lo legible que esté.
 | **Carpeta** | Dónde van las presentaciones. **Déjala vacía** y cada una se guarda junto a su PDF. *Abrir* la enseña en el Finder. |
 | **Nombre** | El del `.pptx`. Vacío = el del PDF. |
 | **Guardar también el guion en JSON** | Deja el guion junto a la presentación, para revisarlo o volver a montarlo después sin gastar tokens. |
+| **Planificar antes de redactar** | Una llamada más lee el documento entero y reparte el contenido antes de redactar (bloques, qué diapositivas hay, qué figuras, tablas y ejemplos no pueden faltar). Cuesta más; desmarcada por defecto. |
 | **Repasar el guion antes de montar** | Abre el panel de repaso (§7.2) en cuanto el guion está listo. |
 
 **Nunca se sobrescribe nada.** Si el nombre ya existe, se añade `-1`, `-2`…

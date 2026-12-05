@@ -42,6 +42,7 @@ class PrevisionMixin:
             paginas=peticion.paginas,
             paginas_por_lote=peticion.paginas_por_lote,
             max_diapositivas=peticion.max_diapositivas,
+            planificar=peticion.planificar,
         )
         try:
             modo = nucleo.decidir_modo(self._info_pdf, peticion.modo)

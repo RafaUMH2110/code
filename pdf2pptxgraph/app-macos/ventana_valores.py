@@ -52,7 +52,7 @@ class ValoresMixin:
         for casilla in (
             self.casilla_notas, self.casilla_indice, self.casilla_cierre,
             self.casilla_figuras, self.casilla_hueco, self.casilla_svg, self.casilla_guion, self.casilla_color,
-            self.casilla_repaso, self.casilla_guion_clase, self.casilla_resumen,
+            self.casilla_planificar, self.casilla_repaso, self.casilla_guion_clase, self.casilla_resumen,
         ):
             casilla.toggled.connect(self._programar_guardado)
 
@@ -62,6 +62,7 @@ class ValoresMixin:
         self.campo_paginas.textChanged.connect(self._actualizar_prevision)
         for spin in (self.spin_tokens, self.spin_lote, self.spin_diapositivas):
             spin.valueChanged.connect(self._actualizar_prevision)
+        self.casilla_planificar.toggled.connect(self._actualizar_prevision)
         self.spin_preguntas.valueChanged.connect(self._programar_guardado)
         self.combo_preguntas.currentIndexChanged.connect(self._programar_guardado)
 
@@ -108,6 +109,7 @@ class ValoresMixin:
         self._actualizar_casilla_svg()
         self.campo_instrucciones.setPlainText(str(a.obtener("instrucciones")))
         self.casilla_guion.setChecked(bool(a.obtener("guardar_guion")))
+        self.casilla_planificar.setChecked(bool(a.obtener("planificar")))
         self.casilla_repaso.setChecked(bool(a.obtener("repasar_guion")))
         self.casilla_guion_clase.setChecked(bool(a.obtener("guion_de_clase")))
         self.casilla_resumen.setChecked(bool(a.obtener("resumen")))
@@ -144,6 +146,7 @@ class ValoresMixin:
                 "instrucciones": self.campo_instrucciones.toPlainText().strip(),
                 "perfil": self.combo_perfil.currentText(),
                 "guardar_guion": self.casilla_guion.isChecked(),
+                "planificar": self.casilla_planificar.isChecked(),
                 "repasar_guion": self.casilla_repaso.isChecked(),
                 "guion_de_clase": self.casilla_guion_clase.isChecked(),
                 "resumen": self.casilla_resumen.isChecked(),

@@ -2740,6 +2740,11 @@ def _revisar_desde_pptx() -> None:
     ventana.casilla_desde_pptx.setChecked(False)
     comprobar(ventana.boton_guion.isEnabled() and ventana.casilla_repaso.isEnabled(), "al desmarcar, vuelve")
 
+    ventana.casilla_planificar.setChecked(True)
+    comprobar(ventana._peticion_base().planificar and "--planificar" in ventana._orden_equivalente(),
+              "«Planificar antes de redactar» llega a la petición y a la orden")
+    ventana.casilla_planificar.setChecked(False)
+
     recibido: list = []
     trabajador = Trabajador(peticion_base(tarea="copiar", salida=SALIDAS / "copiada.pptx", clave_api=""))
     trabajador.terminado.connect(recibido.append)

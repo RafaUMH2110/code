@@ -88,6 +88,8 @@ class ConversionMixin:
             partes.append("--figuras-hueco" if self.casilla_hueco.isChecked() else "--figuras")
             if self.casilla_svg.isChecked() and not self.casilla_hueco.isChecked():
                 partes.append("--figuras-vectoriales")
+        if self.casilla_planificar.isChecked():
+            partes.append("--planificar")
         instrucciones = self.campo_instrucciones.toPlainText().strip()
         if instrucciones:
             partes.append(f'--instrucciones "{_para_shell(instrucciones)}"')
@@ -124,6 +126,7 @@ class ConversionMixin:
             figuras_hueco=self.casilla_hueco.isChecked() and self.casilla_figuras.isChecked(),
             figuras_vectoriales=self.casilla_svg.isChecked() and self.casilla_figuras.isChecked()
             and not self.casilla_hueco.isChecked(),
+            planificar=self.casilla_planificar.isChecked(),
             parar_en_guion=self.casilla_repaso.isChecked(),
             bloques=list(self.bloques),
             extras=self._extras_elegidos(),

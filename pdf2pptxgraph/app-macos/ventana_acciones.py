@@ -53,7 +53,8 @@ class AccionesMixin:
 
     def _al_cambiar_desde_pptx(self, copiar: bool) -> None:
         """Copiando un PowerPoint no hay modelo, guion ni plantilla: se apaga lo suyo."""
-        for control in (*self.grupos_de_redaccion, self.casilla_guion, self.casilla_repaso):
+        for control in (*self.grupos_de_redaccion, self.casilla_guion, self.casilla_planificar,
+                        self.casilla_repaso):
             control.setEnabled(not copiar)
         ocupado = self.hilo is not None and self.hilo.isRunning()
         self.boton_guion.setEnabled(not copiar and not ocupado)

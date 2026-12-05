@@ -279,6 +279,14 @@ class FormularioMixin:
         )
         formulario.addRow(self.casilla_guion)
 
+        self.casilla_planificar = QCheckBox("Planificar antes de redactar")
+        self.casilla_planificar.setToolTip(
+            "Una primera llamada lee el documento entero y decide qué diapositivas hay\n"
+            "y qué no puede faltar; después se redacta siguiendo ese plan.\n"
+            "Cuesta más: el documento se lee una vez más."
+        )
+        formulario.addRow(self.casilla_planificar)
+
         self.casilla_repaso = QCheckBox("Repasar el guion antes de montar")
         self.casilla_repaso.setToolTip(
             "Antes de montar el .pptx se abre el guion diapositiva a diapositiva: editar\n"

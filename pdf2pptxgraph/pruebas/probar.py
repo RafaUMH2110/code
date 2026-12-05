@@ -161,6 +161,11 @@ class MensajesFalsos:
             return RespuestaFalsa(json.dumps(preguntas_falsas(), ensure_ascii=False))
         if "diapositiva" in esquema["properties"]:
             return RespuestaFalsa(json.dumps(una_diapositiva(), ensure_ascii=False))
+        if "plan" in esquema["properties"]:
+            return RespuestaFalsa(json.dumps({"plan": [
+                {"pagina": 1, "bloque": "Control", "titulo": "Idea del plan", "contenido": "la figura 1"},
+                {"pagina": 3, "bloque": "Control", "titulo": "Otra del plan", "contenido": "la tabla"},
+            ]}, ensure_ascii=False))
         es_marco = "titulo" in esquema["properties"]
         self.padre.llamadas_marco += int(es_marco)
         if es_marco:
@@ -3029,6 +3034,38 @@ def prueba_desde_pptx() -> None:
     comprobar(codigo == 0, "y --desde-pptx funciona en la línea de órdenes")
 
 
+def prueba_planificar() -> None:
+    """Una llamada previa reparte el contenido y cada lote recibe su parte."""
+    print("\n34) Planificar antes de redactar")
+    argv = [str(ENTRADAS / "apunte.pdf"), "-o", str(SALIDAS / "plan.pptx"), "--planificar",
+            "--paginas-por-lote", "2", "--sin-cache", "--sin-historial", "--sin-repesca"]
+    comprobar(ejecutar(argv) == 0, "convierte con plan")
+    llamadas = ClienteFalso.ultimo.llamadas
+    esquemas = [ll["output_config"]["format"]["schema"]["properties"] for ll in llamadas]
+    comprobar("plan" in esquemas[0] and sum("plan" in e for e in esquemas) == 1, "primero, y una vez, el plan")
+    primero = json.dumps(llamadas[1]["messages"], ensure_ascii=False)
+    comprobar("Idea del plan: la figura 1" in primero and "Ya cubierto en otras partes" in primero,
+              "el lote recibe lo suyo y lo que cubren otros")
+    comprobar(ejecutar([a for a in argv if a != "--planificar"]) == 0
+              and "PLAN DE LA" not in json.dumps(ClienteFalso.ultimo.llamadas[0]["messages"], ensure_ascii=False),
+              "sin la opción, nada cambia")
+    comprobar(ejecutar(argv, libreto=["rechazo"]) == 0, "si el plan falla, se redacta sin él")
+    espera, app.ESPERA_LOTE = app.ESPERA_LOTE, 0.0
+    try:
+        cliente = ClienteFalso()
+        cfg = app.Config(planificar=True, modo_lote=True, cache=False, historial=False, paginas_por_lote=2)
+        app.generar_guiones_por_lotes(cliente, cfg, [ENTRADAS / "apunte.pdf"])
+    finally:
+        app.ESPERA_LOTE = espera
+    comprobar(len(cliente.envios[0]) == 1 and "Idea del plan" in json.dumps(cliente.envios[1], ensure_ascii=False),
+              "en modo lote va una ronda previa para el plan")
+
+    info = app.analizar_pdf(ENTRADAS / "apunte.pdf")
+    sin = app.estimar_tokens(app.Config(), info, "texto")
+    con = app.estimar_tokens(app.Config(planificar=True), info, "texto")
+    comprobar(con.entrada > sin.entrada and con.salida > sin.salida, "la previsión cuenta el plan")
+
+
 def prueba_codigo_y_tablas() -> None:
     """Código y tablas del PDF: detectar, cotejar, repartir y escribir."""
     print("\n32) Código, tablas y reparto del contenido")
@@ -3148,6 +3185,7 @@ if __name__ == "__main__":
     prueba_ecuaciones_de_word()
     prueba_codigo_y_tablas()
     prueba_desde_pptx()
+    prueba_planificar()
 
     print("\n" + "═" * 70)
     if FALLOS:

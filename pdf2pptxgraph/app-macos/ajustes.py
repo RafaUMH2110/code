@@ -58,6 +58,7 @@ POR_DEFECTO: dict[str, Any] = {
     "cierre": True,
     "figuras": False,
     "guardar_guion": False,
+    "planificar": False,  # una llamada previa que reparte el contenido
     "repasar_guion": False,  # abrir el guion para corregirlo antes de montar
     "guion_de_clase": False,  # .md con las notas del ponente
     "resumen": False,  # .md con lo expuesto, para publicar

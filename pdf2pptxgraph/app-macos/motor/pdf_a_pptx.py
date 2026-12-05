@@ -607,6 +607,7 @@ class Config:
     # Imagen propia que sustituye a la de una página: {página: ruta}.
     figuras_propias: dict[int, str] = field(default_factory=dict)
     repesca: bool = REPESCAR_PAGINAS  # reintentar las páginas sin diapositiva
+    planificar: bool = False  # una llamada previa que reparte el contenido
     verificar: bool = True  # contrastar cifras y siglas con el PDF de origen
     instrucciones: str = ""  # instrucciones adicionales libres, que se añaden al prompt
     # Bloques temáticos decididos de antemano. Si están, el modelo reparte el
@@ -4168,6 +4169,147 @@ REGLAS
 {encargo}"""
 
 
+# ── Planificar antes de redactar ─────────────────────────────────────────────
+#
+# Cada lote ve solo sus páginas y los últimos títulos. Con «planificar», una
+# primera llamada lee el documento entero y decide qué diapositivas hay, en qué
+# bloque van y qué no puede faltar; cada lote redacta después su parte del plan.
+
+# Páginas que se planifican en una sola llamada.
+MAX_PAGINAS_PLAN: Final[int] = 100
+
+ESQUEMA_PLAN: Final[dict[str, Any]] = {
+    "type": "object",
+    "properties": {
+        "plan": {
+            "type": "array",
+            "description": "Las diapositivas previstas, en orden de exposición.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "pagina": {"type": "integer", "description": "Página del PDF de la que sale."},
+                    "bloque": {"type": "string", "description": "Bloque temático al que pertenece."},
+                    "titulo": {"type": "string", "description": "Título provisional."},
+                    "contenido": {
+                        "type": "string",
+                        "description": (
+                            "En una o dos frases, qué cuenta y qué no puede faltar: figura, "
+                            "tabla, listado, fórmula, ejemplo o cifra."
+                        ),
+                    },
+                },
+                "required": ["pagina", "bloque", "titulo", "contenido"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["plan"],
+    "additionalProperties": False,
+}
+
+
+def prompt_plan(cfg: Config, desde: int, hasta: int, total_paginas: int, cupo: int) -> str:
+    return f"""Páginas {desde}-{hasta} de {total_paginas} del documento.
+TODAVÍA NO redactes las diapositivas: prepara solo el plan de la presentación.
+- Como máximo {cupo} diapositivas, sin contar portada, índice ni cierre.
+- Reparte el contenido de forma equilibrada: ninguna con una o dos ideas sueltas
+  y ninguna idea repetida en dos.
+- Agrúpalas en pocos bloques temáticos y repite el nombre del bloque tal cual.
+- No dejes fuera figuras, esquemas, tablas, listados ni ejemplos que enseñen
+  algo, y di en «contenido» cuál es.
+- En «pagina» pon la página donde ESTÁ la figura o la tabla, si la diapositiva
+  depende de una: de esa página se tomará."""
+
+
+def limpiar_plan(crudo: Any, desde: int, hasta: int) -> list[dict[str, Any]]:
+    """Las entradas aprovechables del plan, con la página dentro del tramo."""
+    entradas: list[dict[str, Any]] = []
+    for fila in crudo if isinstance(crudo, list) else []:
+        if not isinstance(fila, dict) or not str(fila.get("titulo") or "").strip():
+            continue
+        try:
+            pagina = int(fila.get("pagina") or desde)
+        except (TypeError, ValueError):
+            pagina = desde
+        entradas.append(
+            {
+                "pagina": min(max(pagina, desde), hasta),
+                **{k: normalizar_texto(fila.get(k)) for k in ("bloque", "titulo", "contenido")},
+            }
+        )
+    return entradas
+
+
+def tramos_del_plan(lotes: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+    primera, ultima = lotes[0][0], lotes[-1][1]
+    return [
+        (a, min(a + MAX_PAGINAS_PLAN - 1, ultima)) for a in range(primera, ultima + 1, MAX_PAGINAS_PLAN)
+    ]
+
+
+def _cupo_del_tramo(cfg: Config, desde: int, hasta: int, lotes: Sequence[tuple[int, int]]) -> int:
+    total = lotes[-1][1] - lotes[0][0] + 1
+    return max(2, round(cfg.max_diapositivas * (hasta - desde + 1) / total))
+
+
+def pedir_plan(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    info: InfoPdf,
+    modo: str,
+    lotes: Sequence[tuple[int, int]],
+    sistema: str,
+) -> list[dict[str, Any]]:
+    """El plan del documento; lista vacía si no sale, y se redacta como siempre."""
+    plan: list[dict[str, Any]] = []
+    for desde, hasta in tramos_del_plan(lotes):
+        comprobar_cancelacion(cfg)
+        encargo = prompt_plan(cfg, desde, hasta, info.paginas, _cupo_del_tramo(cfg, desde, hasta, lotes))
+        log.info("→ plan de la presentación (págs. %d-%d)", desde, hasta)
+        try:
+            datos = llamar_modelo(
+                cliente,
+                cfg,
+                sistema=sistema,
+                contenido=construir_contenido(cfg, modo, desde, hasta, encargo),
+                esquema=ESQUEMA_PLAN,
+                etiqueta=f"plan (págs. {desde}-{hasta})",
+            )
+        except Cancelado:
+            raise
+        except ErrorDeUso as exc:
+            log.warning("⚠ No he podido planificar (%s); redacto sin plan.", exc)
+            return []
+        plan += limpiar_plan(datos.get("plan"), desde, hasta)
+    return plan
+
+
+def anunciar_plan(plan: Sequence[dict[str, Any]]) -> None:
+    if plan:
+        bloques = list(dict.fromkeys(e["bloque"] for e in plan if e["bloque"]))
+        log.info("   Plan: %d diapositiva(s) · bloques: %s", len(plan), " · ".join(bloques) or "—")
+
+
+def plan_del_lote(plan: Sequence[dict[str, Any]], desde: int, hasta: int) -> str:
+    """Lo que se le dice a un lote: su parte del plan y los títulos de las demás."""
+    if not plan:
+        return ""
+    suyas = [e for e in plan if desde <= e["pagina"] <= hasta]
+    otras = [e["titulo"] for e in plan if not desde <= e["pagina"] <= hasta]
+    texto = "\n\nPLAN DE LA PRESENTACIÓN (decidido tras leer el documento entero)\n"
+    if suyas:
+        texto += "Redacta estas diapositivas, en este orden y sin dejarte lo que indican:\n"
+        texto += "\n".join(
+            f"  · [pág. {e['pagina']} · bloque «{e['bloque']}»] {e['titulo']}: {e['contenido']}" for e in suyas
+        )
+        texto += "\nUsa el nombre del bloque, tal cual, al abrir una diapositiva «seccion»."
+    else:
+        texto += "No hay ninguna prevista para estas páginas: devuelve una lista vacía salvo olvido claro."
+    if otras:
+        texto += "\nYa cubierto en otras partes (no lo repitas): " + " · ".join(otras)
+    return texto
+
+
 def prompt_lote(
     cfg: Config,
     desde: int,
@@ -4176,8 +4318,11 @@ def prompt_lote(
     cupo: int,
     titulos_previos: Sequence[str],
     bloques: Sequence[str] = (),
+    plan: Sequence[dict[str, Any]] = (),
 ) -> str:
     """Instrucciones del lote concreto, con el contexto de lo ya generado."""
+    previstas = sum(desde <= e["pagina"] <= hasta for e in plan)
+    cupo = previstas or cupo
     contexto = ""
     if titulos_previos:
         ultimos = "\n".join(f"  · {t}" for t in titulos_previos[-8:])
@@ -4194,7 +4339,7 @@ def prompt_lote(
         )
     return f"""Páginas {desde}-{hasta} de {total_paginas} del documento.{contexto}{aviso_bloques}
 Genera como máximo {cupo} diapositivas para esta parte. Si estas páginas no
-contienen materia aprovechable, devuelve una lista vacía."""
+contienen materia aprovechable, devuelve una lista vacía.{plan_del_lote(plan, desde, hasta)}"""
 
 
 def prompt_repesca(
@@ -4979,6 +5124,8 @@ TOKENS_IMAGEN_PAGINA: Final[int] = 1_600
 # Lo que ocupa una diapositiva en el JSON de respuesta: título, subtítulo,
 # cuatro puntos, remate y notas, con sus comillas y sus llaves.
 TOKENS_POR_DIAPOSITIVA: Final[int] = 260
+# Lo que ocupa cada línea del plan, cuando se pide.
+TOKENS_POR_LINEA_DE_PLAN: Final[int] = 80
 # La estimación se enseña como horquilla: esto de menos y esto de más.
 HORQUILLA: Final[tuple[float, float]] = (0.70, 1.40)
 
@@ -5044,6 +5191,12 @@ def estimar_tokens(cfg: Config, info: InfoPdf, modo: str) -> Estimacion:
     cupo = max(2, math.ceil(cfg.max_diapositivas / len(lotes)))
     diapositivas = min(cfg.max_diapositivas, cupo * len(lotes))
     salida = min(diapositivas * TOKENS_POR_DIAPOSITIVA, cfg.max_tokens * len(lotes))
+
+    if cfg.planificar:
+        # Una lectura más del documento, y el plan viaja después en cada lote.
+        plan = diapositivas * TOKENS_POR_LINEA_DE_PLAN
+        entrada += paginas * por_pagina + TOKENS_ANDAMIAJE + len(lotes) * plan // 2
+        salida += plan
 
     return Estimacion(
         paginas=paginas, lotes=len(lotes), entrada=entrada, salida=salida, modo=modo
@@ -5651,6 +5804,7 @@ class _EnCurso:
     clave: str
     guardado: dict[str, Any]
     error: str = ""
+    plan: list[dict[str, Any]] = field(default_factory=list)
 
 
 def generar_guiones_por_lotes(
@@ -5684,6 +5838,8 @@ def generar_guiones_por_lotes(
         " y la de ".join(extras),
     )
 
+    if cfg.planificar:
+        _ronda_del_plan(cliente, cfg, enCurso, sistema, progreso)
     for k in range(rondas):
         _ronda_de_contenido(cliente, cfg, enCurso, sistema, k, rondas, progreso)
     _ronda_del_marco(cliente, cfg, enCurso, sistema, progreso)
@@ -5718,6 +5874,41 @@ def _preparar_trabajos(cfg: Config, rutas: Sequence[Path]) -> list[_EnCurso]:
         except Exception as exc:  # noqa: BLE001 - un PDF ilegible no para el envío
             log.warning("⚠ %s: %s", ruta.name, exc)
     return enCurso
+
+
+def _ronda_del_plan(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    enCurso: list[_EnCurso],
+    sistema: str,
+    progreso: Callable[[str], None] | None,
+) -> None:
+    """El plan de cada PDF, antes de la primera ronda de contenido."""
+    comprobar_cancelacion(cfg)
+    peticiones: list[dict[str, Any]] = []
+    quienes: dict[str, tuple[_EnCurso, int, int]] = {}
+    for numero, trabajo in enumerate(enCurso):
+        if trabajo.guardado.get("plan"):
+            trabajo.plan = trabajo.guardado["plan"]
+            continue
+        suyo = replace(cfg, pdf=trabajo.ruta)
+        for t, (desde, hasta) in enumerate(tramos_del_plan(trabajo.lotes)):
+            identificador = f"a{t}p{numero}"
+            encargo = prompt_plan(
+                cfg, desde, hasta, trabajo.info.paginas, _cupo_del_tramo(cfg, desde, hasta, trabajo.lotes)
+            )
+            contenido = construir_contenido(suyo, trabajo.modo, desde, hasta, encargo)
+            peticiones.append(_peticion_de_lote(cfg, identificador, sistema, contenido, ESQUEMA_PLAN))
+            quienes[identificador] = (trabajo, desde, hasta)
+    respuestas = enviar_ronda(cliente, cfg, peticiones, "planes", progreso)
+    for identificador, (trabajo, desde, hasta) in quienes.items():
+        datos = respuestas.get(identificador)
+        if datos is not None:
+            trabajo.plan += limpiar_plan(datos.get("plan"), desde, hasta)
+    for trabajo in enCurso:
+        if trabajo.clave and trabajo.plan:
+            trabajo.guardado = {**trabajo.guardado, "plan": trabajo.plan, "pdf": trabajo.ruta.name}
+            escribir_cache(trabajo.clave, trabajo.guardado)
 
 
 def _ronda_de_contenido(
@@ -5755,6 +5946,7 @@ def _ronda_de_contenido(
             bloques_en_paginas(cfg.bloques, trabajo.indice_bloques, desde, hasta)
             if cfg.bloques
             else (),
+            trabajo.plan,
         )
         suyo = replace(cfg, pdf=trabajo.ruta)
         contenido = construir_contenido(suyo, trabajo.modo, desde, hasta, instrucciones)
@@ -5954,6 +6146,8 @@ def clave_de_conversion(cfg: Config, info: InfoPdf, modo: str) -> str:
         f"{cfg.preguntas}",
         f"{int(cfg.repesca)}",
     ]
+    if cfg.planificar:
+        partes.append("plan")
     return hashlib.sha256("\x1f".join(partes).encode("utf-8")).hexdigest()[:24]
 
 
@@ -6062,6 +6256,14 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     hechos: dict[str, Any] = dict(guardado.get("lotes") or {})
     _anunciar_conversion(cfg, info, modo, lotes, hechos)
 
+    plan: list[dict[str, Any]] = []
+    if cfg.planificar:
+        plan = guardado.get("plan") or pedir_plan(cliente, cfg, info, modo, lotes, sistema)
+        anunciar_plan(plan)
+        if clave and plan:
+            guardado = {**guardado, "plan": plan, "pdf": info.ruta.name}
+            escribir_cache(clave, guardado)
+
     for n, (desde, hasta) in enumerate(lotes, 1):
         comprobar_cancelacion(cfg)
         etiqueta = f"lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
@@ -6084,6 +6286,7 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
                 bloques_en_paginas(cfg.bloques, indice_bloques, desde, hasta)
                 if cfg.bloques
                 else (),
+                plan,
             )
             contenido = construir_contenido(cfg, modo, desde, hasta, instrucciones)
 
@@ -8513,6 +8716,11 @@ def _opciones_de_contenido(g: argparse._ArgumentGroup) -> None:
         help="no contrastar las cifras y siglas de las diapositivas con el PDF",
     )
     g.add_argument(
+        "--planificar",
+        action="store_true",
+        help="antes de redactar, una llamada más lee el documento y reparte el contenido",
+    )
+    g.add_argument(
         "--sin-repesca",
         action="store_true",
         help="no reintentar las páginas que no hayan dado ninguna diapositiva",
@@ -8749,6 +8957,7 @@ def configurar(args: argparse.Namespace) -> Config:
         figuras_hueco=args.figuras_hueco,
         figuras_vectoriales=args.figuras_vectoriales,
         repesca=not args.sin_repesca,
+        planificar=args.planificar,
         verificar=not args.sin_verificar,
         instrucciones=args.instrucciones,
         bloques=[b.strip() for b in args.bloques.split("|") if b.strip()],

@@ -420,6 +420,18 @@ Los bloques son de ese documento: al cargar otro PDF, la app los olvida.
 
 ---
 
+## 9 ter bis. Planificar antes de redactar (`--planificar`)
+
+Cada lote ve solo sus páginas y los últimos títulos. Con `--planificar`, una primera
+llamada lee el documento entero y devuelve un plan: qué diapositivas hay, en qué bloque
+van y qué no puede faltar. Cada lote redacta después su parte.
+
+- Cuesta más (el documento se lee una vez más). La previsión de coste lo incluye.
+- El plan se guarda en la caché; si falla, se redacta sin él.
+- En modo lote añade una ronda de espera.
+- No garantiza un resultado mejor: compara el mismo PDF con y sin la opción. Las figuras
+  las sigue eligiendo el programa según la página de cada diapositiva.
+
 ## 9 quater. Código, tablas y reparto del contenido
 
 No hay que pedir nada: se hace en todas las conversiones.
