@@ -4399,6 +4399,86 @@ def estimar_tokens(cfg: Config, info: InfoPdf, modo: str) -> Estimacion:
     )
 
 
+# ── Previsión del número de diapositivas ────────────────────────────────────
+#
+# Diapositivas de contenido por página del PDF. Un PDF que ya es una
+# presentación (poco texto por página) suele dar casi una por página; un
+# artículo o unos apuntes densos se condensan mucho más. Son cifras de partida,
+# no una medida: en cuanto hay historial se usa el ritmo real del usuario.
+CARACTERES_PAGINA_CLARA: Final[int] = 800  # hasta aquí, ~1 diapositiva por página
+CARACTERES_PAGINA_DENSA: Final[int] = 3_500  # a partir de aquí, el ritmo mínimo
+RITMO_PAGINA_CLARA: Final[float] = 1.0
+RITMO_PAGINA_DENSA: Final[float] = 0.45
+HORQUILLA_DIAPOSITIVAS: Final[tuple[float, float]] = (0.75, 1.30)
+
+
+@dataclass(frozen=True, slots=True)
+class PrevisionDiapositivas:
+    """Cuántas diapositivas saldrán, antes de llamar a la API."""
+
+    minimo: int
+    probable: int
+    maximo: int
+    origen: str  # «historial» o «densidad del PDF»
+    recortado: bool  # el máximo de diapositivas del formulario se queda corto
+    sugerido: int  # máximo de contenido que evitaría el recorte (0 si no hace falta)
+    extras: int  # portada, índice y cierre, ya sumadas arriba
+
+    def escrito(self) -> str:
+        if self.minimo >= self.maximo:
+            return f"~{self.probable} diapositivas"
+        return f"~{self.probable} diapositivas ({self.minimo}–{self.maximo})"
+
+
+def prever_diapositivas(
+    cfg: Config, info: InfoPdf, apuntes: Sequence[Apunte] = ()
+) -> PrevisionDiapositivas:
+    """
+    Cuántas diapositivas va a tener el .pptx, sin llamar a la API.
+
+    Con historial, usa la mediana de diapositivas por página de las últimas
+    conversiones (la cifra del historial cuenta portada, índice y cierre, así
+    que se le restan los de la configuración actual). Sin él, parte de la
+    densidad de texto de cada página. En los dos casos el contenido no pasa del
+    máximo de `cfg`, y se suman portada, índice y cierre.
+    """
+    lotes = partir_en_lotes(info.paginas, cfg.paginas_por_lote, cfg.paginas)
+    paginas = sum(hasta - desde + 1 for desde, hasta in lotes)
+    extras = 1 + int(cfg.indice) + int(cfg.cierre)
+
+    utiles = [a for a in apuntes if a.paginas > 0 and a.diapositivas > extras]
+    if utiles:
+        ritmos = sorted((a.diapositivas - extras) / a.paginas for a in utiles[:10])
+        ritmo = ritmos[len(ritmos) // 2]
+        origen = "historial"
+    else:
+        c = info.caracteres_por_pagina
+        if c <= CARACTERES_PAGINA_CLARA:
+            ritmo = RITMO_PAGINA_CLARA
+        elif c >= CARACTERES_PAGINA_DENSA:
+            ritmo = RITMO_PAGINA_DENSA
+        else:
+            t = (c - CARACTERES_PAGINA_CLARA) / (CARACTERES_PAGINA_DENSA - CARACTERES_PAGINA_CLARA)
+            ritmo = RITMO_PAGINA_CLARA + t * (RITMO_PAGINA_DENSA - RITMO_PAGINA_CLARA)
+        origen = "densidad del PDF"
+
+    esperado = max(1, round(paginas * ritmo))
+    alto = max(esperado, round(esperado * HORQUILLA_DIAPOSITIVAS[1]))
+    bajo = max(1, round(esperado * HORQUILLA_DIAPOSITIVAS[0]))
+    tope = cfg.max_diapositivas
+    recortado = alto > tope
+    sugerido = alto if recortado else 0
+    return PrevisionDiapositivas(
+        minimo=min(bajo, tope) + extras,
+        probable=min(esperado, tope) + extras,
+        maximo=min(alto, tope) + extras,
+        origen=origen,
+        recortado=recortado,
+        sugerido=sugerido,
+        extras=extras,
+    )
+
+
 def comparar_modelos(estimacion: Estimacion, modelo: str) -> list[tuple[str, float]]:
     """
     El coste previsto con cada modelo de la tabla, del más barato al más caro.
@@ -5247,6 +5327,18 @@ def _purgar_cache() -> None:
             sobrante.unlink(missing_ok=True)
     except OSError:
         pass
+
+
+def olvidar_conversion(clave: str) -> bool:
+    """Borra de la caché lo guardado de una sola conversión. True si había algo."""
+    try:
+        _ruta_cache(clave).unlink()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        log.debug("No he podido borrar la caché de %s: %s", clave, exc)
+        return False
+    return True
 
 
 def vaciar_cache() -> int:
@@ -7367,6 +7459,10 @@ def estimar_desde_argumentos(cfg: Config) -> int:
     estimacion = estimar_tokens(cfg, info, modo)
 
     print(f"\n{cfg.pdf.name}: {estimacion.resumen(cfg.modelo)}")
+    previstas = prever_diapositivas(cfg, info, leer_historial())
+    print(f"Diapositivas: {previstas.escrito()} · según {previstas.origen}")
+    if previstas.recortado:
+        print(f"  El máximo ({cfg.max_diapositivas}) se queda corto: con {previstas.sugerido} no se recortaría nada.")
     costes = comparar_modelos(estimacion, cfg.modelo)
     if costes:
         print("\nCon cada modelo:")

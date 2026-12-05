@@ -232,14 +232,25 @@ quien la abra con esa tipografía la verá como toca.
 
 ## 5. El panel de trabajo
 
-**Los tres botones.** *Convertir* hace todo; *Solo el guion* para en el JSON, sin
-montar nada; *Cancelar* detiene lo que esté en marcha.
+**Los cuatro botones.** *Convertir* hace todo; *Solo el guion* para en el JSON, sin
+montar nada; *Regenerar* repite todo el proceso con el mismo PDF y las opciones
+que haya ahora (por si has cambiado alguna), **sin reutilizar la caché ni ningún
+guion anterior**: borra lo guardado de esa conversión, vuelve a pedirlo todo a la
+API y cuesta lo mismo que una conversión nueva (guarda lo nuevo en la caché);
+*Cancelar* detiene lo que esté en marcha.
 
 **La previsión**, justo debajo:
 
 ```
-Previsión: 24 página(s) en 2 lote(s) · Modo «documento» · entre 0,12 y 0,25 $ (con haiku-5-5, ~0,01 $)
+Previsión: 24 página(s) en 2 lote(s) · Modo «documento» · entre 0,12 y 0,25 $ (con haiku-5-5, ~0,01 $) · ~21 diapositivas (16–27)
 ```
+
+**El número de diapositivas** va al final de la previsión, con su horquilla y contando
+portada, índice y cierre. Se calcula con la mediana de diapositivas por página de tus
+últimas conversiones (historial); sin historial parte de la densidad de texto del PDF
+(un PDF que ya es una presentación da casi una por página; unos apuntes densos, menos de
+la mitad). Si el *Máximo de diapositivas* se queda corto, la previsión avisa y aparece
+**Subir el máximo a N** debajo, que lo ajusta con un clic.
 
 Es un cálculo local, sin llamar a la API, y se recalcula sola al cambiar de
 modelo, de modo, de rango de páginas o de cupos. Va como horquilla a propósito:
@@ -303,6 +314,15 @@ una conversión, el icono del Dock bota y, si el sistema lo permite, sale una
 notificación; al pulsarla vuelves a la app. Con la ventana al frente no se avisa
 de nada. Se apaga en Preferencias → *Valores por defecto* → *Avisar al terminar
 si la ventana está detrás*.
+
+**Ver las diapositivas sin salir de la app.** Al terminar una conversión (también
+la de un guion repasado o la de *Construir desde un guion*), junto a *Abrir
+presentación* se activa **Ver diapositivas…**. Abre una cuadrícula de miniaturas,
+dibujadas con los colores y la tipografía de la plantilla y con el texto real de
+cada diapositiva; al pulsar una se ve en grande, con sus notas del ponente, su
+página del PDF y los avisos de verificación (⚠). Es una vista **aproximada**: no
+incluye figuras, tablas ni la portada, y no usa PowerPoint. Sirve para ver el
+reparto del contenido y los títulos; el resultado exacto es el `.pptx`.
 
 ---
 

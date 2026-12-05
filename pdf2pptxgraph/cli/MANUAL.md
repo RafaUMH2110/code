@@ -856,6 +856,9 @@ Con cada modelo:
     claude-opus-5-5        ~0,35 $
 ```
 
+Debajo de esa línea sale también `Diapositivas: ~21 diapositivas (16–27) · según historial`
+(o «según densidad del PDF» si no tienes historial), con un aviso si el máximo se queda corto.
+
 No llama a la API y no gasta nada: es aritmética sobre lo que ya sabemos del PDF. Sirve
 para dos decisiones que se toman antes de pulsar nada: **si merece la pena el modelo caro**
 para este documento, y **si conviene recortar** con `--paginas` o `--modo texto`. La misma
