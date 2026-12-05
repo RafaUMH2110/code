@@ -581,6 +581,41 @@ def prueba_extraccion_de_figuras() -> None:
         else:
             comprobar(not figuras, f"pág. {pagina}: {mensaje}")
 
+    # Diapositiva exportada desde PowerPoint: rectángulo invisible que lo une
+    # todo, un esquema y ecuaciones en fuente matemática.
+    import tempfile
+
+    import pymupdf
+
+    ruta_dia = Path(tempfile.mkdtemp()) / "diapositiva.pdf"
+    doc_dia = pymupdf.open()
+    pg = doc_dia.new_page(width=960, height=540)
+    pg.draw_rect(pymupdf.Rect(50, 100, 917, 457), color=(0, 0, 0), width=0.14, stroke_opacity=0)
+    for i, x in enumerate((100, 300, 500)):  # esquema: cajas unidas por flechas
+        pg.draw_rect(pymupdf.Rect(x, 130, x + 90, 190), color=(0.1, 0.2, 0.6), fill=(0.8, 0.9, 1), width=1.5)
+        if i < 2:
+            pg.draw_line((x + 90, 160), (x + 200, 160), color=(0.1, 0.2, 0.6), width=1.5)
+    pg.insert_text((100, 300), "Texto del cuerpo de la diapositiva que no es una figura en absoluto.", fontsize=14)
+    pg.insert_font(fontname="mates", fontfile="/usr/share/fonts/truetype/dejavu/DejaVuMathTeXGyre.ttf")
+    pg.insert_text((250, 380), "M(z) = z^d + M2(z) + 1", fontname="mates", fontsize=24)
+    doc_dia.save(ruta_dia)
+    doc_dia.close()
+    app._figuras_pagina.clear()
+    app._huellas_repetidas.clear()
+    de_dia = app.figuras_de_pagina(ruta_dia, 1)
+    tipos_dia = [f.tipo for f in de_dia]
+    comprobar(
+        bool(de_dia) and de_dia[0].tipo == "vectorial" and de_dia[0].ancho < 1500,
+        f"un rectángulo invisible no funde la página en una sola región ({tipos_dia})",
+    )
+    comprobar("ecuación" in tipos_dia, f"una ecuación en fuente matemática se ofrece como figura ({tipos_dia})")
+    comprobar(
+        tipos_dia.index("ecuación") > 0 if "ecuación" in tipos_dia else False,
+        "y va detrás del esquema: nunca lo desplaza",
+    )
+    app._figuras_pagina.clear()
+    app._huellas_repetidas.clear()
+
     # El logotipo mide 240×80 px en origen: no debe aparecer en ninguna página.
     todas = [f for p in range(1, 6) for f in app.figuras_de_pagina(pdf, p)]
     comprobar(
