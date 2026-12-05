@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""
+PDF2PPTXGraph · Punto de entrada de la app.
+
+Última modificación: 05-12-2026 16:43 (hora de España)
+
+Para ejecutarla desde VS Code: abre esta carpeta, pulsa F5 (la configuración
+de `.vscode/launch.json` ya apunta aquí) o simplemente:
+
+    python3 main.py
+
+La primera vez, instala las dependencias:
+
+    pip install -r requirements.txt
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+CARPETA_APP = Path(__file__).resolve().parent
+if str(CARPETA_APP) not in sys.path:
+    sys.path.insert(0, str(CARPETA_APP))
+
+
+def _traducir_qt(aplicacion) -> None:
+    """
+    Pone en español los botones y menús que dibuja la propia Qt.
+
+    Sin esto, los diálogos estándar salen con «Save», «Cancel», «Yes»… aunque
+    todo lo demás de la app esté en español. Las traducciones vienen con
+    PySide6; si no estuvieran, la app sigue funcionando en inglés.
+    """
+    from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
+
+    # También el formato de números: así los contadores salen «16.000» y no
+    # «16,000», que es lo que pondría el inglés.
+    QLocale.setDefault(QLocale(QLocale.Language.Spanish, QLocale.Country.Spain))
+
+    carpeta = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    aplicacion.traductores = []  # hay que guardarlos: Qt no se queda con ellos
+    for familia in ("qtbase", "qt"):
+        traductor = QTranslator(aplicacion)
+        if traductor.load(QLocale("es"), familia, "_", carpeta):
+            aplicacion.installTranslator(traductor)
+            aplicacion.traductores.append(traductor)
+
+
+def main() -> int:
+    # Si Qt tumba el programa con un fallo de segmento, que al menos diga en qué
+    # línea de Python estaba (sin esto solo se ve «segmentation fault»).
+    import faulthandler
+
+    faulthandler.enable()
+
+    try:
+        from PySide6.QtCore import QCoreApplication, Qt  # noqa: F401 - se comprueba que Qt está instalado
+        from PySide6.QtGui import QIcon
+        from PySide6.QtWidgets import QApplication
+    except ImportError:
+        print(
+            "Falta PySide6. Instala las dependencias primero:\n\n"
+            "    pip install -r requirements.txt\n",
+            file=sys.stderr,
+        )
+        return 1
+
+    # Nombres usados por QSettings (ver ajustes.py) y por el Dock/menú de macOS.
+    QCoreApplication.setOrganizationName("UMH · Ingeniería de Sistemas y Automática")
+    QCoreApplication.setOrganizationDomain("es.umh.isa")
+    QCoreApplication.setApplicationName("pdf2pptxgraph")
+
+    # El SDK de Anthropic importa OpenTelemetry la primera vez que llama a la API,
+    # y lo haría desde el hilo de trabajo mientras Qt anima la ventana. Se carga
+    # aquí, en el hilo principal y antes de que haya ventana.
+    try:
+        import opentelemetry.propagate  # noqa: F401
+    except Exception:  # noqa: BLE001 - es opcional: sin él, el SDK sigue funcionando
+        pass
+
+    aplicacion = QApplication(sys.argv)
+    aplicacion.setApplicationDisplayName("PDF2PPTXGraph")
+    _traducir_qt(aplicacion)
+
+    import ajustes as aj
+    from ventana import Ventana
+
+    # Empaquetada, la app se ejecuta desde una carpeta temporal: sus recursos
+    # están ahí dentro, pero el `.env` del usuario está fuera, junto al .app.
+    recursos = aj.carpeta_de_recursos()
+    carpeta = aj.carpeta_junto_a_la_app()
+
+    icono = recursos / "recursos" / "icono.icns"
+    if icono.is_file():
+        aplicacion.setWindowIcon(QIcon(str(icono)))
+
+    # Si hay un .env junto a la app, que esté disponible desde el principio
+    # (el llavero y la variable de entorno del sistema tienen prioridad).
+    aj.cargar_env(carpeta)
+
+    ajustes = aj.Ajustes()
+    ventana = Ventana(ajustes, carpeta)
+    ventana.show()
+
+    return aplicacion.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

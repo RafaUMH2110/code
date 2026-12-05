@@ -1,0 +1,33 @@
+# Versiones exactas con las que funciona la app (generado, no se edita a mano).
+# Python 3.15.2 · se regenera con: .venv/bin/python3 dependencias.py fijar
+altgraph==0.17.5
+annotated-types==0.8.0
+anthropic==2.17.0
+anyio==4.16.0
+docstring-parser==0.18.0
+h11==0.16.0
+httpcore2==2.18.0
+httpx2==2.18.0
+idna==3.21
+jiter==0.19.0
+lxml==6.2.1
+macholib==1.16.4
+opentelemetry-api==1.45.3
+packaging==26.4
+pillow==13.0.0
+pydantic==2.14.4
+pydantic-core==2.50.5
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10
+pymupdf==1.28.2
+pypdf==7.2.0
+pyside6-essentials==6.12.1
+python-dotenv==1.2.4
+python-pptx==1.0.2
+setuptools==84.2.1
+shiboken6==6.12.1
+sniffio==1.3.1
+truststore==0.10.5
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+xlsxwriter==3.3.5

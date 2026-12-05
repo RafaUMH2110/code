@@ -8,6 +8,7 @@ Ejemplos de código y apps de escritorio en Python (macOS, Windows, Linux), más
 - **El colector TeleMet no está aquí.** Su única fuente es el repo `apps` (`telemetria/meteo/telemetcolector` y `telemetcollector`). No lo copies a este repo.
 - Nombres de directorio en minúsculas y con guiones; los módulos Python conservan `_`.
 - Una app que cambia según el sistema va en `macos/`, `windows/` y `linux/`; si es idéntica en los tres, una sola vez en la raíz (`generador-apps/`). Cada app es autocontenida: no se comparten ficheros entre apps.
+- **Conversor de PDF a PowerPoint:** las modificaciones y mejoras se hacen en `pdf2pptxgraph/`. `pdf-a-pptx/` y `macos/pdf-a-pptx/` se dejan como están.
 
 ## Al editar
 - Las claves de API no van en el código: variables de entorno o `.env` local (ya excluido por `.gitignore`; solo se versiona `.env.example`).
