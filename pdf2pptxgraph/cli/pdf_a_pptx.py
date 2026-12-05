@@ -3708,6 +3708,10 @@ def _tablas(pagina: Any, numero: int, ocupado: Sequence[Caja]) -> list[Extracto]
         # enmarcado, una tabla de celdas larguísimas.
         if len(llenas) / len(celdas) < 0.7 or sum(map(len, llenas)) / len(llenas) > 90:
             continue
+        # Una caja con sombra (un organigrama) parece una rejilla de 2×2 y, según
+        # la versión de PyMuPDF, sale como tabla con el mismo texto repetido.
+        if len(set(llenas)) < 2:
+            continue
         tablas.append(Extracto(numero, "tabla", caja, filas=filas))
     return tablas
 
@@ -3836,8 +3840,10 @@ def anadir_lo_que_falta(
                 sitio = anteriores[-1] + 1 if anteriores else len(diapositivas)
                 vecina = diapositivas[sitio - 1] if sitio else None
                 que = "código" if e.tipo == "codigo" else "tabla"
+                # Con varias en la misma página, la vecina es la recién añadida.
+                base = re.sub(r"( \((código|tabla)\))+$", "", vecina.titulo) if vecina else ""
                 titulo = (
-                    f"{vecina.titulo} ({que})"
+                    f"{base} ({que})"
                     if vecina and vecina.pagina == numero and vecina.tipo != "seccion"
                     else f"{que.capitalize()} de la página {numero}"
                 )

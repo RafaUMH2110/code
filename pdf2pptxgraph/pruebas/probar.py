@@ -3055,6 +3055,19 @@ def prueba_codigo_y_tablas() -> None:
     comprobar(puestas == 3, f"lo que el modelo omite se añade ({puestas})")
     comprobar(app.anadir_lo_que_falta(diapos, cfg, [(1, 3)]) == 0, "y no se repite")
 
+    # Cajas con sombra (organigrama): PyMuPDF < 2 las da como tablas de un solo texto.
+    def falsa(filas):
+        return SimpleNamespace(bbox=(0, 0, 100, 40), rows=[], extract=lambda: filas)
+
+    sombra = falsa([[None, "Orígenes"], ["Orígenes", "Orígenes"]])
+    buena = falsa([["A", "B"], ["0", "0"], ["0", "1"]])
+    pagina = SimpleNamespace(find_tables=lambda: SimpleNamespace(tables=[sombra, buena]))
+    halladas = app._tablas(pagina, 1, [])
+    comprobar([e.filas[0] for e in halladas] == [["A", "B"]], "una caja con sombra no es una tabla")
+    base = [app.Diapositiva(titulo="Resumen (tabla)", pagina=3)]
+    app.anadir_lo_que_falta(base, cfg, [(3, 3)])
+    comprobar(base[-1].titulo == "Resumen (tabla)", f"«(tabla)» no se acumula en el título ({base[-1].titulo})")
+
     largo = "\n".join(f"x{i} = {i};" for i in range(50))
     trozos = app.partir_codigo_y_tablas([app.Diapositiva(titulo="Largo", codigo=largo)])
     comprobar(len(trozos) == 3 and "\n".join(d.codigo for d in trozos) == largo, "un listado largo se reparte entero")
