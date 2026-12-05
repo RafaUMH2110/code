@@ -851,9 +851,10 @@ Los manuales viajan dentro de la app desde el 4-12-2026. Una app construida
 antes no los lleva: reconstrúyela con `./construir_app.sh`.
 
 **He reconstruido la app y sigue fallando igual.**
-`construir_app.sh` deja la app en `dist/`, y el Launchpad abre la de
-`~/Applications`, que es otra copia. El script se ofrece a sustituirla al
-terminar; si dijiste que no, estás abriendo la de antes.
+Al terminar, `construir_app.sh` copia la app a `~/Applications` y sobrescribe la
+que hubiera, sin preguntar. Si la tenías abierta, ciérrala (`Cmd+Q`) y vuelve a
+abrirla. Si sigue igual, mira la fecha en *Acerca de*: puede que estés abriendo
+otra copia, por ejemplo una arrastrada a `/Applications` desde el `.dmg`.
 
 **Algo va raro y no sé qué.**
 *Ayuda → Copiar diagnóstico*: deja en el portapapeles las versiones, el sistema, si

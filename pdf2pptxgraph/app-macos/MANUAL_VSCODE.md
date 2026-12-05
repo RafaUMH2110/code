@@ -116,6 +116,8 @@ VS Code con la app empaquetada.
 
 Esto crea un `.venv` propio, instala las dependencias (las de `requirements.lock` si existe, §1.4) y `pyinstaller`, genera `recursos/icono.icns` a partir de `recursos/icono.png` (si existe), construye `dist/PDF2PPTXGraph.app` con PyInstaller (identificador `es.umh.isa.pdf2pptxgraph`, el mismo dominio que usa `ajustes.py` para `QSettings`) y lo firma con firma *ad-hoc* — suficiente para abrirlo en el Mac donde se construyó. Para repartirlo a otros Macs hace falta una cuenta de desarrollador de Apple y notarización (ver `docs/GUIA_APP_MACOS.md`).
 
+Al terminar, copia la app a **`~/Applications`** (crea la carpeta si no existe) y **sobrescribe sin preguntar** la copia que hubiera. Es la que abre el Launchpad. Si la app estaba abierta, el script lo avisa: ciérrala y vuelve a abrirla.
+
 Las plantillas incorporadas (`motor/plantillas/*.json`) se empaquetan dentro del `.app`; si no encuentra la carpeta configurada en Preferencias, la app sigue funcionando con ellas.
 
 ---
@@ -142,7 +144,7 @@ Un `.app` no se depura con `F5`. Si no arranca o falla algo:
 | El `.app` no encuentra las plantillas | Falta `--add-data` en PyInstaller o se movió `motor/plantillas/` | No muevas `motor/plantillas/`; si cambias su ruta, actualiza `construir_app.sh` |
 | `FileNotFoundError: .../pptx/.../templates/notesMaster.xml` al escribir las notas | En un `.app`, los datos de un paquete y su código no acaban en la misma carpeta: python-pptx mira donde está su código y no los ve | Ya resuelto: la app lleva su propia copia en `motor/plantillas_pptx/`. Reconstruye con `./construir_app.sh` |
 | El menú Ayuda no encuentra los manuales | Se construyó una app anterior al 4-12-2026, que no los llevaba dentro | Reconstruye con `./construir_app.sh` |
-| Reconstruyo y la app sigue igual | El Launchpad abre la copia de `~/Applications`, no la de `dist/` | Di que sí cuando el script se ofrezca a sustituirla |
+| Reconstruyo y la app sigue igual | El Launchpad abre la copia de `~/Applications`, no la de `dist/` | El script sustituye la de `~/Applications`: cierra la app (`Cmd+Q`) y ábrela de nuevo. Revisa que no estés abriendo otra copia en `/Applications` |
 
 ## 11 bis. Llevar la app a otro Mac
 
@@ -159,7 +161,7 @@ mano. La prueba 35 comprueba que cabecera y constante coinciden y que la fecha n
 
 Al terminar, `construir_app.sh` lanza `crear_dmg.sh` y deja **`dist/PDF2PPTXGraph.dmg`**: al abrirlo se ven la app y un acceso a *Aplicaciones*, y se instala arrastrando una sobre la otra. Va comprimido y, antes de darlo por bueno, el script lo monta y comprueba que lleva la app y el acceso.
 
-El `.dmg` se crea con `diskutil image create` (macOS 15 o posterior), que sustituye a `hdiutil create` y elimina su aviso de obsolescencia; en un Mac anterior el script usa `hdiutil` solo. `CREADOR_DMG=diskutil` o `CREADOR_DMG=hdiutil` fuerza uno u otro.
+El `.dmg` se crea siempre con `diskutil image create from` (macOS 14 o posterior); `hdiutil create`, obsoleto, ya no se usa. Si el Mac no tiene la orden, el script lo dice y termina (la app queda igualmente instalada y en `dist/`).
 
 Para rehacer solo el `.dmg` sin reconstruir la app: `./crear_dmg.sh` (usa la `dist/PDF2PPTXGraph.app` que ya haya). Hereda la firma de la app y, con las mismas variables de abajo, **firma y notariza también el `.dmg`** (primero la app, luego el instalador). Sin cuenta de desarrollador sale sin firmar, y en otro Mac pasa lo mismo que con el `.zip`: tras arrastrar la app a Aplicaciones, clic derecho → Abrir la primera vez.
 

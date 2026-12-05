@@ -617,9 +617,10 @@ captura de pantalla, si lo que se está ejecutando lleva el arreglo o es la copi
 `~/Applications` de hace media hora.
 
 **La copia instalada no se actualiza sola.** `construir_app.sh` deja la app en `dist/`;
-quien la abre desde el Launchpad usa la de `~/Applications`. Reconstruir sin sustituirla
-hace creer que el arreglo no ha funcionado. Por eso el script, al terminar, se ofrece a
-sustituirla, y si no hay terminal (lo lanza otra cosa) imprime la orden para hacerlo a mano.
+quien la abre desde el Launchpad usa la de `~/Applications`. Por eso el script la copia
+allí siempre y sobrescribe la anterior (antes preguntaba, y solo si ya había una). Copia
+con `ditto` a un nombre provisional y después renombra, para no dejar la instalada a
+medias si la copia falla. La prueba 36 lo ejercita.
 
 ## 9 sexdecies. Ver el resultado sin salir de la app y el `.dmg` con `diskutil image`
 
@@ -643,11 +644,18 @@ sustituirla, y si no hay terminal (lo lanza otra cosa) imprime la orden para hac
   y llame a `nucleo.olvidar_conversion(clave)` antes de `generar_guion`: no se lee nada
   antiguo y lo nuevo se guarda. Convertir nunca lee el JSON del guion (solo la caché), así que
   borrar la entrada basta. Si la caché está desactivada en Preferencias, no hay nada que borrar.
-- **`crear_dmg.sh` y `diskutil image`.** `hdiutil create` avisa de que quedará obsoleto. El
-  script usa `diskutil image create from --format UDZO --volumeName …` (macOS 15+) y cae a
-  `hdiutil` si el Mac no lo tiene. `CREADOR_DMG=auto|diskutil|hdiutil` fuerza uno. La
-  verificación, el montaje y el desmontaje siguen con `hdiutil`. El camino de `diskutil` solo
-  se ha probado con programas simulados (prueba 31); falta una pasada real en macOS 15+ y
-  comprobar que la imagen (volumen APFS) se monta, se firma y se notariza.
+- **`crear_dmg.sh` y `diskutil image`.** El `.dmg` se crea solo con
+  `diskutil image create from --format UDZO --volumeName …` (macOS 14+), sin respaldo a
+  `hdiutil create`. Para comprobarlo se monta con `diskutil image attach` y se expulsa con
+  `diskutil eject`, con `hdiutil` como respaldo; `hdiutil verify` se mantiene porque
+  `diskutil image` no tiene orden equivalente. Probado solo con programas simulados
+  (prueba 31); falta una pasada real en un Mac, incluida la firma y la notarización.
 
 Las demás apps PySide6 del repositorio (`macos/notas-rapidas/app_pyside6`) también usan **PyInstaller**, no `py2app`: con Qt, PyInstaller detecta mejor los *plugins* nativos (plataforma, estilos, códecs de imagen) sin configuración adicional. `construir_app.sh` sigue el mismo patrón que esa app: entorno virtual propio, conversión de icono con `sips`/`iconutil`, `pyinstaller --windowed`, firma *ad-hoc* con `codesign`. Para distribuir el `.app` a otros Macs (fuera del que lo construyó) hace falta una cuenta de desarrollador de Apple, firma con certificado real y notarización — fuera del alcance de este script.
+
+## Ecuaciones de Word y MathType
+
+Word con MathType escribe cada paréntesis, signo y variable como un fragmento suelto (fuentes
+`SymbolMT` y `MT-Extra`), y buscar líneas casi enteras en fuente matemática no encuentra nada.
+`_cajas_de_ecuacion_fragmentada` agrupa esos fragmentos y une matriz, «=» y vector en una sola
+caja. Viene del PR #78 de pdf-a-pptx.

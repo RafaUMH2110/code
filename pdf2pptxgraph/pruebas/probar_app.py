@@ -2417,14 +2417,14 @@ def _revisar_sello_de_modificacion() -> None:
 
 
 def _revisar_crear_dmg() -> None:
-    """crear_dmg.sh usa `diskutil image create from` y vuelve a `hdiutil` si este Mac no lo tiene."""
+    """crear_dmg.sh crea el .dmg solo con `diskutil image create from`."""
     import os
     import shutil
     import stat
     import subprocess
     import tempfile
 
-    print("\n31) crear_dmg.sh: diskutil image, con respaldo a hdiutil")
+    print("\n31) crear_dmg.sh: el .dmg se crea con diskutil image")
     base = Path(tempfile.mkdtemp())
     (base / "bin").mkdir()
     shutil.copy(APP / "crear_dmg.sh", base / "crear_dmg.sh")
@@ -2439,12 +2439,17 @@ def _revisar_crear_dmg() -> None:
             '[ "${FALTA_DISKUTIL:-}" = 1 ] && exit 1\n'
             'echo "diskutil $*" >> "$REGISTRO"\n'
             'case "$*" in *--help*) exit 0;; esac\n'
+            'if [ "$2" = attach ]; then\n'
+            '  [ "${FALTA_ATTACH:-}" = 1 ] && exit 64\n'
+            '  while [ $# -gt 0 ]; do [ "$1" = --mountPoint ] && punto="$2"; shift; done\n'
+            '  mkdir -p "$punto/PDF2PPTXGraph.app"; ln -s /Applications "$punto/Applications"; exit 0\n'
+            'fi\n'
+            '[ "$1" = eject ] && { rm -rf "$2/PDF2PPTXGraph.app" "$2/Applications"; exit 0; }\n'
             'for ultimo; do :; done; : > "$ultimo"'
         ),
         "hdiutil": (
             'echo "hdiutil $*" >> "$REGISTRO"\n'
             'case "$1" in\n'
-            '  create) for ultimo; do :; done; : > "$ultimo";;\n'
             '  attach) while [ $# -gt 0 ]; do [ "$1" = -mountpoint ] && punto="$2"; shift; done\n'
             '          mkdir -p "$punto/PDF2PPTXGraph.app"; ln -s /Applications "$punto/Applications";;\n'
             'esac\n'
@@ -2471,15 +2476,53 @@ def _revisar_crear_dmg() -> None:
     comprobar((base / "dist" / "PDF2PPTXGraph.dmg").exists() and "Comprobado" in salida,
               "el .dmg existe y se comprueba que se monta")
 
-    codigo, salida, registro = lanzar(FALTA_DISKUTIL="1")
-    comprobar(codigo == 0 and "hdiutil create" in registro and "diskutil image create" not in registro,
-              "en un Mac sin diskutil image vuelve a hdiutil, como siempre")
+    comprobar("diskutil image attach" in registro and "hdiutil attach" not in registro,
+              "y lo monta con diskutil")
 
-    codigo, salida, registro = lanzar(CREADOR_DMG="raro")
-    comprobar(codigo != 0 and "CREADOR_DMG" in salida, "un valor de CREADOR_DMG que no existe se rechaza")
-    codigo, salida, registro = lanzar(CREADOR_DMG="hdiutil")
-    comprobar(codigo == 0 and "hdiutil create" in registro and "diskutil image create" not in registro,
-              "CREADOR_DMG=hdiutil fuerza el de siempre")
+    codigo, salida, registro = lanzar(FALTA_ATTACH="1")
+    comprobar(codigo == 0 and "hdiutil attach" in registro, "si diskutil no puede montarlo, comprueba con hdiutil")
+
+    codigo, salida, registro = lanzar(FALTA_DISKUTIL="1")
+    comprobar(codigo != 0 and "macOS 14" in salida and "hdiutil create" not in registro,
+              "sin diskutil image avisa y termina, sin recurrir a hdiutil create")
+    shutil.rmtree(base, ignore_errors=True)
+
+
+def _revisar_instalacion_en_applications() -> None:
+    """construir_app.sh copia siempre la app a ~/Applications y sobrescribe la que haya."""
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+
+    print("\n36. construir_app.sh: copia a ~/Applications")
+    guion = (APP / "construir_app.sh").read_text(encoding="utf-8")
+    bloque = guion[guion.index('DESTINO="$HOME/Applications"'):guion.index("# El instalador (.dmg)")]
+    comprobar("read " not in bloque, "no pregunta nada")
+
+    base = Path(tempfile.mkdtemp())
+    (base / "bin").mkdir()
+    (base / "bin" / "ditto").write_text('#!/usr/bin/env bash\ncp -a "$1" "$2"\n', encoding="utf-8")
+    (base / "bin" / "ditto").chmod(0o755)
+    nueva = base / "dist" / "PDF2PPTXGraph.app"
+    nueva.mkdir(parents=True)
+    (nueva / "version.txt").write_text("nueva", encoding="utf-8")
+    instalada = base / "casa" / "Applications" / "PDF2PPTXGraph.app"
+    env = {**os.environ, "HOME": str(base / "casa"), "PATH": f"{base / 'bin'}:{os.environ['PATH']}"}
+
+    def instalar() -> int:
+        orden = 'set -euo pipefail\nAPP="dist/PDF2PPTXGraph.app"\n' + bloque
+        return subprocess.run(["bash", "-c", orden], env=env, cwd=base, capture_output=True,
+                              stdin=subprocess.DEVNULL).returncode
+
+    comprobar(instalar() == 0 and (instalada / "version.txt").is_file(),
+              "sin copia previa, la instala (y crea ~/Applications)")
+    (instalada / "version.txt").write_text("vieja", encoding="utf-8")
+    (instalada / "sobra.txt").write_text("x", encoding="utf-8")
+    comprobar(instalar() == 0 and (instalada / "version.txt").read_text(encoding="utf-8") == "nueva",
+              "con copia previa, la sobrescribe sin terminal")
+    comprobar(not (instalada / "sobra.txt").exists() and not (instalada / "PDF2PPTXGraph.app").exists(),
+              "no quedan restos ni una app dentro de otra")
     shutil.rmtree(base, ignore_errors=True)
 
 
@@ -2564,6 +2607,7 @@ _revisar_avisos_avanzado_y_notificacion()
 _revisar_acerca_de_titulo_y_claves()
 _revisar_ficha_contenido_perfiles_letra()
 _revisar_crear_dmg()
+_revisar_instalacion_en_applications()
 _revisar_visor_de_diapositivas()
 _revisar_regenerar()
 _revisar_prevision_diapositivas()
