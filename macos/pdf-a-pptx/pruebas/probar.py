@@ -1221,6 +1221,15 @@ def prueba_cache() -> None:
     comprobar(len(clave) == 24, f"la clave es corta y estable ({clave})")
     comprobar(app.clave_de_conversion(base_cfg, info, "texto") == clave, "y determinista")
 
+    # a bis) olvidar_conversion borra solo esa entrada (base de «Regenerar»).
+    app.escribir_cache(clave, {"lotes": {"1": {}}})
+    app.escribir_cache("otra" * 6, {"lotes": {}})
+    comprobar(bool(app.leer_cache(clave)), "la entrada se guarda")
+    comprobar(app.olvidar_conversion(clave) is True, "olvidar_conversion borra la de esta conversión")
+    comprobar(app.leer_cache(clave) == {}, "y ya no se lee")
+    comprobar(bool(app.leer_cache("otra" * 6)), "sin tocar las demás")
+    comprobar(app.olvidar_conversion(clave) is False, "y si no había nada, lo dice")
+
     from dataclasses import replace as _replace
     cambian = {
         "modelo": "claude-opus-5",

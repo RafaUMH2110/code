@@ -5038,6 +5038,18 @@ def _purgar_cache() -> None:
         pass
 
 
+def olvidar_conversion(clave: str) -> bool:
+    """Borra de la caché lo guardado de una sola conversión. True si había algo."""
+    try:
+        _ruta_cache(clave).unlink()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        log.debug("No he podido borrar la caché de %s: %s", clave, exc)
+        return False
+    return True
+
+
 def vaciar_cache() -> int:
     """Borra la caché entera. Devuelve cuántas conversiones había."""
     carpeta = carpeta_cache()

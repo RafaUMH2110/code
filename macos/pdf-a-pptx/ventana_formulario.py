@@ -689,6 +689,14 @@ class FormularioMixin:
             "Genera el guion en JSON para revisarlo; luego se monta sin gastar tokens"
         )
         self.boton_guion.clicked.connect(self.solo_guion)
+        self.boton_regenerar = QPushButton("Regenerar")
+        self.boton_regenerar.setMinimumHeight(30)
+        self.boton_regenerar.setToolTip(
+            "Repite todo el proceso con el mismo PDF y las opciones actuales, sin reutilizar\n"
+            "la caché ni ningún guion anterior. Vuelve a llamar a la API y cuesta lo mismo\n"
+            "que una conversión nueva."
+        )
+        self.boton_regenerar.clicked.connect(self.regenerar)
         self.boton_cancelar = QPushButton("Cancelar")
         self.boton_cancelar.setMinimumHeight(30)
         self.boton_cancelar.setEnabled(False)
@@ -697,6 +705,7 @@ class FormularioMixin:
         fila.setSpacing(8)
         fila.addWidget(self.boton_convertir, 2)
         fila.addWidget(self.boton_guion, 1)
+        fila.addWidget(self.boton_regenerar, 1)
         fila.addWidget(self.boton_cancelar, 1)
         caja.addLayout(fila)
 

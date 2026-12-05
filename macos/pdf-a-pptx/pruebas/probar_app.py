@@ -2344,6 +2344,33 @@ def _revisar_visor_de_diapositivas() -> None:
     v.close()
 
 
+def _revisar_regenerar() -> None:
+    """Test 33: «Regenerar» lanza la conversión marcada como limpia."""
+    print("\n33. Botón Regenerar")
+    from ventana import Ventana
+    import ajustes as aj
+    from trabajador import Peticion
+
+    comprobar(Peticion().regenerar is False, "por defecto no se regenera")
+    v = Ventana(aj.Ajustes(), APP)
+    comprobar(v.boton_regenerar.isEnabled(), "el botón existe y está activo")
+    lanzadas: list[Peticion] = []
+    v._arrancar = lambda peticion, titulo, continuar=False: lanzadas.append(peticion)  # type: ignore[method-assign]
+    v._confirmar_coste = lambda: True  # type: ignore[method-assign]
+    v._peticion_base = lambda: Peticion(clave_api="x")  # type: ignore[method-assign]
+    v.campo_pdf.setText(str(SALIDAS / "no-importa.pdf"))
+    v.convertir()
+    v.regenerar()
+    comprobar(len(lanzadas) == 2, "los dos botones lanzan una conversión")
+    comprobar(lanzadas[0].regenerar is False and lanzadas[1].regenerar is True,
+              "solo Regenerar pide empezar de cero")
+    comprobar(lanzadas[1].tarea == "convertir", "y es una conversión completa")
+    v._bloquear(True)
+    comprobar(not v.boton_regenerar.isEnabled(), "se desactiva mientras se trabaja")
+    v._bloquear(False)
+    v.close()
+
+
 def _revisar_crear_dmg() -> None:
     """crear_dmg.sh usa `diskutil image create from` y vuelve a `hdiutil` si este Mac no lo tiene."""
     import os
@@ -2493,6 +2520,7 @@ _revisar_acerca_de_titulo_y_claves()
 _revisar_ficha_contenido_perfiles_letra()
 _revisar_crear_dmg()
 _revisar_visor_de_diapositivas()
+_revisar_regenerar()
 
 
 print()

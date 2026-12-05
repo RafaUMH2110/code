@@ -232,8 +232,12 @@ quien la abra con esa tipografía la verá como toca.
 
 ## 5. El panel de trabajo
 
-**Los tres botones.** *Convertir* hace todo; *Solo el guion* para en el JSON, sin
-montar nada; *Cancelar* detiene lo que esté en marcha.
+**Los cuatro botones.** *Convertir* hace todo; *Solo el guion* para en el JSON, sin
+montar nada; *Regenerar* repite todo el proceso con el mismo PDF y las opciones
+que haya ahora (por si has cambiado alguna), **sin reutilizar la caché ni ningún
+guion anterior**: borra lo guardado de esa conversión, vuelve a pedirlo todo a la
+API y cuesta lo mismo que una conversión nueva (guarda lo nuevo en la caché);
+*Cancelar* detiene lo que esté en marcha.
 
 **La previsión**, justo debajo:
 

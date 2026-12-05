@@ -633,6 +633,10 @@ sustituirla, y si no hay terminal (lo lanza otra cosa) imprime la orden para hac
   Es un objeto Python que cruza la señal `terminado(dict)`; no se serializa.
 - **Texto largo.** Títulos, viñetas y remate se recortan con `elidedText`: una diapositiva
   real, al contrario que la de muestra, puede traer líneas más largas que la miniatura.
+- **Regenerar.** `Peticion.regenerar` hace que `_convertir` calcule la clave de la conversión
+  y llame a `nucleo.olvidar_conversion(clave)` antes de `generar_guion`: no se lee nada
+  antiguo y lo nuevo se guarda. Convertir nunca lee el JSON del guion (solo la caché), así que
+  borrar la entrada basta. Si la caché está desactivada en Preferencias, no hay nada que borrar.
 - **`crear_dmg.sh` y `diskutil image`.** `hdiutil create` avisa de que quedará obsoleto. El
   script usa `diskutil image create from --format UDZO --volumeName …` (macOS 15+) y cae a
   `hdiutil` si el Mac no lo tiene. `CREADOR_DMG=auto|diskutil|hdiutil` fuerza uno. La

@@ -64,6 +64,7 @@ class Peticion:
     preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
     historial: bool = True
     cache: bool = True  # reutilizar y guardar lo ya generado
+    regenerar: bool = False  # empezar de cero: olvida lo guardado de esta conversión
     modo_lote: bool = False  # mandar por la Batch API: mitad de precio, sin prisa
     tope_coste: float = 0.0  # parar si el gasto llega a X $ (0 = sin tope)
     # Segundos ya gastados en consultas antes de montar: al repasar el guion la
@@ -372,6 +373,16 @@ class Trabajador(QObject):
 
         if aviso := nucleo.aviso_notas(cfg):
             self.registro.emit(aviso)
+
+        if p.regenerar:
+            # Regeneración limpia: se borra lo guardado de esta misma conversión
+            # (con estas opciones) y se pide todo a la API. Lo nuevo sí se guarda.
+            clave = nucleo.clave_de_conversion(cfg, info, modo)
+            borrado = nucleo.olvidar_conversion(clave) if cfg.cache else False
+            self.registro.emit(
+                "↻ Regenerar: " + ("caché de esta conversión descartada; " if borrado else "")
+                + "no se reutiliza nada de lo anterior."
+            )
 
         cliente = nucleo.crear_cliente()
         guion = nucleo.generar_guion(cliente, cfg, info, modo)
