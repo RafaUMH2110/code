@@ -718,6 +718,13 @@ class FormularioMixin:
         self._ajustar_alto(self.prevision)
         estilo.atenuar(self.prevision)
         caja.addWidget(self.prevision)
+        self.boton_ajustar_maximo = QPushButton()
+        self.boton_ajustar_maximo.setVisible(False)
+        self.boton_ajustar_maximo.setToolTip(
+            "Con el máximo actual se quedarían diapositivas sin hacer: lo sube a lo previsto"
+        )
+        self.boton_ajustar_maximo.clicked.connect(self.ajustar_maximo)
+        caja.addWidget(self.boton_ajustar_maximo, 0, Qt.AlignmentFlag.AlignLeft)
 
         self.estado = QLabel()
         self.estado.setTextFormat(Qt.TextFormat.RichText)

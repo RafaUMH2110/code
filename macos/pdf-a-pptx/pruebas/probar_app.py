@@ -2373,6 +2373,32 @@ def _revisar_regenerar() -> None:
     v.close()
 
 
+def _revisar_prevision_diapositivas() -> None:
+    """Test 34: la previsión enseña las diapositivas y propone subir el máximo."""
+    print("\n34. Previsión de diapositivas")
+    from ventana import Ventana
+    import ajustes as aj
+
+    v = Ventana(aj.Ajustes(), APP)
+    comprobar(not v.boton_ajustar_maximo.isVisibleTo(v), "el botón de ajustar el máximo empieza oculto")
+    from pathlib import Path as _P
+    pdf = _P(__file__).resolve().parent / "entradas" / "apunte.pdf"
+    v.cargar_pdf(pdf)
+    comprobar(v._info_pdf is not None, "el PDF de prueba se carga")
+    if v._info_pdf is not None:
+        v.spin_diapositivas.setValue(1)
+        v._actualizar_prevision()
+        texto = v.prevision.text()
+        comprobar("diapositivas" in texto, f"la previsión nombra las diapositivas ({texto[:90]}…)")
+        previsto = v._prevision_diapositivas
+        if previsto.recortado:
+            comprobar(v.boton_ajustar_maximo.isVisibleTo(v), "con un máximo corto aparece el botón")
+            v.ajustar_maximo()
+            comprobar(v.spin_diapositivas.value() == min(previsto.sugerido, v.spin_diapositivas.maximum()),
+                      "y sube el máximo a lo previsto")
+    v.close()
+
+
 def _revisar_crear_dmg() -> None:
     """crear_dmg.sh usa `diskutil image create from` y vuelve a `hdiutil` si este Mac no lo tiene."""
     import os
@@ -2523,6 +2549,7 @@ _revisar_ficha_contenido_perfiles_letra()
 _revisar_crear_dmg()
 _revisar_visor_de_diapositivas()
 _revisar_regenerar()
+_revisar_prevision_diapositivas()
 
 
 print()

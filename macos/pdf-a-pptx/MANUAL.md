@@ -242,8 +242,15 @@ API y cuesta lo mismo que una conversión nueva (guarda lo nuevo en la caché);
 **La previsión**, justo debajo:
 
 ```
-Previsión: 24 página(s) en 2 lote(s) · Modo «documento» · entre 0,12 y 0,25 $ (con haiku-5-5, ~0,01 $)
+Previsión: 24 página(s) en 2 lote(s) · Modo «documento» · entre 0,12 y 0,25 $ (con haiku-5-5, ~0,01 $) · ~21 diapositivas (16–27)
 ```
+
+**El número de diapositivas** va al final de la previsión, con su horquilla y contando
+portada, índice y cierre. Se calcula con la mediana de diapositivas por página de tus
+últimas conversiones (historial); sin historial parte de la densidad de texto del PDF
+(un PDF que ya es una presentación da casi una por página; unos apuntes densos, menos de
+la mitad). Si el *Máximo de diapositivas* se queda corto, la previsión avisa y aparece
+**Subir el máximo a N** debajo, que lo ajusta con un clic.
 
 Es un cálculo local, sin llamar a la API, y se recalcula sola al cambiar de
 modelo, de modo, de rango de páginas o de cupos. Va como horquilla a propósito:

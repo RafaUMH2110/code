@@ -633,6 +633,12 @@ sustituirla, y si no hay terminal (lo lanza otra cosa) imprime la orden para hac
   Es un objeto Python que cruza la señal `terminado(dict)`; no se serializa.
 - **Texto largo.** Títulos, viñetas y remate se recortan con `elidedText`: una diapositiva
   real, al contrario que la de muestra, puede traer líneas más largas que la miniatura.
+- **Previsión de diapositivas.** `prever_diapositivas(cfg, info, apuntes)` (motor) devuelve
+  mínimo/probable/máximo. Con historial usa la mediana de (diapositivas − portada/índice/cierre)
+  por página; sin él, una rampa lineal de 1,0 a 0,45 diapositivas por página entre 800 y 3.500
+  caracteres por página. Son cifras de partida, no medidas: la horquilla es ×0,75–×1,30. El
+  máximo del formulario capa el contenido y, si se queda corto, `sugerido` alimenta el botón
+  «Subir el máximo a N».
 - **Regenerar.** `Peticion.regenerar` hace que `_convertir` calcule la clave de la conversión
   y llame a `nucleo.olvidar_conversion(clave)` antes de `generar_guion`: no se lee nada
   antiguo y lo nuevo se guarda. Convertir nunca lee el JSON del guion (solo la caché), así que
