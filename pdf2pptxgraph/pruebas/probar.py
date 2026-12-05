@@ -1029,7 +1029,7 @@ def prueba_coste_limites_y_perfiles() -> None:
             comprobar(cfg3.publico == perfil.publico, "aplicar() vuelca el perfil en la configuración")
             comprobar("Define cada término" in app.prompt_sistema(cfg3), "el encargo llega al prompt del modelo")
             vacio = app.Config()
-            comprobar("12." not in app.prompt_sistema(vacio), "sin encargo, el prompt no añade la regla 12")
+            comprobar("14." not in app.prompt_sistema(vacio), "sin encargo, el prompt no añade la regla 14")
 
             comprobar(app.cargar_perfil("Primero de carrera").tono == perfil.tono,
                       "y se carga también por el nombre de la lista")
@@ -3003,6 +3003,64 @@ def prueba_scripts_de_construccion() -> None:
         comprobar(sintaxis.returncode == 0, f"{ruta.name}: la sintaxis es válida ({sintaxis.stderr.strip()})")
 
 
+def prueba_codigo_y_tablas() -> None:
+    """Código y tablas del PDF: detectar, cotejar, repartir y escribir."""
+    print("\n32) Código, tablas y reparto del contenido")
+    pdf = ENTRADAS / "codigo.pdf"
+    primera = app.extractos_de_pagina(pdf, 1)
+    comprobar([e.lenguaje for e in primera] == ["python"], "detecta el listado de Python")
+    comprobar("            integral = 10  # anti-windup" in primera[0].codigo, "con su sangría")
+    comprobar([e.lenguaje for e in app.extractos_de_pagina(pdf, 2)] == ["c", "matlab"], "y C y MATLAB")
+    tabla = app.extractos_de_pagina(pdf, 3)
+    comprobar(len(tabla) == 1 and tabla[0].filas[3] == ["PID", "1,2 T/L", "2L", "0,5 L"], "lee la tabla")
+    comprobar(not app.extractos_de_pagina(ENTRADAS / "apunte.pdf", 1), "un texto normal no es código ni tabla")
+    comprobar("def control_pid" in app.resumen_de_extractos(pdf, 1, 3, None), "y se le pasa al modelo")
+
+    cfg = app.Config(pdf=pdf, plantilla=app.cargar_plantilla(""))
+    sin_sangria = "\n".join(x.strip() for x in primera[0].codigo.splitlines() if x)
+    diapos = app.convertir_diapositivas(
+        [{"tipo": "contenido", "titulo": "PID", "pagina": 1, "codigo": sin_sangria,
+          "lenguaje": "python", "puntos": [], "tabla": []}]
+    )
+    app.ajustar_a_origen(diapos, cfg)
+    comprobar("        integral += e" in diapos[0].codigo, "el código sin sangría recupera la del PDF")
+    diapos.append(app.Diapositiva(titulo="Final", pagina=3, puntos=[app.Punto("a"), app.Punto("b")]))
+    puestas = app.anadir_lo_que_falta(diapos, cfg, [(1, 3)])
+    comprobar(puestas == 3, f"lo que el modelo omite se añade ({puestas})")
+    comprobar(app.anadir_lo_que_falta(diapos, cfg, [(1, 3)]) == 0, "y no se repite")
+
+    largo = "\n".join(f"x{i} = {i};" for i in range(50))
+    trozos = app.partir_codigo_y_tablas([app.Diapositiva(titulo="Largo", codigo=largo)])
+    comprobar(len(trozos) == 3 and "\n".join(d.codigo for d in trozos) == largo, "un listado largo se reparte entero")
+    filas = [["n", "v"]] + [[str(i), str(i)] for i in range(25)]
+    partes = app.partir_codigo_y_tablas([app.Diapositiva(titulo="T", tabla=filas)])
+    comprobar(len(partes) == 3 and all(d.tabla[0] == ["n", "v"] for d in partes), "y una tabla repite la cabecera")
+
+    pobres = [app.Diapositiva(titulo=f"D{i}", pagina=1, puntos=[app.Punto("x")]) for i in range(2)]
+    unidas = app.fusionar_pobres(pobres, 6, False)
+    comprobar(len(unidas) == 1 and len(unidas[0].puntos) == 3, "dos diapositivas casi vacías se unen")
+    siete = app.Diapositiva(titulo="S", puntos=[app.Punto(str(i)) for i in range(7)])
+    comprobar([len(d.puntos) for d in app.dividir_largas([siete], 6)] == [4, 3], "el reparto es equilibrado")
+
+    guion = app.Guion(titulo="Prueba", diapositivas=diapos)
+    salida = SALIDAS / "codigo.pptx"
+    constructor = app.ConstructorPptx(cfg)
+    constructor.construir(guion)
+    constructor.guardar(salida)
+    from pptx import Presentation
+
+    formas = [f for d in Presentation(str(salida)).slides for f in d.shapes]
+    textos = "\n".join(f.text_frame.text for f in formas if f.has_text_frame)
+    comprobar("        integral += e" in textos, "el .pptx lleva el código tal cual")
+    tablas = [f.table for f in formas if f.has_table]
+    comprobar(len(tablas) == 1 and tablas[0].cell(3, 0).text == "PID", "y una tabla de PowerPoint")
+    vuelta = app.json_a_guion(app.guion_a_json(guion))
+    comprobar([(d.codigo, d.tabla) for d in vuelta.diapositivas] == [(d.codigo, d.tabla) for d in diapos],
+              "el guion en JSON conserva código y tablas")
+    markdown = app.guion_a_markdown(guion)
+    comprobar("```python" in markdown and "| PID |" in markdown, "y el Markdown también")
+
+
 if __name__ == "__main__":
     # Partimos de cero: si quedan ficheros de una ejecución anterior, el script
     # no los sobrescribe (escribe nombre-1.pptx) y las comprobaciones fallarían.
@@ -3049,6 +3107,7 @@ if __name__ == "__main__":
     prueba_fallos_ignorados_dejan_rastro()
     prueba_imagenes_originales()
     prueba_ecuaciones_de_word()
+    prueba_codigo_y_tablas()
 
     print("\n" + "═" * 70)
     if FALLOS:

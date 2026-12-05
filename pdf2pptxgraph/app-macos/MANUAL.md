@@ -403,6 +403,8 @@ marca **⚠** si la verificación encontró algo raro.
 | **Página** | De la que sale; es de ahí de donde se toma su figura. |
 | **Título**, **Subtítulo**, **Sección** | |
 | **Puntos** | Una línea por punto. **Dos espacios de sangría = un nivel más.** En «dos columnas» hay un cuadro por columna. |
+| **Código** | Solo si la diapositiva trae un listado. Se escribe tal como saldrá, con su sangría. |
+| **Tabla** | Solo si trae una tabla. Una fila por línea, celdas separadas por `\|`; la primera es la cabecera. |
 | **Remate** | Frase de cierre; algunas plantillas la ponen en una banda. |
 | **Notas** | Lo que dice el ponente. |
 
@@ -624,6 +626,22 @@ Todas están comprobadas contra el mínimo de contraste de la WCAG. Las tres
 | **Separador de sección** | Abre cada bloque temático. Su título es el que aparece como etiqueta sobre las diapositivas siguientes. |
 | **Cita** | Definiciones y enunciados de norma, a cuerpo grande. |
 | **Cierre** | Si lo pides, la última: las ideas para recordar. |
+
+### Código, tablas y reparto
+
+Se hace solo, sin ninguna casilla:
+
+- **El código** del PDF (Python, C, MATLAB…) sale tal cual, con su sangría y coloreado.
+  Los listados largos se reparten en varias diapositivas.
+- **Las tablas** salen como tablas de PowerPoint, editables.
+- Si el modelo se deja un listado o una tabla, se añade una diapositiva con ello, aunque
+  se pase del máximo de diapositivas.
+- **Para que no queden medio vacías**, las diapositivas con muy poco se unen, la letra
+  crece cuando sobra sitio y la figura se coloca donde salga más grande.
+
+Conviene repasar el código que en el PDF era una captura de pantalla y las tablas sin
+líneas verticales: en esos casos solo los lee el modelo. Las diapositivas con código o
+tabla no llevan figura.
 
 ---
 
