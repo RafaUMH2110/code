@@ -2888,6 +2888,44 @@ def prueba_scripts_de_construccion() -> None:
         comprobar(sintaxis.returncode == 0, f"{ruta.name}: la sintaxis es válida ({sintaxis.stderr.strip()})")
 
 
+def prueba_ecuaciones_de_word_y_resolucion() -> None:
+    """Ecuaciones escritas símbolo a símbolo (Word/MathType), resolución por tamaño y PDF abiertos acotados."""
+    print("\n29) Ecuaciones de Word/MathType, resolución por tamaño y caché de PDF")
+
+    def linea(x: float, y: float, texto: str, fuente: str) -> dict:
+        return {"lines": [{"bbox": (x, y, x + 6 * len(texto), y + 12),
+                           "spans": [{"text": texto, "font": fuente, "size": 12}]}]}
+
+    # Una matriz: corchetes y signos en SymbolMT, variables sueltas en Times.
+    bloques = [linea(100, 100, "(", "SymbolMT"), linea(130, 100, "=", "SymbolMT"), linea(160, 100, "x", "TimesNewRoman,Italic"),
+               linea(100, 108, "(", "SymbolMT"), linea(130, 108, "+", "SymbolMT"), linea(160, 108, "Bu", "TimesNewRoman,Italic"),
+               linea(190, 100, "0  1", "TimesNewRoman"), linea(190, 108, "-3 -5", "TimesNewRoman")]
+    cajas = app._cajas_de_ecuacion_fragmentada(bloques)
+    comprobar(len(cajas) == 1, f"una matriz suelta se reconoce como una sola ecuación ({len(cajas)})")
+    comprobar(bool(cajas) and cajas[0][0] <= 100 and cajas[0][2] >= 200, "la caja abarca los números de dentro de la matriz")
+    # Una viñeta en SymbolMT dentro de un párrafo no es una ecuación.
+    parrafo = [linea(72, 100, "·", "SymbolMT"),
+               linea(90, 100, "Debe entregarse un informe detallado de la práctica", "TimesNewRoman")]
+    comprobar(app._cajas_de_ecuacion_fragmentada(parrafo) == [], "una viñeta con su frase no es una ecuación")
+    # Pocos fragmentos: ruido, no ecuación.
+    comprobar(app._cajas_de_ecuacion_fragmentada(bloques[:3]) == [], "tres fragmentos no bastan para una ecuación")
+
+    class Pagina:
+        def get_image_info(self) -> list[dict]:
+            return []
+
+    pequena = app._dpi_para(Pagina(), (0.0, 0.0, 90.0, 40.0))
+    grande = app._dpi_para(Pagina(), (0.0, 0.0, 595.0, 400.0))
+    comprobar(pequena == app.FIGURA_DPI_MAXIMO, f"una ecuación pequeña se pinta a la resolución máxima ({pequena})")
+    comprobar(grande == app.FIGURA_DPI, f"una figura de página entera se queda en {app.FIGURA_DPI} ppp ({grande})")
+
+    ruta = ENTRADAS / "apunte.pdf"
+    for i in range(app.DOCUMENTOS_ABIERTOS_MAXIMO + 3):
+        app._documento(ruta, f"clave{i}")
+    comprobar(len(app._documentos) <= app.DOCUMENTOS_ABIERTOS_MAXIMO,
+              f"los PDF abiertos a la vez están acotados ({len(app._documentos)})")
+
+
 if __name__ == "__main__":
     # Partimos de cero: si quedan ficheros de una ejecución anterior, el script
     # no los sobrescribe (escribe nombre-1.pptx) y las comprobaciones fallarían.
@@ -2932,6 +2970,7 @@ if __name__ == "__main__":
     prueba_scripts_de_construccion()
     prueba_notas_que_fallan()
     prueba_fallos_ignorados_dejan_rastro()
+    prueba_ecuaciones_de_word_y_resolucion()
 
     print("\n" + "═" * 70)
     if FALLOS:
