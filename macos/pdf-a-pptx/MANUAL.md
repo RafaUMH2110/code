@@ -195,6 +195,7 @@ Y cuatro casillas:
 |---|---|
 | **Clave** | Qué cuenta paga esto. Solo aparece si tienes más de una (§2.2). |
 | **Modelo** | Cuál de los cinco. El desplegable dice para qué va bien cada uno; se puede escribir otro a mano. |
+| **▸ Avanzado** | Pliega o despliega **Esfuerzo**, **Máx. tokens**, **Páginas por lote** y **Máx. diapositivas**, que casi nunca se tocan. Plegado (de fábrica) resume sus valores a la derecha («high · 16.000 tokens · 12 págs./lote · 30 diap.»). La app recuerda cómo lo dejaste. |
 | **Esfuerzo** | Cuánto piensa antes de responder: de *Low* a *Max*. En los modelos 5.x sustituye a `temperature`, que la API eliminó. En la orden equivalente y en el script va en minúscula (`--effort high`). |
 | **Máx. tokens** | Tope de salida por llamada. Debajo se dice cuánto admite el modelo elegido y lo que cuesta; si te pasas, se ajusta solo. |
 | **Lectura** | `auto` (decide el programa), `documento` (el modelo ve las figuras y las explica) o `texto` (solo el texto, más barato). |
@@ -273,6 +274,21 @@ montaje. El registro sigue en el mismo sitio y la segunda parte empieza con
 
 **Al terminar**, se encienden *Abrir presentación* y *Mostrar en el Finder*. Si
 tienes puesta la preferencia correspondiente, la presentación se abre sola.
+
+**La tarjeta de resultado** aparece entre la barra de estado y el registro con
+lo que ha salido: diapositivas, figuras (y cuántas llevan SVG), coste y tiempo.
+Si la conversión ha dejado avisos —páginas sin diapositiva, diapositivas sin notas,
+cifras o siglas que no están en el PDF…— sale un botón **Ver N avisos** que los
+despliega agrupados, y **Copiar avisos** los deja en el portapapeles. Son los
+mismos que están en el registro, pero juntos y sin tener que buscarlos. Con
+*Repasar el guion antes de montar*, la tarjeta suma los avisos de las dos partes.
+La tarjeta se oculta al empezar otra conversión.
+
+**El aviso de fin.** Si la ventana está detrás de otra cuando termina (o falla)
+una conversión, el icono del Dock bota y, si el sistema lo permite, sale una
+notificación; al pulsarla vuelves a la app. Con la ventana al frente no se avisa
+de nada. Se apaga en Preferencias → *Valores por defecto* → *Avisar al terminar
+si la ventana está detrás*.
 
 ---
 
@@ -585,7 +601,8 @@ diapositivas y al final del resumen en Markdown. La leyenda por defecto es
 *«Generado con IA · Revisado por el autor»*.
 
 **Valores por defecto.** Modelo, esfuerzo y máximo de tokens con los que arranca
-una conversión nueva, si **abrir la presentación al terminar**, y los dos
+una conversión nueva, si **abrir la presentación al terminar**, si **avisar al
+terminar** cuando la ventana está detrás (§5), y los dos
 **avisos de coste** (por conversión y por mes; «Sin aviso» = desactivados).
 
 Debajo de *Máx. tokens por llamada* aparece lo que admite el modelo elegido y su

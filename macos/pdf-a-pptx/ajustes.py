@@ -73,6 +73,8 @@ POR_DEFECTO: dict[str, Any] = {
     "claves_llavero": [],  # nombres de las claves guardadas en el llavero
     "recientes": [],
     "abrir_al_terminar": True,
+    "avisar_al_terminar": True,  # notificación y rebote del Dock si la ventana está en segundo plano
+    "avanzado_abierto": False,  # sección «Avanzado» del formulario desplegada
     "aviso_coste": 0.0,  # avisar si una conversión prevé pasar de X $ (0 = nunca)
     "aviso_coste_mes": 0.0,  # avisar si el mes pasaría de X $ (0 = nunca)
 }

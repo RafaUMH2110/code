@@ -9,9 +9,11 @@ from __future__ import annotations
 import html
 import time
 
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import (
+    QApplication,
     QLabel,
+    QSystemTrayIcon,
 )
 
 import ajustes as aj
@@ -41,6 +43,35 @@ class EstadoMixin:
             self._pintar_info_pdf(*self._ultima_info)
             self._poner_estado(*self._ultimo_estado)
             self._actualizar_etiqueta_idioma()
+
+    def _notificar(self, titulo: str, mensaje: str) -> None:
+        """
+        Avisa de que ha terminado algo si no se está mirando la ventana.
+
+        Una conversión tarda minutos y la ventana suele estar detrás de otra. Si
+        la ventana está al frente no hace falta avisar de nada.
+        """
+        if not self.ajustes.obtener("avisar_al_terminar") or self.isActiveWindow():
+            return
+        self._mostrar_notificacion(titulo, mensaje)
+
+    def _mostrar_notificacion(self, titulo: str, mensaje: str) -> None:
+        """Rebote del icono en el Dock y notificación del sistema (si hay)."""
+        QApplication.alert(self, 0)  # en macOS, hace botar el icono hasta que se vuelve a la app
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        # El icono de la barra de menús solo existe mientras dura el aviso.
+        bandeja = QSystemTrayIcon(self.windowIcon(), self)
+        bandeja.messageClicked.connect(self._traer_al_frente)
+        bandeja.show()
+        bandeja.showMessage(titulo, mensaje, QSystemTrayIcon.MessageIcon.Information, 8000)
+        QTimer.singleShot(12_000, bandeja.deleteLater)
+        self._bandeja = bandeja
+
+    def _traer_al_frente(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
 
     def _poner_estado(self, texto: str, tono: str = "atenuado") -> None:
         """Línea de estado con un punto de color delante."""
