@@ -814,7 +814,7 @@ def prueba_coste_limites_y_perfiles() -> None:
     comprobar(contador.coste("modelo-inventado") is None, "con un modelo desconocido no se inventa un coste")
     escrito = contador.coste_escrito("claude-opus-5-5")
     comprobar("aproximado" in escrito and app.FECHA_TARIFA in escrito, f"lo presenta como aproximado y fechado ({escrito})")
-    comprobar(app.Contador().coste_escrito("claude-opus-5-5").startswith("coste aproximado menos de"),
+    comprobar(app.Contador().coste_escrito("claude-opus-5-5").startswith("Coste aproximado menos de"),
               "sin consumo dice «menos de 0,01 $»")
 
     tope = app.max_tokens_del_modelo("claude-sonnet-5", preguntar=False)

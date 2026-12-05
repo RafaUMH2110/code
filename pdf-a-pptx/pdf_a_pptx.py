@@ -554,7 +554,7 @@ class Contador:
             texto = f"{dolares:.2f} $".replace(".", ",")
             if CAMBIO_EUR:
                 texto += f" (~{dolares * CAMBIO_EUR:.2f} €".replace(".", ",") + ")"
-        return f"coste aproximado {texto} · tarifa de {FECHA_TARIFA}"
+        return f"Coste aproximado {texto} · tarifa de {FECHA_TARIFA}"
 
 
 @dataclass(slots=True)

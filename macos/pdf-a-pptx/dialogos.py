@@ -718,6 +718,15 @@ def mostrar_acerca_de(padre, version: str, motor: str = "") -> None:
     construir_acerca_de(padre, version, motor).exec()
 
 
+def _sistema_legible() -> str:
+    """«macOS 27.2.1 · arm64»: corto, sin el sufijo interminable de platform.platform()."""
+    import platform
+
+    version = platform.mac_ver()[0]
+    nombre = f"macOS {version}" if version else f"{platform.system()} {platform.release()}"
+    return f"{nombre} · {platform.machine()}"
+
+
 def construir_acerca_de(padre, version: str, motor: str = "") -> QDialog:
     """El diálogo, sin abrirlo (así se puede probar)."""
     import platform
@@ -759,10 +768,11 @@ Universidad Miguel Hernández de Elche<br>
     filas = [
         ("Generada el", diagnostico.generada_el()),
         ("Versión de la app", f"{version}" + (f" · motor {motor}" if motor else "")),
-        ("Python", f"{platform.python_version()} · {diagnostico.donde_corre()}"),
+        ("Python", platform.python_version()),
+        ("Ejecución", diagnostico.donde_corre().capitalize()),
         ("python-pptx", diagnostico._version("pptx") or "no instalado"),
         ("PySide6", diagnostico._version("PySide6") or "no instalado"),
-        ("Sistema", platform.platform()),
+        ("Sistema", _sistema_legible()),
     ]
     detalle = QFormLayout()
     detalle.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
@@ -772,7 +782,6 @@ Universidad Miguel Hernández de Elche<br>
         titulo = QLabel(f"{etiqueta}:")
         estilo.atenuar(titulo)
         contenido = QLabel(valor)
-        contenido.setWordWrap(True)
         contenido.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         if etiqueta == "Generada el":
             contenido.setText(f"<b>{valor}</b>")
