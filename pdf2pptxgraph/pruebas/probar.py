@@ -598,8 +598,12 @@ def prueba_extraccion_de_figuras() -> None:
         if i < 2:
             pg.draw_line((x + 90, 160), (x + 200, 160), color=(0.1, 0.2, 0.6), width=1.5)
     pg.insert_text((100, 300), "Texto del cuerpo de la diapositiva que no es una figura en absoluto.", fontsize=14)
-    pg.insert_font(fontname="mates", fontfile="/usr/share/fonts/truetype/dejavu/DejaVuMathTeXGyre.ttf")
-    pg.insert_text((250, 380), "M(z) = z^d + M2(z) + 1", fontname="mates", fontsize=24)
+    import banco
+
+    con_mates = banco.FUENTE_MATES.is_file()  # tipografía de Linux: en macOS no está
+    if con_mates:
+        pg.insert_font(fontname="mates", fontfile=str(banco.FUENTE_MATES))
+        pg.insert_text((250, 380), "M(z) = z^d + M2(z) + 1", fontname="mates", fontsize=24)
     doc_dia.save(ruta_dia)
     doc_dia.close()
     app._figuras_pagina.clear()
@@ -610,11 +614,12 @@ def prueba_extraccion_de_figuras() -> None:
         bool(de_dia) and de_dia[0].tipo == "vectorial" and de_dia[0].caja[2] - de_dia[0].caja[0] < 600,
         f"un rectángulo invisible no funde la página en una sola región ({tipos_dia})",
     )
-    comprobar("ecuación" in tipos_dia, f"una ecuación en fuente matemática se ofrece como figura ({tipos_dia})")
-    comprobar(
-        tipos_dia.index("ecuación") > 0 if "ecuación" in tipos_dia else False,
-        "y va detrás del esquema: nunca lo desplaza",
-    )
+    if con_mates:
+        comprobar("ecuación" in tipos_dia, f"una ecuación en fuente matemática se ofrece como figura ({tipos_dia})")
+        comprobar(
+            tipos_dia.index("ecuación") > 0 if "ecuación" in tipos_dia else False,
+            "y va detrás del esquema: nunca lo desplaza",
+        )
     app._figuras_pagina.clear()
     app._huellas_repetidas.clear()
 
