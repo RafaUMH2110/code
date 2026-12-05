@@ -662,11 +662,11 @@ class FormularioMixin:
         self.boton_galeria.setToolTip(
             "Enseña todas las figuras que se detectan en el PDF, con su página y su\n"
             "puntuación, para descartar las que no sirvan y elegir la buena cuando\n"
-            "una página tiene varias. No gasta tokens."
+            "una página tiene varias. No gasta tokens. Al aceptar se marca «Llevar las\n"
+            "figuras del PDF a las diapositivas»."
         )
         self.boton_galeria.setEnabled(False)
         self.boton_galeria.clicked.connect(self.ver_figuras)
-        self.casilla_figuras.toggled.connect(self._actualizar_boton_galeria)
 
         fila_figuras = QHBoxLayout()
         fila_figuras.addWidget(self.casilla_figuras)

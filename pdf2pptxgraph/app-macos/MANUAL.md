@@ -357,7 +357,8 @@ LibreOffice se ven además las diapositivas reales
 ### 7.1 Galería de figuras
 
 Botón **Ver las figuras…** del panel *Contenido*, activo cuando hay un PDF
-cargado y las figuras están puestas.
+cargado (salvo con «El PDF viene de un PowerPoint»). Si aceptas la selección, se marca
+*Llevar las figuras del PDF a las diapositivas*; si cancelas, nada cambia.
 
 Enseña **todas** las candidatas que detecta el motor, cada una con su miniatura,
 su página, su tamaño y su puntuación. Sobre cada una puedes:

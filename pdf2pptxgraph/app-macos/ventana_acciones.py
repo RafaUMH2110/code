@@ -108,9 +108,9 @@ class AccionesMixin:
         self._actualizar_boton_galeria()
 
     def _actualizar_boton_galeria(self, *_) -> None:
-        self.boton_galeria.setEnabled(
-            self._info_pdf is not None and self.casilla_figuras.isChecked()
-        )
+        # Basta con tener un PDF: mirar las figuras no exige haber marcado antes
+        # que se lleven a las diapositivas.
+        self.boton_galeria.setEnabled(self._info_pdf is not None)
 
     def _mostrar_avanzado(self, abierto: bool) -> None:
         """Pliega o despliega esfuerzo, tokens, lote y máximo de diapositivas."""
@@ -160,6 +160,8 @@ class AccionesMixin:
             return
         self.figuras_excluidas = dialogo.excluidas()
         self.figuras_elegidas = dialogo.elegidas()
+        # Quien acepta una selección de figuras las quiere en la presentación.
+        self.casilla_figuras.setChecked(True)
         self._contar_figuras_elegidas()
 
     def convertir_carpeta(self) -> None:

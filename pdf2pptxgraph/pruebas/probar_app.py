@@ -767,8 +767,10 @@ def _revisar_galeria_y_prevision() -> None:
     comprobar(v.prevision.text() == "", "sin PDF no hay previsión que enseñar")
     comprobar(not v.boton_galeria.isEnabled(), "ni galería que abrir")
 
-    v.casilla_figuras.setChecked(True)
     v.cargar_pdf(RAIZ_PRUEBAS / "entradas" / "apunte.pdf")
+    comprobar(v.boton_galeria.isEnabled() and not v.casilla_figuras.isChecked(),
+              "con PDF la galería se abre sin tener que marcar las figuras")
+    v.casilla_figuras.setChecked(True)
     comprobar("Previsión" in v.prevision.text(), f"con PDF aparece la previsión ({v.prevision.text()[:60]!r})")
     comprobar("$" in v.prevision.text(), "con su coste")
     comprobar(v.boton_galeria.isEnabled(), "y la galería se puede abrir")

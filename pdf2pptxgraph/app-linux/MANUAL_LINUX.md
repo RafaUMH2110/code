@@ -19,6 +19,10 @@ La primera vez descarga las bibliotecas (hace falta internet). Al terminar:
 
 Si estaba abierta, ciérrala y vuelve a abrirla. Para quitarla: `./instalar.sh --desinstalar`.
 
+El icono está en `iconos/` (SVG y PNG de 16 a 512 px) y se instala solo, tanto con
+`construir_app.sh` como con el `.deb`. Si el menú sigue enseñando el anterior, cierra la
+sesión y vuelve a entrar.
+
 ## 2. Instalar el paquete .deb en otro equipo
 
 ```bash
@@ -69,6 +73,15 @@ python3 -m venv .venv
 .venv/bin/pip install -r ../app-macos/requirements.txt
 .venv/bin/python3 ../app-macos/main.py
 ```
+
+Para tenerla en el menú de aplicaciones **con su icono** sin construirla:
+
+```bash
+./instalar.sh --lanzador        # quitar: ./instalar.sh --desinstalar
+```
+
+Ábrela desde el menú. Esa entrada ejecuta el código de esa carpeta: si la mueves, repite la
+orden. Una construcción posterior la sustituye por la app instalada.
 
 ## 6. Si la app no abre
 

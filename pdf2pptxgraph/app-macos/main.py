@@ -2,7 +2,7 @@
 """
 PDF2PPTXGraph · Punto de entrada de la app.
 
-Última modificación: 2026-12-05 21:56 (hora de España)
+Última modificación: 2026-12-05 22:05 (hora de España)
 
 Para ejecutarla desde VS Code: abre esta carpeta, pulsa F5 (la configuración
 de `.vscode/launch.json` ya apunta aquí) o simplemente:
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 # Se actualiza junto con la línea «Última modificación» de la cabecera.
-_ULTIMA_MODIFICACION = "última modificación 2026-12-05 21:56"
+_ULTIMA_MODIFICACION = "última modificación 2026-12-05 22:05"
 
 CARPETA_APP = Path(__file__).resolve().parent
 if str(CARPETA_APP) not in sys.path:
@@ -115,7 +115,8 @@ def main() -> int:
     recursos = aj.carpeta_de_recursos()
     carpeta = aj.carpeta_junto_a_la_app()
 
-    icono = recursos / "recursos" / ("icono.icns" if sys.platform == "darwin" else "icono.png")
+    nombre = {"darwin": "icono.icns", "linux": "icono-linux.png"}.get(sys.platform, "icono.png")
+    icono = recursos / "recursos" / nombre
     if icono.is_file():
         aplicacion.setWindowIcon(QIcon(str(icono)))
 

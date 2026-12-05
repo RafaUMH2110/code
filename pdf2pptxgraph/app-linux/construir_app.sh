@@ -59,7 +59,7 @@ DATOS=(
   "$AQUI/.empaquetado/generada.txt:."
   "$PREPARADAS:motor/plantillas"
   "$FUENTE/motor/plantillas_pptx:motor/plantillas_pptx"
-  "$FUENTE/recursos/icono.png:recursos"
+  "$FUENTE/recursos/icono-linux.png:recursos"
   "$FUENTE/MANUAL.md:."
   "$FUENTE/MANUAL_VSCODE.md:."
   "$AQUI/MANUAL_LINUX.md:."
@@ -85,16 +85,13 @@ APP="$AQUI/dist/PDF2PPTXGraph"
 echo
 echo "Comprobando el contenido del paquete…"
 for RELATIVO in motor/plantillas_pptx/notesMaster.xml motor/plantillas/clasica.json \
-                recursos/icono.png MANUAL.md MANUAL_LINUX.md; do
+                recursos/icono-linux.png MANUAL.md MANUAL_LINUX.md; do
   if [ ! -e "$APP/_internal/$RELATIVO" ]; then
     echo "  Falta $RELATIVO dentro de la app: no la doy por buena." >&2
     exit 1
   fi
   echo "  ✓ $RELATIVO"
 done
-
-# El icono del menú, a 256 px.
-python -c "from PIL import Image; Image.open('$FUENTE/recursos/icono.png').resize((256, 256)).save('$AQUI/dist/icono_256.png')"
 
 echo
 ./instalar.sh
