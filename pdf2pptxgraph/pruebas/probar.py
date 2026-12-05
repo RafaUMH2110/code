@@ -602,7 +602,7 @@ def prueba_extraccion_de_figuras() -> None:
     de_dia = app.figuras_de_pagina(ruta_dia, 1)
     tipos_dia = [f.tipo for f in de_dia]
     comprobar(
-        bool(de_dia) and de_dia[0].tipo == "vectorial" and de_dia[0].ancho < 1500,
+        bool(de_dia) and de_dia[0].tipo == "vectorial" and de_dia[0].caja[2] - de_dia[0].caja[0] < 600,
         f"un rectángulo invisible no funde la página en una sola región ({tipos_dia})",
     )
     comprobar("ecuación" in tipos_dia, f"una ecuación en fuente matemática se ofrece como figura ({tipos_dia})")
@@ -650,6 +650,79 @@ def prueba_extraccion_de_figuras() -> None:
     # Y en un PDF corriente, con figura vectorial en todas las páginas, sale.
     apunte = app.figuras_de_pagina(ENTRADAS / "apunte.pdf", 1)
     comprobar(bool(apunte), f"también en apunte.pdf, que es todo vectorial ({len(apunte)})")
+
+
+def prueba_imagenes_originales() -> None:
+    print("\n30) Imágenes originales, transparencia y duplicados")
+    import io
+    import tempfile
+
+    import pymupdf
+    from PIL import Image
+
+    import banco
+
+    app.liberar_documentos()
+    carpeta = Path(tempfile.mkdtemp())
+    for nombre, ruta, datos, giro in banco.crear_corpus(carpeta):
+        figura = app.figuras_de_pagina(ruta, 1)[0]
+        with Image.open(io.BytesIO(datos)) as img:
+            medida, modo = img.size, img.mode
+        if giro:
+            comprobar(not figura.original and figura.alto > figura.ancho, f"{nombre}: girada, se re-dibuja derecha")
+            continue
+        comprobar(figura.original and (figura.ancho, figura.alto) == medida,
+                  f"{nombre}: mismos píxeles que el original ({figura.ancho}×{figura.alto})")
+        if modo == "RGB":
+            comprobar(figura.datos == datos, f"{nombre}: el JPEG va byte a byte")
+        if modo == "RGBA":
+            with Image.open(io.BytesIO(figura.datos)) as img:
+                comprobar("A" in img.mode and img.getpixel((0, 0))[-1] == 0, f"{nombre}: conserva la transparencia")
+            with Image.open(io.BytesIO(app.recortar_imagen(figura.datos, (0, 0, 0.5, 0.5)))) as img:
+                comprobar("A" in img.mode, "y el recorte a mano también")
+            with Image.open(io.BytesIO(app._aplanar(figura.datos))) as img:
+                comprobar(img.mode == "RGB" and img.getpixel((0, 0)) == (255, 255, 255),
+                          "sobre fondo oscuro se aplana en blanco")
+
+    # Con algo dibujado encima, la imagen suelta ya no es la figura.
+    foto = banco.casos_de_imagen()["jpeg-alta"][0]
+    for nombre, anadir in (
+        ("una flecha encima", lambda pg: pg.draw_line((150, 200), (400, 200), color=(1, 0, 0), width=3)),
+        ("una etiqueta encima", lambda pg: pg.insert_text((200, 200), "Sensor B1", fontsize=14)),
+    ):
+        doc = pymupdf.open()
+        pg = doc.new_page(width=600, height=420)
+        pg.insert_image(pymupdf.Rect(100, 80, 460, 320), stream=foto)
+        anadir(pg)
+        ruta = carpeta / f"{nombre.replace(' ', '-')}.pdf"
+        doc.save(ruta)
+        figuras = app.figuras_de_pagina(ruta, 1)
+        comprobar(bool(figuras) and not any(f.original for f in figuras), f"con {nombre} se re-dibuja")
+
+    # Resolución según el tamaño final, entre el mínimo y el máximo.
+    comprobar(app._dpi_para((0, 0, 144, 100)) > app.FIGURA_DPI, "una región pequeña se dibuja con más resolución")
+    comprobar(app._dpi_para((0, 0, 900, 500)) == app.FIGURA_DPI, "una grande no baja del mínimo")
+    comprobar(app._dpi_para((0, 0, 10, 8)) == app.FIGURA_DPI_MAXIMO, "una diminuta no pasa del máximo")
+
+    # Ecuaciones que solo cambian en un símbolo.
+    if banco.FUENTE_MATES.is_file():
+        comprobar("Ecuaciones parecidas dadas por iguales: 0 de" in banco.medir_duplicados(app, carpeta),
+                  "ecuaciones parecidas no se toman por la misma")
+        ecuacion = carpeta / "ec0-0.pdf"
+        usadas: set = set()
+        primera = app.imagen_de_pagina(ecuacion, 1, None, usadas, vectorial=True)
+        comprobar(primera is not None and app.svg_de_figura(primera) is not None, "una ecuación lleva también SVG")
+        comprobar(app.imagen_de_pagina(ecuacion, 1, None, usadas) is None, "y la misma no se coloca dos veces")
+
+    # Las cachés no crecen sin límite.
+    app.liberar_documentos()
+    for n in range(app.DOCUMENTOS_EN_CACHE + 3):
+        ruta = carpeta / f"copia-{n}.pdf"
+        ruta.write_bytes((carpeta / "jpeg-baja.pdf").read_bytes())
+        app.figuras_de_pagina(ruta, 1)
+    comprobar(len(app._documentos) == app.DOCUMENTOS_EN_CACHE, f"como mucho {app.DOCUMENTOS_EN_CACHE} PDF abiertos")
+    app.liberar_documentos()
+    comprobar(not app._documentos and not app._figuras_pagina, "y se pueden liberar todos")
 
 
 def prueba_reintentos_y_truncado() -> None:
@@ -2903,6 +2976,7 @@ if __name__ == "__main__":
     prueba_scripts_de_construccion()
     prueba_notas_que_fallan()
     prueba_fallos_ignorados_dejan_rastro()
+    prueba_imagenes_originales()
 
     print("\n" + "═" * 70)
     if FALLOS:

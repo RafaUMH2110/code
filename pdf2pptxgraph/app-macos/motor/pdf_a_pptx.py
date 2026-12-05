@@ -195,8 +195,13 @@ MAX_PAGINAS_VERIFICADAS: int = 400  # tope de páginas que se leen para contrast
 # cada página (imágenes incrustadas Y dibujos vectoriales: esquemas, GRAFCET,
 # gráficas…) y se rasteriza esa región tal como se ve. Sin PyMuPDF solo se
 # pueden sacar las imágenes incrustadas, con pypdf.
-FIGURA_DPI: int = 200  # resolución de rasterizado de la región
-FIGURA_ANCHO_MAXIMO_PX: int = 1600  # se reduce por encima de esto (peso del .pptx)
+FIGURA_DPI: int = 200  # resolución mínima al re-dibujar una región
+FIGURA_DPI_MAXIMO: int = 600  # y máxima, para regiones muy pequeñas
+FIGURA_PPP: int = 300  # píxeles por pulgada que se buscan al tamaño en que se verá
+FIGURA_HUECO_PULGADAS: tuple[float, float] = (5.8, 5.0)  # mayor tamaño de una figura en la diapositiva
+FIGURA_ANCHO_MAXIMO_PX: int = 1800  # se reduce por encima de esto (peso del .pptx)
+FIGURA_ORIGINAL_MAXIMO_PX: int = 4000  # una imagen original mayor se re-dibuja
+DOCUMENTOS_EN_CACHE: int = 4  # PDF abiertos a la vez como mucho
 FIGURA_LADO_MINIMO_PT: float = 55.0  # lado menor mínimo de una región, en puntos
 FIGURA_AREA_MINIMA: float = 0.025  # fracción mínima de la página
 FIGURA_AREA_MAXIMA: float = 0.93  # por encima es el fondo de la página, no una figura
@@ -2135,10 +2140,10 @@ def texto_de_lote(ruta: Path, desde: int, hasta: int, contrasena: str | None) ->
 
 @dataclass(slots=True)
 class Figura:
-    """Una figura ya rasterizada y lista para ponerla en una diapositiva."""
+    """Una figura lista para ponerla en una diapositiva."""
 
     pagina: int
-    datos: bytes  # PNG
+    datos: bytes  # PNG, o JPEG si es el original incrustado
     ancho: int  # píxeles
     alto: int
     tipo: str  # "vectorial" | "imagen" | "mixta" | "ecuación"
@@ -2146,6 +2151,7 @@ class Figura:
     huella: int  # huella visual (dHash de 64 bits)
     rotulo: str = ""  # «Figura 3: …», si la lleva
     caja: Caja | None = None  # la región que ocupa en la página, ya sin el blanco de alrededor
+    original: bool = False  # son los píxeles incrustados en el PDF, sin re-dibujar
 
 
 Caja = tuple[float, float, float, float]  # (x0, y0, x1, y1) en puntos
@@ -2185,7 +2191,9 @@ def _documento(ruta: Path, contrasena: str | None) -> Any:
     if modulo is None:
         return None
     clave = (str(ruta.resolve() if ruta.exists() else ruta), contrasena)
-    if clave not in _documentos:
+    if clave in _documentos:
+        _documentos[clave] = _documentos.pop(clave)  # el último usado, al final
+    else:
         try:
             doc = modulo.open(str(ruta))
             if doc.needs_pass and not doc.authenticate(contrasena or ""):
@@ -2195,7 +2203,33 @@ def _documento(ruta: Path, contrasena: str | None) -> Any:
             log.debug("PyMuPDF no ha podido abrir «%s»: %s", ruta.name, exc, exc_info=True)
             return None
         _documentos[clave] = doc
+        while len(_documentos) > DOCUMENTOS_EN_CACHE:
+            _cerrar_documento(next(iter(_documentos)))
     return _documentos[clave]
+
+
+def _cerrar_documento(clave: tuple[str, str | None]) -> None:
+    """Cierra un PDF y olvida lo calculado sobre él."""
+    doc = _documentos.pop(clave, None)
+    if doc is not None:
+        try:
+            doc.close()
+        except Exception as exc:  # noqa: BLE001 - cerrar nunca debe tumbar nada
+            log.debug("No he podido cerrar un PDF: %s", exc, exc_info=True)
+    for pagina in [c for c in _figuras_pagina if c[:2] == clave]:
+        del _figuras_pagina[pagina]
+    _huellas_repetidas.pop(clave, None)
+    _lectores.pop(clave, None)
+
+
+def liberar_documentos() -> None:
+    """Cierra todos los PDF abiertos y vacía las cachés de figuras."""
+    for clave in list(_documentos):
+        _cerrar_documento(clave)
+    _figuras_pagina.clear()
+    _huellas_repetidas.clear()
+    _lectores.clear()
+    _SVG_DE_PNG.clear()
 
 
 # ── Geometría de regiones ───────────────────────────────────────────────────
@@ -2573,6 +2607,169 @@ def _rasterizar(pagina: Any, region: Caja, dpi: int) -> bytes | None:
         return None
 
 
+def _dpi_para(region: Caja) -> int:
+    """Resolución a la que re-dibujar una región, según el tamaño al que se verá."""
+    ancho, alto = (region[2] - region[0]) / 72.0, (region[3] - region[1]) / 72.0
+    if ancho <= 0 or alto <= 0:
+        return FIGURA_DPI
+    hueco_ancho, hueco_alto = FIGURA_HUECO_PULGADAS
+    visto = min(hueco_ancho, hueco_alto * ancho / alto)
+    return max(FIGURA_DPI, min(FIGURA_DPI_MAXIMO, round(FIGURA_PPP * visto / ancho)))
+
+
+def _tiene_alfa(img: Any) -> bool:
+    return "A" in img.mode or "transparency" in img.info
+
+
+def _sobre_blanco(img: Any) -> Any:
+    """La imagen en RGB, con lo transparente en blanco (como se ve en el papel)."""
+    if not _tiene_alfa(img):
+        return img.convert("RGB")
+    Image = _pillow()
+    con_alfa = img.convert("RGBA")
+    fondo = Image.new("RGBA", con_alfa.size, (255, 255, 255, 255))
+    return Image.alpha_composite(fondo, con_alfa).convert("RGB")
+
+
+def _aplanar(datos: bytes) -> bytes:
+    """Quita la transparencia sobre blanco; si no la tiene, devuelve lo mismo."""
+    Image = _pillow()
+    if Image is None:
+        return datos
+    try:
+        with Image.open(io.BytesIO(datos)) as img:
+            if not _tiene_alfa(img):
+                return datos
+            memoria = io.BytesIO()
+            _sobre_blanco(img).save(memoria, format="PNG", optimize=True)
+            return memoria.getvalue()
+    except Exception as exc:  # noqa: BLE001 - se queda como estaba
+        log.debug("No he podido aplanar una figura: %s", exc, exc_info=True)
+        return datos
+
+
+def _unica_imagen(pagina: Any, region: Caja) -> tuple[dict[str, Any], Caja] | None:
+    """
+    La imagen incrustada que, ella sola, forma la figura de esa región.
+
+    Devuelve None si hay otra imagen, un trazo o un texto encima o al lado
+    (salvo el rótulo «Figura N»), o si está girada, volteada, deformada o se
+    sale de la página: en todos esos casos lo fiel es re-dibujar la región.
+    """
+    tocan = []
+    for info in pagina.get_image_info(xrefs=True):
+        caja: Caja = tuple(float(v) for v in info["bbox"])  # type: ignore[assignment]
+        if _solapan(region, caja) > 0:
+            tocan.append((info, caja))
+    if len(tocan) != 1 or pagina.rotation:
+        return None
+    info, caja = tocan[0]
+    a, b, c, d, _e, _f = info["transform"]
+    if not info.get("xref") or a <= 0 or d <= 0 or abs(b) > 1e-3 or abs(c) > 1e-3:
+        return None
+    limite = pagina.rect
+    if caja[0] < limite.x0 - 1 or caja[1] < limite.y0 - 1 or caja[2] > limite.x1 + 1 or caja[3] > limite.y1 + 1:
+        return None
+    ancho, alto = caja[2] - caja[0], caja[3] - caja[1]
+    if ancho <= 0 or alto <= 0 or abs((info["height"] / info["width"]) / (alto / ancho) - 1) > 0.01:
+        return None
+
+    for bloque in pagina.get_text("blocks"):
+        zona: Caja = tuple(float(v) for v in bloque[:4])  # type: ignore[assignment]
+        texto = str(bloque[4]).strip()
+        if bloque[6] != 0 or not texto or _solapan(region, zona) <= 0:
+            continue
+        if _solapan(caja, zona) > 0 or not PATRON_ROTULO.match(texto):
+            return None
+    for dibujo in pagina.get_drawings():
+        r = dibujo["rect"]
+        zona = (float(r.x0), float(r.y0), float(r.x1), float(r.y1))
+        fondo = zona[0] <= caja[0] and zona[1] <= caja[1] and zona[2] >= caja[2] and zona[3] >= caja[3]
+        if not fondo and _se_tocan(region, zona, 0.0) and not _es_marco_fantasma(dibujo, _area(tuple(limite))):
+            return None
+    return info, caja
+
+
+def _original(pagina: Any, region: Caja) -> tuple[bytes, int, int, Caja] | None:
+    """
+    Los píxeles tal como están en el PDF: (datos, ancho, alto, caja), o None.
+
+    Antes de darlos por buenos se comparan con lo que se ve en la página; así
+    se descartan recortes, máscaras y efectos que la imagen suelta no lleva.
+    """
+    Image, pymupdf = _pillow(), _pymupdf()
+    if Image is None or pymupdf is None:
+        return None
+    try:
+        hallada = _unica_imagen(pagina, region)
+        if hallada is None:
+            return None
+        info, caja = hallada
+        if info["width"] > FIGURA_ORIGINAL_MAXIMO_PX:
+            return None
+        doc, xref = pagina.parent, info["xref"]
+        extraida = doc.extract_image(xref)
+        mascara = extraida.get("smask")
+        if not mascara and extraida.get("ext") in ("jpeg", "png") and extraida.get("colorspace") in (1, 3):
+            datos = bytes(extraida["image"])
+        else:
+            mapa = pymupdf.Pixmap(doc, xref)
+            if mapa.colorspace is None:  # una plantilla de recorte, no una imagen
+                return None
+            if mapa.colorspace.n not in (1, 3):
+                mapa = pymupdf.Pixmap(pymupdf.csRGB, mapa)
+            if mascara:
+                mapa = pymupdf.Pixmap(mapa, pymupdf.Pixmap(doc, mascara))
+            datos = bytes(mapa.tobytes("png"))
+
+        with Image.open(io.BytesIO(datos)) as img:
+            ancho, alto = img.size
+            vista = _sobre_blanco(img)
+        lado = min(200, ancho)
+        medida = (lado, max(1, round(lado * alto / ancho)))
+        dibujada = pagina.get_pixmap(clip=caja, dpi=max(72, round(lado * 144 / (caja[2] - caja[0]))), alpha=False)
+        with Image.open(io.BytesIO(dibujada.tobytes("png"))) as img:
+            referencia = img.convert("L").resize(medida, Image.Resampling.BOX)
+        propia = vista.convert("L").resize(medida, Image.Resampling.BOX)
+        diferencias = [abs(x - y) for x, y in zip(referencia.tobytes(), propia.tobytes(), strict=True)]
+        if sum(diferencias) / len(diferencias) > 8 or sum(d > 64 for d in diferencias) > len(diferencias) * 0.02:
+            log.debug("La imagen incrustada no se ve igual que en la página: la re-dibujo.")
+            return None
+        return datos, ancho, alto, caja
+    except Exception as exc:  # noqa: BLE001 - se re-dibuja, como siempre
+        log.debug("No he podido extraer la imagen original: %s", exc, exc_info=True)
+        return None
+
+
+def _miniatura(datos: bytes) -> tuple[int, bytes]:
+    """Versión pequeña en grises, para saber si dos figuras son de verdad la misma."""
+    Image = _pillow()
+    if Image is None:
+        return (0, datos)
+    try:
+        with Image.open(io.BytesIO(datos)) as img:
+            alto = max(8, round(384 * img.height / img.width))
+            return (alto, _sobre_blanco(img).convert("L").resize((384, alto), Image.Resampling.BOX).tobytes())
+    except Exception:  # noqa: BLE001 - sin miniatura, solo es igual a sí misma
+        log.debug("Sin miniatura de una figura", exc_info=True)
+        return (0, datos)
+
+
+def _identicas(una: tuple[int, bytes], otra: tuple[int, bytes]) -> bool:
+    """
+    ¿Es el mismo dibujo? Ningún punto puede pasar de negro a blanco.
+
+    La huella de 64 bits confunde ecuaciones que solo cambian en una letra;
+    aquí basta con que un trazo esté en una y no en la otra.
+    """
+    if una == otra:
+        return True
+    if not una[0] or not otra[0] or abs(una[0] - otra[0]) > max(2, una[0] // 50):
+        return False
+    comunes = min(len(una[1]), len(otra[1]))
+    return all(abs(x - y) <= 160 for x, y in zip(una[1][:comunes], otra[1][:comunes], strict=True))
+
+
 def _limpiar(datos: bytes, ancho_maximo: int = FIGURA_ANCHO_MAXIMO_PX) -> tuple[bytes, int, int] | None:
     """Como `_limpiar_con_marco`, sin decir qué trozo se ha conservado."""
     resultado = _limpiar_con_marco(datos, ancho_maximo)
@@ -2636,7 +2833,7 @@ def _huella(datos: bytes) -> int:
         return 0
     try:
         with Image.open(io.BytesIO(datos)) as original:
-            gris = original.convert("L").resize((9, 8), Image.Resampling.LANCZOS)
+            gris = _sobre_blanco(original).convert("L").resize((9, 8), Image.Resampling.LANCZOS)
         # `getdata()` desaparece en Pillow 14; en modo «L» los bytes ya son los
         # valores de los píxeles, fila a fila, que es justo lo que hace falta.
         pixeles = list(gris.tobytes())
@@ -2790,19 +2987,24 @@ def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Fi
         # El mobiliario se descarta por su sitio antes de molestarse en pintarlo.
         if any(_misma_posicion(_normalizar(region, caja_pagina), marco) for marco in marcos):
             continue
-        datos = _rasterizar(pagina, region, dpi=FIGURA_DPI)
-        limpia = _limpiar_con_marco(datos) if datos else None
-        if limpia is None:
-            continue
-        png, ancho, alto, conservado = limpia
-        # Lo conservado está en píxeles de la región a FIGURA_DPI: de vuelta a puntos.
-        punto = 72.0 / FIGURA_DPI
-        caja_figura: Caja = (
-            region[0] + conservado[0] * punto,
-            region[1] + conservado[1] * punto,
-            region[0] + conservado[2] * punto,
-            region[1] + conservado[3] * punto,
-        )
+        original = _original(pagina, region) if tipo == "imagen" else None
+        if original is not None:
+            png, ancho, alto, caja_figura = original
+        else:
+            dpi = _dpi_para(region)
+            datos = _rasterizar(pagina, region, dpi=dpi)
+            limpia = _limpiar_con_marco(datos) if datos else None
+            if limpia is None:
+                continue
+            png, ancho, alto, conservado = limpia
+            # Lo conservado está en píxeles de la región a «dpi»: de vuelta a puntos.
+            punto = 72.0 / dpi
+            caja_figura = (
+                region[0] + conservado[0] * punto,
+                region[1] + conservado[1] * punto,
+                region[0] + conservado[2] * punto,
+                region[1] + conservado[3] * punto,
+            )
         huella = _huella(png)
         if any(_parecidas(huella, membrete, tolerancia=4) for membrete in membretes):
             continue  # el logotipo de la cabecera, otra vez
@@ -2817,6 +3019,7 @@ def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Fi
                 huella=huella,
                 rotulo=rotulo,
                 caja=caja_figura,
+                original=original is not None,
             )
         )
     figuras.sort(key=_orden_de_figura)
@@ -2948,6 +3151,13 @@ FORMATOS_PROPIOS: Final[tuple[str, ...]] = (".png", ".jpg", ".jpeg", ".gif", ".b
 MAX_MB_FIGURA_PROPIA: Final[float] = 25.0
 
 
+def _con_su_modo(img: Any) -> Any:
+    """Copia en un modo que PNG y PowerPoint entienden, sin perder la transparencia."""
+    if _tiene_alfa(img):
+        return img.convert("RGBA")
+    return img.copy() if img.mode in ("RGB", "L") else img.convert("RGB")
+
+
 def cargar_figura_propia(ruta: Path | str) -> bytes:
     """
     Lee una imagen del disco y la deja lista para meterla en una diapositiva.
@@ -2975,7 +3185,7 @@ def cargar_figura_propia(ruta: Path | str) -> bytes:
         return datos  # sin Pillow se mete tal cual: python-pptx se apaña
     try:
         with Image.open(io.BytesIO(datos)) as original:
-            img = original.convert("RGB") if original.mode not in ("RGB", "L") else original.copy()
+            img = _con_su_modo(original)
             if img.width > FIGURA_ANCHO_MAXIMO_PX:
                 alto = round(img.height * FIGURA_ANCHO_MAXIMO_PX / img.width)
                 img = img.resize((FIGURA_ANCHO_MAXIMO_PX, alto), Image.LANCZOS)
@@ -3004,7 +3214,7 @@ def recortar_imagen(datos: bytes, recorte: Sequence[float]) -> bytes:
         return datos
     try:
         with Image.open(io.BytesIO(datos)) as original:
-            img = original.convert("RGB") if original.mode not in ("RGB", "L") else original.copy()
+            img = _con_su_modo(original)
             caja = (
                 round(x0 * img.width),
                 round(y0 * img.height),
@@ -3086,7 +3296,7 @@ def imagen_de_pagina(
     ruta: Path,
     pagina: int,
     contrasena: str | None = None,
-    usadas: set[int] | None = None,
+    usadas: set[tuple[int, bytes]] | None = None,
     excluidas: set[int] | None = None,
     preferida: int | None = None,
     propia: str = "",
@@ -3094,9 +3304,9 @@ def imagen_de_pagina(
     vectorial: bool = False,
 ) -> bytes | None:
     """
-    Mejor figura de una página, en PNG, o None si no hay ninguna aprovechable.
+    Mejor figura de una página (PNG o JPEG), o None si no hay ninguna aprovechable.
 
-    `usadas` lleva las huellas de las figuras ya colocadas, para que dos
+    `usadas` lleva las miniaturas de las figuras ya colocadas, para que dos
     diapositivas de la misma página no acaben con el mismo dibujo; la figura
     elegida se añade al conjunto.
 
@@ -3118,15 +3328,16 @@ def imagen_de_pagina(
     candidatas = figuras_de_pagina(ruta, pagina, contrasena)
     if preferida:
         candidatas = sorted(
-            candidatas, key=lambda f: not _parecidas(f.huella, preferida)
+            candidatas, key=lambda f: (f.huella != preferida, not _parecidas(f.huella, preferida))
         )
     for figura in candidatas:
         if excluidas and any(_parecidas(figura.huella, fuera) for fuera in excluidas):
             continue
-        if usadas is not None and any(_parecidas(figura.huella, previa) for previa in usadas):
-            continue
         if usadas is not None:
-            usadas.add(figura.huella)
+            miniatura = _miniatura(figura.datos)
+            if any(_identicas(miniatura, previa) for previa in usadas):
+                continue
+            usadas.add(miniatura)
         log.debug(
             "Figura %s de la página %d (%d×%d px)%s",
             figura.tipo,
@@ -3135,7 +3346,7 @@ def imagen_de_pagina(
             figura.alto,
             f" · {figura.rotulo}" if figura.rotulo else "",
         )
-        if vectorial and not recorte and figura.caja and figura.tipo in ("vectorial", "mixta"):
+        if vectorial and not recorte and figura.caja and figura.tipo in ("vectorial", "mixta", "ecuación"):
             svg = svg_de_region(ruta, figura.pagina, figura.caja, contrasena)
             if svg:
                 _SVG_DE_PNG[_clave_png(figura.datos)] = svg
@@ -6122,6 +6333,10 @@ class ConstructorPptx:
         if self.cfg.figuras_hueco:
             self._hueco_de_figura(slide, izquierda, arriba, ancho_final, alto_final, pagina)
             return
+        svg = svg_de_figura(datos) if self.cfg.figuras_vectoriales else None
+        # Un esquema de trazo negro y fondo transparente no se vería en un fondo oscuro.
+        if luminancia(self.p.color("fondo")) < 0.5:
+            datos = _aplanar(datos)
         try:
             imagen = slide.shapes.add_picture(
                 io.BytesIO(datos),
@@ -6132,7 +6347,6 @@ class ConstructorPptx:
         except Exception as exc:  # noqa: BLE001 - imagen que python-pptx no acepta
             log.debug("No he podido insertar una figura: %s", exc, exc_info=True)
             return
-        svg = svg_de_figura(datos) if self.cfg.figuras_vectoriales else None
         if svg:
             self._adjuntar_svg(slide, imagen, svg)
 
@@ -6210,9 +6424,9 @@ class ConstructorPptx:
             self.indice(guion.indice)
 
         orden_seccion = 0
-        # Huellas de las figuras ya colocadas: si dos diapositivas salen de la
+        # Miniaturas de las figuras ya colocadas: si dos diapositivas salen de la
         # misma página, la segunda recibe la siguiente figura, no la misma.
-        usadas: set[int] = set()
+        usadas: set[tuple[int, bytes]] = set()
         for diapositiva in guion.diapositivas:
             figura = None
             if self.cfg.figuras and self.cfg.pdf and diapositiva.pagina and not diapositiva.sin_figura:
@@ -7191,9 +7405,10 @@ def listar_figuras(cfg: Config, exportar: Path | None = None) -> int:
     if exportar is not None:
         exportar.mkdir(parents=True, exist_ok=True)
         for numero, figura in enumerate(figuras, 1):
-            destino = exportar / f"p{figura.pagina:03d}-{numero:02d}-{figura.tipo}.png"
+            extension = "jpg" if figura.datos.startswith(b"\xff\xd8") else "png"
+            destino = exportar / f"p{figura.pagina:03d}-{numero:02d}-{figura.tipo}.{extension}"
             destino.write_bytes(figura.datos)
-        print(f"\n{len(figuras)} PNG en {exportar}")
+        print(f"\n{len(figuras)} imagen(es) en {exportar}")
     print()
     return 0
 
