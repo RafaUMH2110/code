@@ -148,6 +148,13 @@ Un `.app` no se depura con `F5`. Si no arranca o falla algo:
 
 `construir_app.sh` deja siempre un **`dist/PDF2PPTX.zip`** hecho con `ditto`, no con `zip`: un `.app` lleva enlaces simbólicos y atributos extendidos que `zip` se come, y la app descomprimida no arranca. Ese `.zip` es lo que se copia.
 
+## Saber que tienes la versión correcta
+
+`main.py` lleva en su cabecera `Última modificación: AAAA-MM-DD HH:MM (hora de España)` y la
+imprime en la terminal al arrancar. Esa hora sale del reloj del sistema con
+`./sellar_modificacion.sh`, que se ejecuta justo antes de entregar cambios; no se escribe a
+mano. La prueba 35 comprueba que cabecera y constante coinciden y que la fecha no es futura.
+
 ## El instalador (.dmg)
 
 Al terminar, `construir_app.sh` lanza `crear_dmg.sh` y deja **`dist/PDF2PPTX.dmg`**: al abrirlo se ven la app y un acceso a *Aplicaciones*, y se instala arrastrando una sobre la otra. Va comprimido y, antes de darlo por bueno, el script lo monta y comprueba que lleva la app y el acceso.

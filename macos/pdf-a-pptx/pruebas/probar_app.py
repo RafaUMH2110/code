@@ -2399,6 +2399,24 @@ def _revisar_prevision_diapositivas() -> None:
     v.close()
 
 
+def _revisar_sello_de_modificacion() -> None:
+    """Test 35: main.py lleva la misma fecha en cabecera y constante, y no es del futuro."""
+    print("\n35. Fecha de última modificación en main.py")
+    import re
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    texto = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
+    cab = re.findall(r"Última modificación: (\d{4}-\d\d-\d\d \d\d:\d\d) \(hora de España\)", texto)
+    const = re.findall(r'"última modificación (\d{4}-\d\d-\d\d \d\d:\d\d)"', texto)
+    comprobar(len(cab) == 1 and len(const) == 1, "están las dos marcas")
+    if cab and const:
+        comprobar(cab[0] == const[0], f"y dicen lo mismo ({cab[0]})")
+        sello = datetime.strptime(cab[0], "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo("Europe/Madrid"))
+        comprobar(sello <= datetime.now(ZoneInfo("Europe/Madrid")),
+                  "la fecha no es del futuro (se pone con ./sellar_modificacion.sh, no a mano)")
+
+
 def _revisar_crear_dmg() -> None:
     """crear_dmg.sh usa `diskutil image create from` y vuelve a `hdiutil` si este Mac no lo tiene."""
     import os
@@ -2550,6 +2568,7 @@ _revisar_crear_dmg()
 _revisar_visor_de_diapositivas()
 _revisar_regenerar()
 _revisar_prevision_diapositivas()
+_revisar_sello_de_modificacion()
 
 
 print()
