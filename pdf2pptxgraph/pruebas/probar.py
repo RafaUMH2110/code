@@ -3105,6 +3105,27 @@ def prueba_codigo_y_tablas() -> None:
     app.anadir_lo_que_falta(base, cfg, [(3, 3)])
     comprobar(base[-1].titulo == "Resumen (tabla)", f"«(tabla)» no se acumula en el título ({base[-1].titulo})")
 
+    # Dos tablas con muchas celdas comunes y ninguna fila igual (rangos públicos y privados).
+    publica = [["Clase", "Máscara", "Comienzo"], ["A", "255.0.0.0", "0.0.0.0"], ["B", "255.255.0.0", "128.0.0.0"]]
+    privada = [["Clase", "Máscara", "Comienzo"], ["A", "255.0.0.0", "10.0.0.0"], ["B", "255.255.0.0", "172.16.0.0"]]
+    puesta = [app.Diapositiva(titulo="Rangos", tabla=[f[:] for f in publica])]
+    comprobar(app._tabla_ya_puesta(publica, puesta), "una tabla que ya está no se repite")
+    comprobar(
+        not app._tabla_ya_puesta([f + [f"x{i}"] for i, f in enumerate(privada)], puesta),
+        "dos tablas parecidas no se confunden",
+    )
+
+    # Dos diapositivas de una misma página: las figuras, de arriba abajo.
+    def figura(y, puntuacion):
+        return app.Figura(1, b"", 1, 1, "mixta", puntuacion, 0, caja=(0, y, 10, y + 5))
+
+    por_puntos = [figura(600, 30.1), figura(290, 29.8), figura(400, 7.0)]
+    comprobar(
+        [f.caja[1] for f in app.ordenar_para_repartir(por_puntos, 2)] == [290, 600, 400],
+        "las figuras repartidas siguen el orden de la página",
+    )
+    comprobar(app.ordenar_para_repartir(por_puntos, 1) == por_puntos, "y con una sola, la mejor")
+
     largo = "\n".join(f"x{i} = {i};" for i in range(50))
     trozos = app.partir_codigo_y_tablas([app.Diapositiva(titulo="Largo", codigo=largo)])
     comprobar(len(trozos) == 3 and "\n".join(d.codigo for d in trozos) == largo, "un listado largo se reparte entero")

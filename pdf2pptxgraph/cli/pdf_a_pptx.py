@@ -3200,6 +3200,34 @@ def figuras_de_pagina(ruta: Path, pagina: int, contrasena: str | None = None) ->
     return _figuras_pagina[clave]
 
 
+def pide_figura(diapositiva: Any) -> bool:
+    """¿Le tocará a esta diapositiva una figura elegida por el programa?"""
+    d = diapositiva
+    return bool(
+        d.tipo == "contenido"
+        and d.pagina
+        and not (d.sin_figura or d.codigo or d.tabla or d.figura or d.figura_propia)
+    )
+
+
+def ordenar_para_repartir(figuras: Sequence[Figura], cuantas: int) -> list[Figura]:
+    """
+    Pone en orden de lectura las `cuantas` mejores figuras de una página.
+
+    `figuras` llega de la que más promete a la que menos. Cuando varias
+    diapositivas salen de la misma página («clase A», «clase B»), se llevan las
+    mejores de arriba abajo, que es el orden en que las cuenta el texto, y no el
+    de la puntuación, que las podía intercambiar.
+    """
+    if cuantas < 2:
+        return list(figuras)
+    primeras = sorted(
+        figuras[:cuantas],
+        key=lambda f: (f.tipo == "ecuación", f.caja[1] if f.caja else 0.0, f.caja[0] if f.caja else 0.0),
+    )
+    return primeras + list(figuras[cuantas:])
+
+
 def misma_figura(una: int, otra: int) -> bool:
     """
     ¿Son la misma figura estas dos huellas?
@@ -3410,9 +3438,13 @@ def imagen_de_pagina(
     propia: str = "",
     recorte: Sequence[float] = (),
     vectorial: bool = False,
+    reparto: int = 1,
 ) -> bytes | None:
     """
     Mejor figura de una página (PNG o JPEG), o None si no hay ninguna aprovechable.
+
+    `reparto` es cuántas diapositivas se reparten las figuras de la página: con
+    más de una se dan por orden de lectura (ver `ordenar_para_repartir`).
 
     `usadas` lleva las miniaturas de las figuras ya colocadas, para que dos
     diapositivas de la misma página no acaben con el mismo dibujo; la figura
@@ -3441,13 +3473,16 @@ def imagen_de_pagina(
             f for f in candidatas
             if not (f.caja and any(_solapan(f.caja, caja) > 0.6 for caja in escritos))
         ]
+    if excluidas:
+        candidatas = [
+            f for f in candidatas if not any(_parecidas(f.huella, fuera) for fuera in excluidas)
+        ]
+    candidatas = ordenar_para_repartir(candidatas, reparto)
     if preferida:
         candidatas = sorted(
             candidatas, key=lambda f: (f.huella != preferida, not _parecidas(f.huella, preferida))
         )
     for figura in candidatas:
-        if excluidas and any(_parecidas(figura.huella, fuera) for fuera in excluidas):
-            continue
         if usadas is not None:
             miniatura = _miniatura(figura.datos)
             if any(_identicas(miniatura, previa) for previa in usadas):
@@ -3794,6 +3829,27 @@ def _parecido_de_tablas(una: Sequence[Sequence[str]], otra: Sequence[Sequence[st
     return len(celdas & otras) / len(celdas) if celdas else 0.0
 
 
+def _tabla_ya_puesta(
+    tabla: Sequence[Sequence[str]], diapositivas: Sequence[Diapositiva]
+) -> bool:
+    """
+    ¿Están ya en alguna diapositiva las filas de datos de esta tabla del PDF?
+
+    Se compara fila con fila, no celdas sueltas: dos tablas distintas del mismo
+    asunto (los rangos públicos y los privados) comparten muchas celdas, pero
+    ninguna fila. Una fila está puesta si otra lleva más de la mitad de sus
+    celdas, y la tabla, si lo están al menos la mitad de sus filas.
+    """
+
+    def celdas(fila: Sequence[str]) -> set[str]:
+        return {_sin_espacios(c).lower() for c in fila if c.strip()}
+
+    puestas = [celdas(f) for d in diapositivas for f in d.tabla]
+    datos = [c for f in tabla[1:] or tabla if (c := celdas(f))]
+    halladas = sum(any(len(f & otra) > len(f) / 2 for otra in puestas) for f in datos)
+    return bool(datos) and halladas >= len(datos) / 2
+
+
 def ajustar_a_origen(diapositivas: Sequence[Diapositiva], cfg: Config) -> None:
     """Sustituye el código y las tablas del modelo por los del PDF cuando coinciden."""
     if cfg.pdf is None:
@@ -3835,7 +3891,7 @@ def anadir_lo_que_falta(
                     lineas = _lineas_utiles(e.codigo)
                     if sum(x in en_codigo for x in lineas) >= len(lineas) / 2:
                         continue
-                elif any(d.tabla and _parecido_de_tablas(e.filas, d.tabla) >= 0.5 for d in diapositivas):
+                elif _tabla_ya_puesta(e.filas, diapositivas):
                     continue
                 anteriores = [i for i, d in enumerate(diapositivas) if 0 < d.pagina <= numero]
                 sitio = anteriores[-1] + 1 if anteriores else len(diapositivas)
@@ -4166,6 +4222,8 @@ REGLAS
 13. Tablas: léelas y llévalas a «tabla», fila a fila, con la cabecera primero y
     las celdas tal como están. No las conviertas en una lista de puntos; usa de
     0 a 3 puntos para decir qué hay que leer en ellas.
+    No cites los números del documento («tabla 2.1», «figura 3», «listado 4»):
+    en la presentación no existen. Di lo que enseñan.
 {encargo}"""
 
 
@@ -7604,6 +7662,7 @@ class ConstructorPptx:
         # Miniaturas de las figuras ya colocadas: si dos diapositivas salen de la
         # misma página, la segunda recibe la siguiente figura, no la misma.
         usadas: set[tuple[int, bytes]] = set()
+        repartos = Counter(d.pagina for d in guion.diapositivas if pide_figura(d))
         for diapositiva in guion.diapositivas:
             figura = None
             if (
@@ -7625,6 +7684,7 @@ class ConstructorPptx:
                     or self.cfg.figuras_propias.get(diapositiva.pagina, ""),
                     diapositiva.recorte,
                     vectorial=self.cfg.figuras_vectoriales and not self.cfg.figuras_hueco,
+                    reparto=repartos[diapositiva.pagina],
                 )
             if diapositiva.tipo == "seccion":
                 orden_seccion += 1

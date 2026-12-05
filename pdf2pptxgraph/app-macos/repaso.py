@@ -645,11 +645,20 @@ class DialogoRepaso(QDialog):
             if self.pdf is None or not diapositiva.pagina:
                 return None
             figuras = nucleo.figuras_de_pagina(self.pdf, diapositiva.pagina, self.contrasena)
+            turno = 0
             if diapositiva.figura:
                 figuras = sorted(
                     figuras, key=lambda f: not nucleo.misma_figura(f.huella, diapositiva.figura)
                 )
-            return figuras[0].datos if figuras else None
+            else:
+                # La misma que le dará el montaje: por orden si la página se reparte.
+                hermanas = [
+                    d for d in self.guion.diapositivas
+                    if d.pagina == diapositiva.pagina and nucleo.pide_figura(d)
+                ]
+                figuras = nucleo.ordenar_para_repartir(figuras, len(hermanas))
+                turno = next((i for i, d in enumerate(hermanas) if d is diapositiva), 0)
+            return figuras[min(turno, len(figuras) - 1)].datos if figuras else None
         except Exception:  # noqa: BLE001 - recortar es un extra, nunca un fallo
             return None
 

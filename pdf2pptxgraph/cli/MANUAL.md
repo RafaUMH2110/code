@@ -319,6 +319,8 @@ Por eso no se buscan imágenes, sino regiones con contenido gráfico:
    una figura).
 3. **Se puntúa** lo que queda —tamaño, si es dibujo o foto, si lleva rótulo «Figura 3: …»,
    dónde está en la página— y se elige la mejor.
+   Si **varias diapositivas salen de la misma página**, se reparten las mejores de arriba abajo,
+   en el orden en que las cuenta el texto (clase A antes que clase B).
 4. **Se obtiene la imagen.** Si la figura es una sola imagen incrustada, sin nada dibujado ni
    escrito encima o al lado, se llevan **sus píxeles originales** (el JPEG tal cual, o PNG con su
    transparencia); en ese caso el rótulo «Figura N» no va dentro de la imagen. En los demás casos
