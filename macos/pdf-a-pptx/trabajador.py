@@ -264,6 +264,7 @@ class Trabajador(QObject):
         self._cuenta = 0  # diapositivas del .pptx recién montado
         self._figuras = 0  # figuras del PDF puestas en él
         self._figuras_svg = 0  # y cuántas de ellas también como SVG
+        self._vista: tuple[Any, Any] | None = None  # (guion, plantilla) montados
         self.recogedor = RecogeAvisos()
         self._inicio = 0.0  # cuándo empezó, para anotar la duración
         self._paginas = 0  # páginas del PDF, para el apunte del historial
@@ -305,6 +306,8 @@ class Trabajador(QObject):
             resultado["avisos"] = self.recogedor.avisos
             resultado["figuras"] = self._figuras
             resultado["figuras_svg"] = self._figuras_svg
+            if self._vista is not None and resultado.get("salida") is not None:
+                resultado["vista"] = self._vista
             self.terminado.emit(resultado)
         except nucleo.TopeDeCoste as exc:
             # Parada por el tope: no es un fallo ni una cancelación del usuario.
@@ -469,6 +472,7 @@ class Trabajador(QObject):
         .pptx: la conversión entera, el guion repasado y la reconstrucción
         desde un JSON. Puesto en cada uno, alguno se quedaría sin anotar.
         """
+        self._vista = (guion, cfg.plantilla)  # para el visor de diapositivas
         constructor = nucleo.ConstructorPptx(cfg)
         constructor.construir(guion)
         self._cuenta = len(constructor.presentacion.slides)

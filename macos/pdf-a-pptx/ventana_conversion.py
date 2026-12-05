@@ -263,6 +263,8 @@ class ConversionMixin:
         self._reloj.start()
         self.boton_abrir.setEnabled(False)
         self.boton_finder.setEnabled(False)
+        self.boton_diapositivas.setEnabled(False)
+        self.vista_resultado = None
         self._bloquear(True)
         self.barra.setVisible(True)
         # Determinada y a cero, no «indeterminada» (rango 0-0): la barra ocupada
@@ -411,6 +413,8 @@ class ConversionMixin:
             self.ultima_salida = salida
             self.boton_abrir.setEnabled(True)
             self.boton_finder.setEnabled(True)
+            self.vista_resultado = resultado.get("vista")
+            self.boton_diapositivas.setEnabled(self.vista_resultado is not None)
             self._al_registrar("")
             self._marcar("Fin", total)
             self._al_registrar(

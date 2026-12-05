@@ -152,6 +152,8 @@ Un `.app` no se depura con `F5`. Si no arranca o falla algo:
 
 Al terminar, `construir_app.sh` lanza `crear_dmg.sh` y deja **`dist/PDF2PPTX.dmg`**: al abrirlo se ven la app y un acceso a *Aplicaciones*, y se instala arrastrando una sobre la otra. Va comprimido y, antes de darlo por bueno, el script lo monta y comprueba que lleva la app y el acceso.
 
+El `.dmg` se crea con `diskutil image create` (macOS 15 o posterior), que sustituye a `hdiutil create` y elimina su aviso de obsolescencia; en un Mac anterior el script usa `hdiutil` solo. `CREADOR_DMG=diskutil` o `CREADOR_DMG=hdiutil` fuerza uno u otro.
+
 Para rehacer solo el `.dmg` sin reconstruir la app: `./crear_dmg.sh` (usa la `dist/PDF2PPTX.app` que ya haya). Hereda la firma de la app y, con las mismas variables de abajo, **firma y notariza también el `.dmg`** (primero la app, luego el instalador). Sin cuenta de desarrollador sale sin firmar, y en otro Mac pasa lo mismo que con el `.zip`: tras arrastrar la app a Aplicaciones, clic derecho → Abrir la primera vez.
 
 Lo que pasa en el otro Mac depende de cómo esté firmada:

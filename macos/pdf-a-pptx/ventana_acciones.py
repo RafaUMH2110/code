@@ -289,6 +289,17 @@ class AccionesMixin:
         if self.ultima_salida and self.ultima_salida.is_file():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.ultima_salida)))
 
+    def ver_diapositivas(self) -> None:
+        """Abre el visor de miniaturas con el último resultado."""
+        vista = getattr(self, "vista_resultado", None)
+        if not vista:
+            return
+        from vista_resultado import DialogoDiapositivas
+
+        guion, plantilla = vista
+        nombre = self.ultima_salida.name if self.ultima_salida else ""
+        DialogoDiapositivas(self, guion, plantilla, nombre).exec()
+
     def mostrar_en_finder(self) -> None:
         if not (self.ultima_salida and self.ultima_salida.is_file()):
             QMessageBox.information(self, "Finder", "Todavía no hay ninguna presentación generada.")

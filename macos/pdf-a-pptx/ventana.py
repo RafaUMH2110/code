@@ -88,6 +88,7 @@ class Ventana(
         self._hilo_clave: QThread | None = None
         self._comprobador: ComprobadorClave | None = None
         self.ultima_salida: Path | None = None
+        self.vista_resultado: tuple[Any, Any] | None = None  # (guion, plantilla) del último resultado
         self.color_elegido = ""
         # Decisiones tomadas en la galería de figuras, por huella. Se olvidan
         # al cambiar de PDF: son de ese documento, no del formulario.

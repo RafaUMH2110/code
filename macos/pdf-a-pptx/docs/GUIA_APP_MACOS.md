@@ -621,4 +621,23 @@ quien la abre desde el Launchpad usa la de `~/Applications`. Reconstruir sin sus
 hace creer que el arreglo no ha funcionado. Por eso el script, al terminar, se ofrece a
 sustituirla, y si no hay terminal (lo lanza otra cosa) imprime la orden para hacerlo a mano.
 
+## 9 sexdecies. Ver el resultado sin salir de la app y el `.dmg` con `diskutil image`
+
+- **Visor de diapositivas** (`vista_resultado.py`). No se renderiza el `.pptx`: se reutiliza el
+  dibujo de `VistaPlantilla`, que ahora admite una `Diapositiva` real (`mostrar(plantilla,
+  diapositiva, numero)`) y, sin ella, sigue pintando el texto de muestra del editor de
+  plantillas. Menos fiel que LibreOffice, pero sin dependencias ni procesos externos.
+- **De dónde sale el guion.** `Trabajador._montar` es el punto por el que pasan los tres
+  caminos que acaban en un `.pptx`; guarda ahí `(guion, plantilla)` y `run()` lo añade al
+  resultado como `"vista"`. La ventana lo conserva en `vista_resultado` y activa el botón.
+  Es un objeto Python que cruza la señal `terminado(dict)`; no se serializa.
+- **Texto largo.** Títulos, viñetas y remate se recortan con `elidedText`: una diapositiva
+  real, al contrario que la de muestra, puede traer líneas más largas que la miniatura.
+- **`crear_dmg.sh` y `diskutil image`.** `hdiutil create` avisa de que quedará obsoleto. El
+  script usa `diskutil image create from --format UDZO --volumeName …` (macOS 15+) y cae a
+  `hdiutil` si el Mac no lo tiene. `CREADOR_DMG=auto|diskutil|hdiutil` fuerza uno. La
+  verificación, el montaje y el desmontaje siguen con `hdiutil`. El camino de `diskutil` solo
+  se ha probado con programas simulados (prueba 31); falta una pasada real en macOS 15+ y
+  comprobar que la imagen (volumen APFS) se monta, se firma y se notariza.
+
 Las demás apps PySide6 del repositorio (`macos/notas-rapidas/app_pyside6`) también usan **PyInstaller**, no `py2app`: con Qt, PyInstaller detecta mejor los *plugins* nativos (plataforma, estilos, códecs de imagen) sin configuración adicional. `construir_app.sh` sigue el mismo patrón que esa app: entorno virtual propio, conversión de icono con `sips`/`iconutil`, `pyinstaller --windowed`, firma *ad-hoc* con `codesign`. Para distribuir el `.app` a otros Macs (fuera del que lo construyó) hace falta una cuenta de desarrollador de Apple, firma con certificado real y notarización — fuera del alcance de este script.

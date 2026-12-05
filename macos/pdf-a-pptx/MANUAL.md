@@ -304,6 +304,15 @@ notificación; al pulsarla vuelves a la app. Con la ventana al frente no se avis
 de nada. Se apaga en Preferencias → *Valores por defecto* → *Avisar al terminar
 si la ventana está detrás*.
 
+**Ver las diapositivas sin salir de la app.** Al terminar una conversión (también
+la de un guion repasado o la de *Construir desde un guion*), junto a *Abrir
+presentación* se activa **Ver diapositivas…**. Abre una cuadrícula de miniaturas,
+dibujadas con los colores y la tipografía de la plantilla y con el texto real de
+cada diapositiva; al pulsar una se ve en grande, con sus notas del ponente, su
+página del PDF y los avisos de verificación (⚠). Es una vista **aproximada**: no
+incluye figuras, tablas ni la portada, y no usa PowerPoint. Sirve para ver el
+reparto del contenido y los títulos; el resultado exacto es el `.pptx`.
+
 ---
 
 ## 6. Una conversión, de principio a fin
