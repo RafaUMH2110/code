@@ -86,7 +86,7 @@ class VistaPlantilla(QWidget):
             if faltan:
                 nombres = ", ".join(sorted(faltan))
                 self.aviso_fuente = (
-                    f"{nombres} no está instalada en este Mac: la miniatura usa "
+                    f"{nombres} no está instalada en este equipo: la miniatura usa "
                     f"{', '.join(sorted(set(faltan.values())))}. La presentación sí la pedirá."
                 )
             self.setToolTip(

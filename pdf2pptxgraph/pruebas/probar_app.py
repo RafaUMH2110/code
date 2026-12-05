@@ -1618,7 +1618,8 @@ def _revisar_interfaz() -> None:
         atajos = {a.text(): a.shortcut().toString() for a in v.findChildren(type(v.menuBar().actions()[0]))
                   if a.text() and a.shortcut().toString()}
         for texto, atajo in (("Limpiar el registro", "Ctrl+K"), ("Copiar el registro", "Ctrl+Shift+L"),
-                             ("Mostrar el resultado en el Finder", "Ctrl+Shift+J")):
+                             ("Mostrar el resultado en el Finder" if aj.ES_MAC else "Abrir la carpeta del resultado",
+                              "Ctrl+Shift+J")):
             comprobar(atajos.get(texto) == atajo, f"«{texto}» → {atajo}")
         repetidos = [a for a in atajos.values() if list(atajos.values()).count(a) > 1]
         comprobar(not repetidos, f"ningún atajo repetido ({repetidos})")
@@ -2526,6 +2527,80 @@ def _revisar_instalacion_en_applications() -> None:
     shutil.rmtree(base, ignore_errors=True)
 
 
+def _revisar_linux() -> None:
+    """En Linux: llavero con secret-tool, .env en ~/.config e instalación en ~/.local."""
+    import os
+    import shutil
+    import subprocess
+    import sys
+    import tempfile
+
+    import ajustes as aj
+
+    print("\n37. Linux: llavero, .env e instalación")
+    base = Path(tempfile.mkdtemp())
+    falso = base / "secret-tool"
+    falso.write_text(
+        '#!/usr/bin/env bash\n'
+        'almacen="$(dirname "$0")/guardado"\n'
+        'echo "$*" >> "$(dirname "$0")/registro"\n'
+        'for ultimo; do :; done\n'
+        'case "$1" in\n'
+        '  store) cat > "$almacen.$ultimo";;\n'
+        '  lookup) [ -f "$almacen.$ultimo" ] && cat "$almacen.$ultimo" || exit 1;;\n'
+        '  clear) rm -f "$almacen.$ultimo";;\n'
+        'esac\n', encoding="utf-8")
+    falso.chmod(0o755)
+
+    originales = (aj.ES_MAC, aj._secret_tool, getattr(sys, "frozen", None))
+    try:
+        aj.ES_MAC = False
+        aj._secret_tool = lambda: str(falso)
+        clave = "sk-ant-prueba-linux"
+        bien, mensaje = aj.guardar_clave_llavero(clave, "UMH")
+        comprobar(bien and aj.leer_clave_llavero("UMH") == clave, f"guarda y lee con secret-tool ({mensaje})")
+        comprobar(clave not in (base / "registro").read_text(encoding="utf-8"),
+                  "la clave no va en la orden (no se ve en la lista de procesos)")
+        comprobar(aj.borrar_clave_llavero("UMH")[0] and not aj.leer_clave_llavero("UMH"), "la borra")
+        comprobar(not aj.borrar_clave_llavero("UMH")[0], "y avisa si no había ninguna")
+        aj._secret_tool = lambda: ""
+        bien, mensaje = aj.guardar_clave_llavero(clave)
+        comprobar(not bien and "libsecret-tools" in mensaje, "sin secret-tool dice qué instalar")
+        sys.frozen = True
+        comprobar(aj.carpeta_junto_a_la_app() == Path.home() / ".config" / "pdf2pptxgraph",
+                  "empaquetada, el .env se busca en ~/.config/pdf2pptxgraph")
+    finally:
+        aj.ES_MAC, aj._secret_tool = originales[0], originales[1]
+        if originales[2] is None:
+            del sys.frozen
+
+    shutil.copytree(APP.parent / "app-linux", base / "app-linux",
+                    ignore=shutil.ignore_patterns(".venv", "build", "dist", ".empaquetado"))
+    scripts = base / "app-linux"
+    binario = scripts / "dist" / "PDF2PPTXGraph" / "PDF2PPTXGraph"
+    binario.parent.mkdir(parents=True)
+    binario.write_text("nueva", encoding="utf-8")
+    binario.chmod(0o755)
+    casa = base / "casa con espacios"
+    env = {**os.environ, "HOME": str(casa), "XDG_DATA_HOME": str(casa / ".local" / "share")}
+
+    def instalar(*args: str) -> int:
+        return subprocess.run(["bash", str(scripts / "instalar.sh"), *args], env=env,
+                              capture_output=True, stdin=subprocess.DEVNULL).returncode
+
+    destino = casa / ".local" / "opt" / "PDF2PPTXGraph"
+    lanzador = casa / ".local" / "share" / "applications" / "es.umh.isa.pdf2pptxgraph.desktop"
+    comprobar(instalar() == 0 and (destino / "PDF2PPTXGraph").is_file(), "instala en ~/.local/opt")
+    (destino / "sobra.txt").write_text("x", encoding="utf-8")
+    comprobar(instalar() == 0 and not (destino / "sobra.txt").exists()
+              and not (destino / "PDF2PPTXGraph").is_dir(), "sobrescribe la anterior sin preguntar")
+    comprobar(f'Exec="{destino}/PDF2PPTXGraph"' in lanzador.read_text(encoding="utf-8"),
+              "el lanzador apunta a la copia instalada")
+    comprobar(instalar("--desinstalar") == 0 and not destino.exists() and not lanzador.exists(),
+              "--desinstalar la quita")
+    shutil.rmtree(base, ignore_errors=True)
+
+
 def _revisar_acerca_de_titulo_y_claves() -> None:
     """«Acerca de» con la fecha de generación, título PDF2PPTXGraph y claves sin su final."""
     import re
@@ -2608,6 +2683,7 @@ _revisar_acerca_de_titulo_y_claves()
 _revisar_ficha_contenido_perfiles_letra()
 _revisar_crear_dmg()
 _revisar_instalacion_en_applications()
+_revisar_linux()
 _revisar_visor_de_diapositivas()
 _revisar_regenerar()
 _revisar_prevision_diapositivas()

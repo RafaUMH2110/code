@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=PDF2PPTXGraph
+GenericName=Conversor de PDF a PowerPoint
+Comment=Convierte un PDF en una presentación de PowerPoint
+Exec=pdf2pptxgraph-app
+Icon=es.umh.isa.pdf2pptxgraph
+Terminal=false
+Categories=Office;Education;
+Keywords=PDF;PowerPoint;PPTX;presentación;
+StartupNotify=true
+StartupWMClass=es.umh.isa.pdf2pptxgraph

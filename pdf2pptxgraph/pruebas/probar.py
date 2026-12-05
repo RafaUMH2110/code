@@ -2986,6 +2986,11 @@ def prueba_scripts_de_construccion() -> None:
     scripts = sorted(carpeta.glob("*.sh"))
     comprobar({p.name for p in scripts} >= {"construir_app.sh", "crear_dmg.sh", "ejecutar.sh"},
               f"se revisan los scripts ({[p.name for p in scripts]})")
+    linux = carpeta.parent / "app-linux"
+    nuevos = sorted(linux.glob("*.sh"))
+    comprobar({p.name for p in nuevos} >= {"construir_app.sh", "crear_deb.sh", "instalar.sh"},
+              f"y los de Linux ({[p.name for p in nuevos]})")
+    scripts += nuevos
     patron = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7F])")
     for ruta in scripts:
         malas = [

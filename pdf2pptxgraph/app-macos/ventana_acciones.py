@@ -302,7 +302,7 @@ class AccionesMixin:
 
     def mostrar_en_finder(self) -> None:
         if not (self.ultima_salida and self.ultima_salida.is_file()):
-            QMessageBox.information(self, "Finder", "Todavía no hay ninguna presentación generada.")
+            QMessageBox.information(self, "Resultado", "Todavía no hay ninguna presentación generada.")
             return
         if platform.system() == "Darwin":
             subprocess.run(["/usr/bin/open", "-R", str(self.ultima_salida)], check=False)
@@ -326,7 +326,7 @@ class AccionesMixin:
             self,
             "Ayuda",
             f"No encuentro {relativo}.\n\nSi has construido la app tú, "
-            "vuelve a construirla con ./construir_app.sh: los manuales van dentro.",
+            "vuelve a construirla con su construir_app.sh: los manuales van dentro.",
         )
 
     def preferencias(self) -> None:

@@ -8,6 +8,7 @@ Conversor de PDF a PowerPoint con la API de Anthropic. Nace como copia de
 | Carpeta | Contenido |
 |---|---|
 | [`app-macos/`](app-macos/) | App de escritorio (PySide6). Ábrela como carpeta raíz en VS Code. [Manual](app-macos/MANUAL_VSCODE.md) |
+| [`app-linux/`](app-linux/) | Scripts para construir la misma app en Linux (Debian 13): instalación y paquete `.deb`. El código es el de `app-macos/`. [Manual](app-linux/MANUAL_LINUX.md) |
 | [`cli/`](cli/) | Script de línea de órdenes. [Manual](cli/MANUAL.md) |
 | [`pruebas/`](pruebas/) | Pruebas del motor y de la app, con la API simulada, y `banco.py`, que mide la calidad de las figuras |
 

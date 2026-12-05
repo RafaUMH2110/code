@@ -1,0 +1,63 @@
+# PDF2PPTXGraph en Linux (Debian 13)
+
+La app es la misma que la de macOS: el uso se explica en [MANUAL.md](../app-macos/MANUAL.md)
+(dentro de la app, *Ayuda → Manual de la app*). Aquí va solo lo que cambia en Linux.
+
+## 1. Construir e instalar
+
+```bash
+sudo apt install python3-venv binutils libxcb-cursor0 libsecret-tools
+cd PDF2PPTXGraph/app-linux
+./construir_app.sh
+```
+
+La primera vez descarga las bibliotecas (hace falta internet). Al terminar:
+
+- La app queda instalada para tu usuario en `~/.local/opt/PDF2PPTXGraph`, **sobrescribiendo
+  sin preguntar** la que hubiera, y aparece en el menú de aplicaciones.
+- En `dist/` queda un paquete `pdf2pptxgraph_…_amd64.deb` para repartirla.
+
+Si estaba abierta, ciérrala y vuelve a abrirla. Para quitarla: `./instalar.sh --desinstalar`.
+
+## 2. Instalar el paquete .deb en otro equipo
+
+```bash
+sudo apt install ./pdf2pptxgraph_*.deb      # quitar: sudo apt remove pdf2pptxgraph
+```
+
+El `./` es obligatorio. Vale para Debian 13 y la misma arquitectura (amd64). No instales a
+la vez el paquete y la copia de tu usuario: tendrías dos y podrías abrir la antigua.
+
+## 3. La clave de API
+
+Por orden de preferencia:
+
+1. **Llavero del sistema** (GNOME Keyring o KWallet): *Preferencias → Claves*. Necesita el
+   paquete `libsecret-tools`; el escritorio puede pedir tu contraseña para desbloquearlo.
+2. **Fichero `.env`** en `~/.config/pdf2pptxgraph/.env`, con la línea
+   `ANTHROPIC_API_KEY=…`. Protégelo con `chmod 600`.
+3. **Variable de entorno** `ANTHROPIC_API_KEY`. Si abres la app desde el menú, las que
+   definas en `~/.bashrc` **no le llegan**.
+
+## 4. Diferencias con macOS
+
+| En macOS | En Linux |
+|---|---|
+| Teclas con `Cmd` | Las mismas con `Ctrl` |
+| *Mostrar en el Finder* | *Abrir su carpeta* (abre la carpeta; no deja el fichero seleccionado) |
+| `.app` y `.dmg` | Carpeta de programa y `.deb` |
+| Historial y caché sin carpeta de plantillas, en `~/Library/Application Support/` | En `~/.pdf2pptxgraph/` |
+
+## 5. Ejecutar desde el código, sin construir
+
+```bash
+cd PDF2PPTXGraph/app-linux
+python3 -m venv .venv
+.venv/bin/pip install -r ../app-macos/requirements.txt
+.venv/bin/python3 ../app-macos/main.py
+```
+
+## 6. Si la app no abre
+
+Ejecuta `pdf2pptxgraph-app` en un terminal y mira el error. Si menciona el *plugin* `xcb`:
+`sudo apt install libxcb-cursor0`. Si falla al construir, copia la salida completa.
