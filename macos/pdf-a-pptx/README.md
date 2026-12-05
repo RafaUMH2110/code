@@ -1,4 +1,4 @@
-# PDF a PPTX (app de escritorio para macOS)
+# PDF2PPTX (app de escritorio para macOS)
 
 Aplicación de escritorio en **PySide6/Qt 6** que envuelve el motor de [`pdf-a-pptx/`](../../pdf-a-pptx/) (conversión de PDF a PowerPoint con la API de Anthropic) en una ventana con menús, selección de parámetros y gestión de plantillas — sin tocar la línea de órdenes.
 
@@ -18,7 +18,7 @@ Aplicación de escritorio en **PySide6/Qt 6** que envuelve el motor de [`pdf-a-p
 
 1. Abre esta carpeta (`macos/pdf-a-pptx/`) como raíz del proyecto en VS Code.
 2. `Cmd+Shift+P` → *Tasks: Run Task* → **Instalar dependencias** (o `pip install -r requirements.txt`).
-3. `F5` → **PDF a PPTX (app)**.
+3. `F5` → **PDF2PPTX (app)**.
 
 Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectura y decisiones de diseño: [`docs/GUIA_APP_MACOS.md`](docs/GUIA_APP_MACOS.md).
 

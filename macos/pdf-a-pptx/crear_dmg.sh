@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Crea "dist/PDF a PPTX.dmg": el instalador de siempre, con la app y un acceso a
+# Crea "dist/PDF2PPTX.dmg": el instalador de siempre, con la app y un acceso a
 # «Aplicaciones» para arrastrarla.
 #
-#   ./crear_dmg.sh                  a partir de dist/PDF a PPTX.app ya construida
+#   ./crear_dmg.sh                  a partir de dist/PDF2PPTX.app ya construida
 #
 # ./construir_app.sh lo lanza solo al terminar, así que normalmente no hace falta
 # llamarlo a mano. Sirve para rehacer el .dmg sin reconstruir la app.
@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-NOMBRE="PDF a PPTX"
+NOMBRE="PDF2PPTX"
 APP="dist/$NOMBRE.app"
 DMG="dist/$NOMBRE.dmg"
 PREPARADO="dist/.dmg-contenido"

@@ -19,6 +19,7 @@ from dialogos import (
 )
 
 
+from motor import pdf_a_pptx as nucleo
 from ventana_comun import VERSION
 
 
@@ -89,8 +90,8 @@ class MenusMixin:
         ayuda.addSeparator()
         ayuda.addAction(
             self._accion(
-                "Acerca de PDF a PPTX",
-                lambda: mostrar_acerca_de(self, VERSION),
+                "Acerca de PDF2PPTX",
+                lambda: mostrar_acerca_de(self, VERSION, nucleo.VERSION),
                 rol=QAction.MenuRole.AboutRole,
             )
         )

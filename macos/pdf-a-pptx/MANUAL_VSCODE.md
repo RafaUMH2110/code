@@ -1,4 +1,4 @@
-# Manual: programar, ejecutar y construir «PDF a PPTX» desde VS Code
+# Manual: programar, ejecutar y construir «PDF2PPTX» desde VS Code
 
 App de escritorio para **macOS** (PySide6/Qt 6) que envuelve el motor de conversión PDF → PowerPoint en una ventana con menús y formulario. Esta carpeta (`macos/pdf-a-pptx/` en el repositorio) es **autocontenida**: lleva su propio `.vscode/`, su copia del motor, sus plantillas y su `.gitignore`. Se abre como proyecto independiente, sin depender de otras apps del repositorio.
 
@@ -79,8 +79,8 @@ Desde la propia app: *Archivo → Preferencias… → Clave de API → Guardar e
 
 | Configuración | Qué hace |
 |---|---|
-| **PDF a PPTX (app)** | Lanza `main.py`, la app de verdad |
-| **PDF a PPTX (sin pantalla, para probar)** | Igual, con `QT_QPA_PLATFORM=offscreen` (sin ventana visible; útil en CI o sin Mac) |
+| **PDF2PPTX (app)** | Lanza `main.py`, la app de verdad |
+| **PDF2PPTX (sin pantalla, para probar)** | Igual, con `QT_QPA_PLATFORM=offscreen` (sin ventana visible; útil en CI o sin Mac) |
 | **Motor: pdf_a_pptx.py (línea de órdenes)** | Lanza el motor directamente con `--help`, para probar la copia de `motor/` |
 
 **Fuera de VS Code:** `./ejecutar.sh` abre la app con ese mismo `.venv` (no crea ni
@@ -114,7 +114,7 @@ VS Code con la app empaquetada.
 ./construir_app.sh
 ```
 
-Esto crea un `.venv` propio, instala las dependencias (las de `requirements.lock` si existe, §1.4) y `pyinstaller`, genera `recursos/icono.icns` a partir de `recursos/icono.png` (si existe), construye `dist/PDF a PPTX.app` con PyInstaller (identificador `es.umh.isa.pdf-a-pptx`, el mismo dominio que usa `ajustes.py` para `QSettings`) y lo firma con firma *ad-hoc* — suficiente para abrirlo en el Mac donde se construyó. Para repartirlo a otros Macs hace falta una cuenta de desarrollador de Apple y notarización (ver `docs/GUIA_APP_MACOS.md`).
+Esto crea un `.venv` propio, instala las dependencias (las de `requirements.lock` si existe, §1.4) y `pyinstaller`, genera `recursos/icono.icns` a partir de `recursos/icono.png` (si existe), construye `dist/PDF2PPTX.app` con PyInstaller (identificador `es.umh.isa.pdf-a-pptx`, el mismo dominio que usa `ajustes.py` para `QSettings`) y lo firma con firma *ad-hoc* — suficiente para abrirlo en el Mac donde se construyó. Para repartirlo a otros Macs hace falta una cuenta de desarrollador de Apple y notarización (ver `docs/GUIA_APP_MACOS.md`).
 
 Las plantillas incorporadas (`motor/plantillas/*.json`) se empaquetan dentro del `.app`; si no encuentra la carpeta configurada en Preferencias, la app sigue funcionando con ellas.
 
@@ -124,8 +124,8 @@ Las plantillas incorporadas (`motor/plantillas/*.json`) se empaquetan dentro del
 
 Un `.app` no se depura con `F5`. Si no arranca o falla algo:
 
-1. Ábrelo desde el terminal para ver el error: `open -W "dist/PDF a PPTX.app" --args` no muestra la consola; mejor ejecuta el binario directamente: `"dist/PDF a PPTX.app/Contents/MacOS/PDF a PPTX"`.
-2. Mira *Consola.app* → busca «PDF a PPTX» en los informes de fallo.
+1. Ábrelo desde el terminal para ver el error: `open -W "dist/PDF2PPTX.app" --args` no muestra la consola; mejor ejecuta el binario directamente: `"dist/PDF2PPTX.app/Contents/MacOS/PDF2PPTX"`.
+2. Mira *Consola.app* → busca «PDF2PPTX» en los informes de fallo.
 3. Clic derecho sobre el `.app` → *Mostrar contenido del paquete* para revisar qué se empaquetó.
 
 ---
@@ -146,19 +146,19 @@ Un `.app` no se depura con `F5`. Si no arranca o falla algo:
 
 ## 11 bis. Llevar la app a otro Mac
 
-`construir_app.sh` deja siempre un **`dist/PDF a PPTX.zip`** hecho con `ditto`, no con `zip`: un `.app` lleva enlaces simbólicos y atributos extendidos que `zip` se come, y la app descomprimida no arranca. Ese `.zip` es lo que se copia.
+`construir_app.sh` deja siempre un **`dist/PDF2PPTX.zip`** hecho con `ditto`, no con `zip`: un `.app` lleva enlaces simbólicos y atributos extendidos que `zip` se come, y la app descomprimida no arranca. Ese `.zip` es lo que se copia.
 
 ## El instalador (.dmg)
 
-Al terminar, `construir_app.sh` lanza `crear_dmg.sh` y deja **`dist/PDF a PPTX.dmg`**: al abrirlo se ven la app y un acceso a *Aplicaciones*, y se instala arrastrando una sobre la otra. Va comprimido y, antes de darlo por bueno, el script lo monta y comprueba que lleva la app y el acceso.
+Al terminar, `construir_app.sh` lanza `crear_dmg.sh` y deja **`dist/PDF2PPTX.dmg`**: al abrirlo se ven la app y un acceso a *Aplicaciones*, y se instala arrastrando una sobre la otra. Va comprimido y, antes de darlo por bueno, el script lo monta y comprueba que lleva la app y el acceso.
 
-Para rehacer solo el `.dmg` sin reconstruir la app: `./crear_dmg.sh` (usa la `dist/PDF a PPTX.app` que ya haya). Hereda la firma de la app y, con las mismas variables de abajo, **firma y notariza también el `.dmg`** (primero la app, luego el instalador). Sin cuenta de desarrollador sale sin firmar, y en otro Mac pasa lo mismo que con el `.zip`: tras arrastrar la app a Aplicaciones, clic derecho → Abrir la primera vez.
+Para rehacer solo el `.dmg` sin reconstruir la app: `./crear_dmg.sh` (usa la `dist/PDF2PPTX.app` que ya haya). Hereda la firma de la app y, con las mismas variables de abajo, **firma y notariza también el `.dmg`** (primero la app, luego el instalador). Sin cuenta de desarrollador sale sin firmar, y en otro Mac pasa lo mismo que con el `.zip`: tras arrastrar la app a Aplicaciones, clic derecho → Abrir la primera vez.
 
 Lo que pasa en el otro Mac depende de cómo esté firmada:
 
 | Cómo se construyó | En el otro Mac |
 |---|---|
-| Por defecto (firma *ad-hoc*) | macOS la bloquea la primera vez. Hay que abrirla con **clic derecho → Abrir** y confirmar, o quitarle la cuarentena: `xattr -dr com.apple.quarantine "/ruta/PDF a PPTX.app"` |
+| Por defecto (firma *ad-hoc*) | macOS la bloquea la primera vez. Hay que abrirla con **clic derecho → Abrir** y confirmar, o quitarle la cuarentena: `xattr -dr com.apple.quarantine "/ruta/PDF2PPTX.app"` |
 | `IDENTIDAD_FIRMA=…` (Developer ID) | Firmada pero sin notarizar: macOS sigue avisando |
 | `IDENTIDAD_FIRMA=…` + `PERFIL_NOTARIZACION=…` | Se abre con doble clic, como cualquier app |
 

@@ -59,6 +59,34 @@ def donde_corre() -> str:
     return "sin entorno virtual"
 
 
+def _formato_de_fecha(momento: datetime) -> str:
+    return f"{momento:%d/%m/%Y %H:%M}"
+
+
+def generada_el() -> str:
+    """
+    Cuándo se generó esta copia de la app, para saber de un vistazo si es la nueva.
+
+    Empaquetada, lo dice el fichero `generada.txt` que `construir_app.sh` mete
+    dentro (la hora del Mac que la construyó). Sin empaquetar no hay «generación»:
+    se da la fecha del último fichero de código modificado, que es lo que se está
+    ejecutando.
+    """
+    if getattr(sys, "frozen", False):
+        base = Path(getattr(sys, "_MEIPASS", "") or Path(sys.executable).parent)
+        try:
+            sello = (base / "generada.txt").read_text(encoding="utf-8").strip()
+            return _formato_de_fecha(datetime.strptime(sello, "%Y-%m-%d %H:%M"))
+        except (OSError, ValueError):
+            return "no consta (la app no trae su fecha de generación)"
+    aqui = Path(__file__).resolve().parent
+    ficheros = [*aqui.glob("*.py"), *(aqui / "motor").glob("*.py")]
+    if not ficheros:
+        return "no consta"
+    ultimo = max(f.stat().st_mtime for f in ficheros)
+    return f"sin empaquetar · código modificado el {_formato_de_fecha(datetime.fromtimestamp(ultimo))}"
+
+
 def entorno_breve() -> str:
     """«Python 3.13.1 · .venv · python-pptx 1.0.2»: la línea que va al registro."""
     version_pptx = _version("pptx") or "no instalado"
@@ -98,10 +126,11 @@ def probar_notas() -> str:
 def texto_diagnostico(version_app: str, registro: str = "", version_motor: str = "?") -> str:
     """El diagnóstico completo, en texto plano."""
     lineas = [
-        "Diagnóstico de PDF a PPTX",
+        "Diagnóstico de PDF2PPTX",
         f"Fecha: {datetime.now():%d/%m/%Y %H:%M:%S}",
         "",
         f"App: {version_app} · motor {version_motor}",
+        f"Generada: {generada_el()}",
         f"Sistema: {platform.platform()}",
         f"Python: {platform.python_version()} ({platform.python_implementation()}) · {donde_corre()}",
         f"Ejecutable: {_sin_usuario(sys.executable)}",

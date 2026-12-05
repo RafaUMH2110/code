@@ -410,7 +410,7 @@ def _revisar_claves() -> None:
         comprobar(sola.etiqueta_clave.text() == "Clave API: ANTHROPIC_API_KEY",
                   f"la barra dice el nombre de la clave ({sola.etiqueta_clave.text()})")
         comprobar("sk-ant" not in sola.etiqueta_clave.text(), "y nunca la clave")
-        comprobar("0001" in sola.etiqueta_clave.toolTip(), "la pista está en el tooltip")
+        comprobar("0001" not in sola.etiqueta_clave.toolTip(), "ni el tooltip enseña el final de la clave")
         comprobar("el entorno" in sola.etiqueta_clave.toolTip(), "y de dónde sale")
         sola.close()
 
@@ -428,7 +428,8 @@ def _revisar_claves() -> None:
         una.combo_clave.setCurrentIndex(1)
         comprobar(una.etiqueta_clave.text() == "Clave API: ANTHROPIC_API_KEY_UMH",
                   f"al cambiarla, la barra se entera ({una.etiqueta_clave.text()})")
-        comprobar("0002" in una.etiqueta_clave.toolTip(), "y el tooltip también")
+        comprobar("ANTHROPIC_API_KEY_UMH" in una.etiqueta_clave.toolTip() and "0002" not in una.etiqueta_clave.toolTip(),
+                  "y el tooltip dice el nombre, sin el final")
         comprobar(una._peticion_base().clave_api.endswith("0002"), "la petición lleva la clave elegida")
         una._guardar_valores()
         una.close()
@@ -1788,7 +1789,7 @@ def _revisar_diagnostico() -> None:
     comprobar("Copiar diagnóstico" in acciones, "está en el menú Ayuda")
     v.copiar_diagnostico()
     pegado = QApplication.clipboard().text()
-    comprobar(pegado.startswith("Diagnóstico de PDF a PPTX") and "Inicio: hoy" in pegado,
+    comprobar(pegado.startswith("Diagnóstico de PDF2PPTX") and "Inicio: hoy" in pegado,
               "al usarlo, el portapapeles lleva el diagnóstico con el registro")
     v.close()
 
@@ -1866,7 +1867,7 @@ def _revisar_ayuda_y_carpetas() -> None:
     comprobar(mod_ventana.VERSION == nucleo.VERSION,
               f"la app y el motor dicen la misma versión ({mod_ventana.VERSION} / {nucleo.VERSION})")
     trabajo = (APP / "trabajador.py").read_text(encoding="utf-8")
-    comprobar("PDF a PPTX {nucleo.VERSION}" in trabajo,
+    comprobar("PDF2PPTX {nucleo.VERSION}" in trabajo,
               "y se escribe en el registro al convertir")
 
     # c) `_abrir_doc`, el de verdad: se intercepta lo que abre el sistema y el
@@ -2194,6 +2195,68 @@ def _revisar_avisos_avanzado_y_notificacion() -> None:
     v2.close()
 
 
+def _revisar_acerca_de_titulo_y_claves() -> None:
+    """«Acerca de» con la fecha de generación, título PDF2PPTX y claves sin su final."""
+    import re
+    import sys
+    import tempfile
+
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    import ajustes as aj_
+    import diagnostico
+    from dialogos import construir_acerca_de
+    from ventana import Ventana
+
+    print("\n29) Acerca de, título PDF2PPTX y claves sin su final")
+
+    # a) La fecha de generación sale del fichero que mete construir_app.sh.
+    carpeta = Path(tempfile.mkdtemp())
+    (carpeta / "generada.txt").write_text("2026-12-05 13:25\n", encoding="utf-8")
+    sys.frozen = True  # type: ignore[attr-defined]
+    sys._MEIPASS = str(carpeta)  # type: ignore[attr-defined]
+    try:
+        comprobar(diagnostico.generada_el() == "05/12/2026 13:25",
+                  f"empaquetada, lee su fecha de generación ({diagnostico.generada_el()})")
+        (carpeta / "generada.txt").unlink()
+        comprobar(diagnostico.generada_el().startswith("no consta"), "y si no la trae, lo dice")
+    finally:
+        del sys.frozen  # type: ignore[attr-defined]
+        del sys._MEIPASS  # type: ignore[attr-defined]
+    sin = diagnostico.generada_el()
+    comprobar(re.search(r"sin empaquetar · código modificado el \d\d/\d\d/\d{4} \d\d:\d\d", sin) is not None,
+              f"sin empaquetar da la fecha del código ({sin})")
+    comprobar("Generada: " in diagnostico.texto_diagnostico("1.0", "", "1.0"), "el diagnóstico también la lleva")
+
+    # b) El diálogo, más ancho y con la fecha a la vista.
+    ajustes = aj_.Ajustes()
+    ajustes.restablecer()
+    v = Ventana(ajustes, Path(tempfile.mkdtemp()))
+    dialogo = construir_acerca_de(v, "1.1.0", "1.2.0")
+    dialogo.show()
+    QApplication.processEvents()
+    textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
+    comprobar("PDF2PPTX 1.1.0" in textos, "el título del diálogo es PDF2PPTX")
+    comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
+              "enseña la fecha y la hora de generación")
+    comprobar("motor 1.2.0" in textos and "Python" in textos, "y de qué copia se trata")
+    comprobar(dialogo.width() >= 640, f"y es más ancho que antes ({dialogo.width()} px)")
+    comprobar(dialogo.windowTitle() == "Acerca de PDF2PPTX", "con título propio en la barra")
+    dialogo.close()
+
+    # c) El nombre de la app, también en la ventana.
+    comprobar(v.windowTitle() == "PDF2PPTX", f"la ventana se llama PDF2PPTX ({v.windowTitle()})")
+
+    # d) Las claves, solo por su nombre.
+    for i in range(v.combo_clave.count()):
+        comprobar("…" not in v.combo_clave.itemText(i) and "·" not in v.combo_clave.itemText(i),
+                  f"el desplegable enseña solo el nombre ({v.combo_clave.itemText(i)})")
+    clave = nucleo.ClaveApi("ANTHROPIC_API_KEY_ARP", "sk-ant-xxxxxxxxxxxxhgAA", "el entorno")
+    comprobar(clave.descripcion == "ANTHROPIC_API_KEY_ARP (el entorno)",
+              f"la descripción no enseña el final ({clave.descripcion})")
+    v.close()
+
+
 _revisar_diagnostico()
 _revisar_interfaz()
 _revisar_dependencias_e_idioma()
@@ -2202,6 +2265,7 @@ _revisar_ayuda_y_carpetas()
 _revisar_carpetas_opcionales()
 _revisar_ranuras_en_hilo_principal()
 _revisar_avisos_avanzado_y_notificacion()
+_revisar_acerca_de_titulo_y_claves()
 
 
 print()

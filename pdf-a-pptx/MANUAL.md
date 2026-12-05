@@ -243,7 +243,7 @@ export ANTHROPIC_PERSONAL_API_KEY=sk-ant-…   # la tuya
 
 | Orden | Qué hace |
 |---|---|
-| `--listar-claves` | Enumera las que hay, con su origen y sus cuatro últimos caracteres |
+| `--listar-claves` | Enumera las que hay, con su nombre y su origen |
 | `--clave UMH` | Usa esa para esta conversión |
 | `--clave UMH --comprobar-clave` | Pregunta a la API si sirve. No gasta tokens |
 
@@ -258,8 +258,7 @@ notarás ninguna diferencia. Cuando hay varias, el informe de la conversión
 anota cuál se ha usado, para que luego cuadren las facturas.
 
 > Las claves no se escriben enteras en ningún sitio: ni en pantalla, ni en el
-> registro, ni en la orden que copia la app. Se identifican por su nombre y sus
-> cuatro últimos caracteres.
+> registro, ni en la orden que copia la app. Se identifican solo por su nombre.
 
 En la app de escritorio esto mismo es un desplegable «Clave» en el grupo
 *Modelo* —que solo aparece si hay más de una— con un botón **Probar** al lado,

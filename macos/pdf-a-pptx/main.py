@@ -78,7 +78,7 @@ def main() -> int:
         pass
 
     aplicacion = QApplication(sys.argv)
-    aplicacion.setApplicationDisplayName("PDF a PPTX")
+    aplicacion.setApplicationDisplayName("PDF2PPTX")
     _traducir_qt(aplicacion)
 
     import ajustes as aj

@@ -1,4 +1,4 @@
-# Manual de «PDF a PPTX»
+# Manual de «PDF2PPTX»
 
 App de escritorio para macOS que convierte un PDF —apuntes, un artículo, unas
 transparencias— en una presentación de PowerPoint redactada, maquetada y con
@@ -89,8 +89,8 @@ estorbaría. El botón **Probar** pregunta a la API si la clave sirve, y no gast
 tokens.
 
 La clave **nunca se enseña entera**: ni en pantalla, ni en el registro, ni en la
-orden que copia *Edición → Copiar la orden equivalente*. Solo se ve su nombre y
-sus cuatro últimos caracteres.
+orden que copia *Edición → Copiar la orden equivalente*. Solo se ve su nombre,
+sin ningún trozo de la clave.
 
 ### 2.3 Arrancarla
 
@@ -767,8 +767,8 @@ pagada. Si te pasa con una app vieja, el guion en JSON está guardado;
 *Archivo → Construir desde un guion…* monta la presentación sin volver a pagar.
 
 **Quiero pasarle la app a otro profesor.**
-Al construirla quedan también un `dist/PDF a PPTX.zip` listo para copiar y un
-`dist/PDF a PPTX.dmg` para instalarla arrastrándola a *Aplicaciones* (§11 bis de
+Al construirla quedan también un `dist/PDF2PPTX.zip` listo para copiar y un
+`dist/PDF2PPTX.dmg` para instalarla arrastrándola a *Aplicaciones* (§11 bis de
 `MANUAL_VSCODE.md`). Dentro de la app van **todas las plantillas y perfiles que tengas ahora**, no solo los
 que vienen con el programa: en el otro Mac tu carpeta de plantillas no existe,
 así que la app usa las que lleva dentro. En ese Mac, la primera vez hay que
@@ -778,10 +778,18 @@ doble clic, hace falta cuenta de desarrollador; está en `MANUAL_VSCODE.md`,
 apartado 11 bis.
 
 **¿Qué versión estoy ejecutando?**
-La primera línea del registro, al empezar cada conversión: `PDF a PPTX 1.1.0`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTX 1.1.0`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.
+
+Más claro aún: *PDF2PPTX → Acerca de PDF2PPTX* enseña **la fecha y la hora en que
+se generó** esa copia (`Generada el …`), junto a las versiones de la app, del
+motor, de Python y de las bibliotecas. Si esa hora es anterior a tu última
+construcción, estás abriendo otra copia. La hora la anota `construir_app.sh` al
+empaquetar; si ejecutas desde el código, el diálogo da la fecha de la última
+modificación. Al renombrar la app a «PDF2PPTX», una copia antigua
+`PDF a PPTX.app` en `~/Applications` **no se borra sola**: bórrala a mano.
 
 **El menú Ayuda dice que no encuentra el manual.**
 Los manuales viajan dentro de la app desde el 4-12-2026. Una app construida

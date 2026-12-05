@@ -174,8 +174,7 @@ y las de un fichero `.env` junto al script. Sin `--clave` se usa
 
 A `--clave` le vale el nombre completo, un sufijo cómodo (`UMH`) o cualquier
 trozo del nombre (`personal`). Las claves **nunca se escriben enteras** en
-pantalla ni en el registro: se muestran por su nombre y sus cuatro últimos
-caracteres, que basta para distinguirlas.
+pantalla ni en el registro: se muestran solo por su nombre.
 
 ## 3 ter. Perfiles de redacción, coste y límites
 
