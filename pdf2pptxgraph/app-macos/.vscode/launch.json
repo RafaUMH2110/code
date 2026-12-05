@@ -1,0 +1,41 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "PDF2PPTXGraph (app)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/main.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "justMyCode": true,
+            "env": {
+                "QT_MAC_WANTS_LAYER": "1"
+            }
+        },
+        {
+            "name": "PDF2PPTXGraph (sin pantalla, para probar)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/main.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "justMyCode": true,
+            "env": {
+                "QT_QPA_PLATFORM": "offscreen"
+            }
+        },
+        {
+            "name": "Motor: pdf_a_pptx.py (línea de órdenes)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/motor/pdf_a_pptx.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "--help"
+            ],
+            "justMyCode": true
+        }
+    ]
+}

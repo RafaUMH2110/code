@@ -1,0 +1,26 @@
+# PDF2PPTXGraph
+
+Conversor de PDF a PowerPoint con la API de Anthropic. Nace como copia de
+[`pdf-a-pptx/`](../pdf-a-pptx/) y [`macos/pdf-a-pptx/`](../macos/pdf-a-pptx/) (diciembre de 2026).
+
+**Las modificaciones y mejoras nuevas se hacen aquí.** Los originales se quedan como están.
+
+| Carpeta | Contenido |
+|---|---|
+| [`app-macos/`](app-macos/) | App de escritorio (PySide6). Ábrela como carpeta raíz en VS Code. [Manual](app-macos/MANUAL_VSCODE.md) |
+| [`cli/`](cli/) | Script de línea de órdenes. [Manual](cli/MANUAL.md) |
+| [`pruebas/`](pruebas/) | Pruebas del motor y de la app, con la API simulada |
+
+El motor está dos veces (`cli/pdf_a_pptx.py` y `app-macos/motor/pdf_a_pptx.py`) y deben ser idénticos.
+
+## Primera vez
+
+```bash
+cd app-macos
+python3 -m venv .venv && .venv/bin/python3 -m pip install -r requirements.txt
+./ejecutar.sh
+```
+
+La app tiene identidad propia (`es.umh.isa.pdf2pptxgraph`), así que convive con PDF2PPTX:
+preferencias, claves del Llavero, historial y caché son independientes. La primera vez hay que
+volver a introducir la clave de API y elegir las carpetas de plantillas y salidas.

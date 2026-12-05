@@ -1,0 +1,61 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Instalar dependencias",
+            "type": "shell",
+            "command": "pip3 install --break-system-packages -r requirements.txt",
+            "problemMatcher": []
+        },
+        {
+            "label": "Probar sin pantalla (QT_QPA_PLATFORM=offscreen)",
+            "type": "shell",
+            "command": "QT_QPA_PLATFORM=offscreen python3 main.py",
+            "problemMatcher": [],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            }
+        },
+        {
+            "label": "Ejecutar las pruebas (motor + app)",
+            "type": "shell",
+            "command": "cd ../pruebas && python3 probar.py && QT_QPA_PLATFORM=offscreen python3 probar_app.py",
+            "problemMatcher": [],
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "Revisar el código (ruff + mypy)",
+            "type": "shell",
+            "command": "ruff check . && mypy && (cd ../cli && ruff check . && mypy)",
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always"
+            }
+        },
+        {
+            "label": "Comprobar que el motor está al día",
+            "type": "shell",
+            "command": "diff -q motor/pdf_a_pptx.py ../cli/pdf_a_pptx.py && echo '✓ El motor coincide con pdf2pptxgraph/pdf_a_pptx.py' || echo '⚠ El motor ha divergido: revisa las diferencias con -u'",
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always"
+            }
+        },
+        {
+            "label": "Construir la app (.app con PyInstaller)",
+            "type": "shell",
+            "command": "./construir_app.sh",
+            "problemMatcher": [],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        }
+    ]
+}

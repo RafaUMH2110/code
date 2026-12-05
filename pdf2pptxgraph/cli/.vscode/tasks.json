@@ -1,0 +1,95 @@
+{
+  // Tareas de VS Code: Terminal → Ejecutar tarea… (o Ctrl/Cmd+Shift+P → «Run Task»).
+  // Útiles cuando no hace falta depurar, solo convertir.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "PDF → PPTX",
+      "type": "shell",
+      "command": "${command:python.interpreterPath}",
+      "args": [
+        "pdf_a_pptx.py",
+        "${input:rutaPdf}",
+        "--modelo",
+        "${input:modelo}",
+        "--effort",
+        "${input:effort}",
+        "--modo",
+        "${input:modo}",
+        "--max-diapositivas",
+        "${input:maxDiapositivas}"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "group": { "kind": "build", "isDefault": true }
+    },
+    {
+      "label": "PDF → PPTX (con figuras del PDF)",
+      "type": "shell",
+      "command": "${command:python.interpreterPath}",
+      "args": ["pdf_a_pptx.py", "${input:rutaPdf}", "--modo", "documento", "--figuras"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+    {
+      "label": "Instalar dependencias",
+      "type": "shell",
+      "command": "${command:python.interpreterPath}",
+      "args": ["-m", "pip", "install", "-r", "requirements.txt"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Ver modelos disponibles",
+      "type": "shell",
+      "command": "${command:python.interpreterPath}",
+      "args": ["pdf_a_pptx.py", "--listar-modelos"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated" }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "rutaPdf",
+      "type": "promptString",
+      "description": "Ruta del PDF a convertir",
+      "default": "apunte.pdf"
+    },
+    {
+      "id": "modelo",
+      "type": "pickString",
+      "description": "Modelo de Anthropic",
+      "default": "claude-sonnet-5",
+      "options": [
+        "claude-sonnet-5",
+        "claude-sonnet-5-5",
+        "claude-opus-5",
+        "claude-opus-5-5",
+        "claude-haiku-5-5"
+      ]
+    },
+    {
+      "id": "effort",
+      "type": "pickString",
+      "description": "Esfuerzo del modelo",
+      "default": "high",
+      "options": ["low", "medium", "high", "xhigh", "max", "modelo"]
+    },
+    {
+      "id": "modo",
+      "type": "pickString",
+      "description": "Cómo leer el PDF",
+      "default": "auto",
+      "options": ["auto", "documento", "texto"]
+    },
+    {
+      "id": "maxDiapositivas",
+      "type": "promptString",
+      "description": "Número máximo de diapositivas",
+      "default": "30"
+    }
+  ]
+}

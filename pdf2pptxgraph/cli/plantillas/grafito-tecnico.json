@@ -1,0 +1,52 @@
+{
+  "nombre": "grafito-tecnico",
+  "descripcion": "Grafito técnico con acento turquesa (Segoe UI): portada y cierre oscuros, pensada para automatización y control",
+  "diapositiva": {
+    "ancho_pulgadas": 13.333,
+    "alto_pulgadas": 7.5,
+    "margen": 0.7
+  },
+  "colores": {
+    "principal": "1B1F24",
+    "acento": "108074",
+    "acento_claro": "6EE7E0",
+    "sobre_oscuro": "9FD8D4",
+    "texto_sobre_oscuro": "E7FAF8",
+    "tarjeta_oscura": "14171B",
+    "tarjeta": "EEF2F2",
+    "banda": "E0F7F4",
+    "texto": "1B1F24",
+    "texto_suave": "5C6670",
+    "fondo": "FFFFFF"
+  },
+  "tipografia": {
+    "titulos": "Segoe UI",
+    "cuerpo": "Segoe UI"
+  },
+  "tamanos": {
+    "titulo_portada": 40,
+    "subtitulo_portada": 18,
+    "kicker": 11,
+    "titulo": 30,
+    "subtitulo": 15,
+    "cuerpo": 19,
+    "cuerpo_minimo": 13,
+    "cita": 26,
+    "banda": 14,
+    "pie": 9
+  },
+  "estilo": {
+    "portada_oscura": true,
+    "cierre_oscuro": true,
+    "kicker": true,
+    "filete": true,
+    "banda_remate": false,
+    "tarjetas_columnas": true,
+    "encabezado_columna": "solido",
+    "numero_diapositiva": true,
+    "vinetas": ["▪", "›", "·"]
+  },
+  "pie": "{titulo} · {asignatura}",
+  "asignatura": "",
+  "base_pptx": null
+}
