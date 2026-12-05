@@ -9,9 +9,17 @@ Conversor de PDF a PowerPoint con la API de Anthropic. Nace como copia de
 |---|---|
 | [`app-macos/`](app-macos/) | App de escritorio (PySide6). Ábrela como carpeta raíz en VS Code. [Manual](app-macos/MANUAL_VSCODE.md) |
 | [`cli/`](cli/) | Script de línea de órdenes. [Manual](cli/MANUAL.md) |
-| [`pruebas/`](pruebas/) | Pruebas del motor y de la app, con la API simulada |
+| [`pruebas/`](pruebas/) | Pruebas del motor y de la app, con la API simulada, y `banco.py`, que mide la calidad de las figuras |
 
 El motor está dos veces (`cli/pdf_a_pptx.py` y `app-macos/motor/pdf_a_pptx.py`) y deben ser idénticos.
+
+## Medir las figuras
+
+```bash
+cd pruebas
+python3 banco.py                      # corpus sintético
+python3 banco.py ~/Documentos/*.pdf   # además, tus PDF (no llama a la API)
+```
 
 ## Primera vez
 

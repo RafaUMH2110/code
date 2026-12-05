@@ -230,8 +230,8 @@ texto y ya está — una miniatura nunca debe impedir montar la presentación.
 ## 9 quater. La galería: el segundo hilo de la app
 
 `galeria.py` es el único sitio, aparte de `trabajador.py`, donde la app lanza un
-`QThread`. El motivo es el mismo: `catalogo_de_figuras()` rasteriza cada región de cada
-página a 200 ppp, y en un PDF de cincuenta páginas eso son varios segundos con la ventana
+`QThread`. El motivo es el mismo: `catalogo_de_figuras()` extrae o rasteriza cada región de cada
+página, y en un PDF de cincuenta páginas eso son varios segundos con la ventana
 congelada si se hace en el hilo de la interfaz.
 
 El patrón es el de siempre —worker `QObject` movido al hilo, señales `progreso`,
@@ -334,7 +334,7 @@ molesto, perder la presentación sería inaceptable.
 
 **El recorte se guarda en proporciones, no en píxeles.** `LienzoRecorte` traduce el
 arrastre del ratón a cuatro números entre 0 y 1 antes de devolverlo. Es imprescindible: la
-miniatura del panel está a 420 px de ancho, la figura real se extrae a 200 ppp, y al
+miniatura del panel está a 420 px de ancho, la figura real es mucho mayor, y al
 reabrir un guion guardado se vuelve a extraer. Un recorte en píxeles de la miniatura
 señalaría otra cosa cada vez.
 

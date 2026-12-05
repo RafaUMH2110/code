@@ -316,12 +316,19 @@ Por eso no se buscan imágenes, sino regiones con contenido gráfico:
    los párrafos enmarcados (mucho texto y cuatro trazos: eso es un cuadro de aviso, no
    una figura).
 3. **Se puntúa** lo que queda —tamaño, si es dibujo o foto, si lleva rótulo «Figura 3: …»,
-   dónde está en la página— y se rasteriza la mejor tal como se ve, a 200 ppp, con su
-   rótulo si lo lleva.
-4. **Se limpia**: se recorta el blanco de alrededor y se descarta lo que salga casi vacío.
+   dónde está en la página— y se elige la mejor.
+4. **Se obtiene la imagen.** Si la figura es una sola imagen incrustada, sin nada dibujado ni
+   escrito encima o al lado, se llevan **sus píxeles originales** (el JPEG tal cual, o PNG con su
+   transparencia); en ese caso el rótulo «Figura N» no va dentro de la imagen. En los demás casos
+   (esquemas, mosaicos, etiquetas, imágenes giradas o recortadas) se re-dibuja la región con la
+   resolución que pide su tamaño en la diapositiva (unos 300 ppp; entre 200 y 600 ppp sobre la
+   página, y como mucho 1.800 px de ancho), se recorta el blanco y se descarta lo casi vacío.
 5. **Se firma** cada figura con una huella visual. Con ella se reconoce el logotipo que
-   aparece en todas las páginas (y no se lleva), y se evita repetir la misma figura en dos
-   diapositivas: la segunda recibe la siguiente mejor, o ninguna.
+   aparece en todas las páginas (y no se lleva). Para no repetir la misma figura en dos
+   diapositivas se compara además punto a punto, de modo que dos ecuaciones que solo cambian
+   en una letra cuentan como distintas: la segunda diapositiva recibe la siguiente mejor, o ninguna.
+
+Sobre una plantilla de fondo oscuro, las figuras transparentes se ponen sobre blanco.
 
 La figura se coloca en una columna cuyo ancho depende de su forma: a una figura vertical
 la limita el alto, así que una columna ancha solo le dejaría aire a los lados y ese ancho
@@ -339,7 +346,8 @@ Los umbrales (resolución, tamaño mínimo, cuánta tinta hace falta…) están 
 Una figura dibujada con trazos (GRAFCET, diagramas de bloques, gráficas) se coloca como
 imagen de mapa de bits: se ve bien, pero se pixela al ampliarla y no se edita. Con
 `--figuras-vectoriales` el script mete además un **SVG** de esa misma región (texto
-convertido en trazos, solo lo que cae dentro del recuadro, unos 20 KB por figura) y deja el
+convertido en trazos, solo lo que cae dentro del recuadro, unos 20 KB por figura; también
+para las ecuaciones) y deja el
 PNG como alternativa para Keynote, Google Slides y versiones antiguas de PowerPoint. En
 PowerPoint 2016 o posterior el SVG se amplía sin perder nitidez y, con *Convertir en forma*,
 se edita. Necesita PyMuPDF; sin él todo va como PNG y no hay error. Las figuras recortadas

@@ -2,7 +2,7 @@
 """
 PDF2PPTXGraph · Punto de entrada de la app.
 
-Última modificación: 05-12-2026 16:43 (hora de España)
+Última modificación: 05-12-2026 17:18 (hora de España)
 
 Para ejecutarla desde VS Code: abre esta carpeta, pulsa F5 (la configuración
 de `.vscode/launch.json` ya apunta aquí) o simplemente:

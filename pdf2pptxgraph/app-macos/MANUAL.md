@@ -186,7 +186,7 @@ Y cuatro casillas:
     que sale, para pegarla tú a mano. La maqueta queda igual.
   - **Esquemas vectoriales también como SVG** (solo con figuras, y no con el
     hueco) — los esquemas dibujados con trazos (GRAFCET, diagramas de bloques,
-    gráficas) se meten además como SVG: en PowerPoint se amplían sin perder
+    gráficas) y las ecuaciones se meten además como SVG: en PowerPoint se amplían sin perder
     nitidez y se pueden editar con «Convertir en forma». La imagen sigue ahí como
     alternativa para Keynote, Google Slides y versiones antiguas. Necesita
     PyMuPDF; sin él, todo va como imagen y no hay error. Una figura recortada o
