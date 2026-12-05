@@ -99,8 +99,9 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--figuras` | no | Lleva la figura de la página de origen a la diapositiva (ver §4 bis) |
 | `--figuras-vectoriales` | no | Implica `--figuras`. Los esquemas vectoriales van además como SVG (con la imagen de alternativa); necesita PyMuPDF |
 | `--figuras-hueco` | no | En vez de la imagen, deja un marco con su forma para pegarla a mano |
-| `--perfil` | — | Perfil de redacción guardado (público, tono, encargo) |
-| `--instrucciones` | — | Encargo libre que se añade al final del prompt |
+| `--perfil` | — | Perfil de redacción guardado (público, tono, instrucciones adicionales) |
+| `--instrucciones` | — | Instrucciones adicionales libres, que se añaden al final del prompt |
+| `--tope-coste` | `0` | Para la conversión entre dos llamadas si el gasto llega a estos dólares (0 = sin tope) |
 | `--listar-perfiles` / `--guardar-perfil` | — | Gestionan los perfiles |
 | `--plantilla` | la incorporada | Plantilla de diseño, por nombre o por ruta |
 | `--listar-plantillas` | — | Muestra las plantillas disponibles y termina |
@@ -178,7 +179,7 @@ pantalla ni en el registro: se muestran solo por su nombre.
 
 ## 3 ter. Perfiles de redacción, coste y límites
 
-**Perfiles.** El público, el tono y el encargo concreto se repiten clase tras
+**Perfiles.** El público, el tono y las instrucciones adicionales se repiten clase tras
 clase. Se guardan con un nombre y se reutilizan:
 
 ```bash
@@ -191,7 +192,7 @@ python pdf_a_pptx.py --listar-perfiles
 python pdf_a_pptx.py apunte.pdf --perfil primero
 ```
 
-El **encargo** (`--instrucciones`) se añade al final del prompt, donde más pesa,
+Las **instrucciones adicionales** (`--instrucciones`) se añaden al final del prompt, donde más pesa,
 y manda sobre las reglas anteriores si algo se contradice. Lo que se escriba en
 la orden tiene preferencia sobre lo guardado en el perfil. Los perfiles son
 ficheros JSON en `perfiles/`, junto a las plantillas.
@@ -599,7 +600,7 @@ de salida, otras figuras: nada de eso se le pide al modelo, así que la caché
 sigue valiendo y la conversión sale a coste cero.
 
 Lo que **sí** la invalida es cualquier cosa que cambie lo que se pide: el
-modelo, el modo, el idioma, el público, el tono, el encargo, los bloques, las
+modelo, el modo, el idioma, el público, el tono, las instrucciones adicionales, los bloques, las
 páginas, el tamaño de lote, el tope de diapositivas, las preguntas… y el propio
 PDF, que entra por su contenido y no por su nombre: renombrarlo no invalida
 nada, editarlo sí.

@@ -976,7 +976,7 @@ sale a **coste cero**. Es lo normal cuando pruebas tres plantillas para ver cuá
 mejor.
 
 Lo que **sí** la invalida es cualquier cosa que cambie lo que se pide: modelo, modo,
-idioma, público, tono, encargo, bloques, páginas, tamaño de lote, tope de diapositivas,
+idioma, público, tono, instrucciones adicionales, bloques, páginas, tamaño de lote, tope de diapositivas,
 preguntas… y el PDF, que entra por su **contenido**: renombrarlo no invalida nada,
 editarlo sí.
 

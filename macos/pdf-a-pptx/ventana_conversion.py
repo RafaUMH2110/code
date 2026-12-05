@@ -32,6 +32,14 @@ from trabajador import Peticion, Trabajador
 from ventana_comun import en_hilo_principal
 
 
+
+def _para_shell(texto: str) -> str:
+    """El texto, dentro de comillas dobles de shell: escapa lo que las rompería."""
+    for caracter in ("\\", '"', "$", "`"):
+        texto = texto.replace(caracter, "\\" + caracter)
+    return texto
+
+
 class ConversionMixin:
     """Lanzar una conversión, seguirla por señales y recoger su resultado."""
 
@@ -68,7 +76,7 @@ class ConversionMixin:
             (self.campo_tono.text().strip(), "--tono"),
         ):
             if texto:
-                partes.append(f'{opcion} "{texto}"')
+                partes.append(f'{opcion} "{_para_shell(texto)}"')
         for casilla, opcion in (
             (self.casilla_notas, "--sin-notas"),
             (self.casilla_indice, "--sin-indice"),
@@ -80,9 +88,12 @@ class ConversionMixin:
             partes.append("--figuras-hueco" if self.casilla_hueco.isChecked() else "--figuras")
             if self.casilla_svg.isChecked() and not self.casilla_hueco.isChecked():
                 partes.append("--figuras-vectoriales")
-        encargo = self.campo_instrucciones.toPlainText().strip()
-        if encargo:
-            partes.append(f'--instrucciones "{encargo}"')
+        instrucciones = self.campo_instrucciones.toPlainText().strip()
+        if instrucciones:
+            partes.append(f'--instrucciones "{_para_shell(instrucciones)}"')
+        tope = float(self.ajustes.obtener("tope_coste"))
+        if tope > 0:
+            partes.append(f"--tope-coste {tope:g}")
         if self.casilla_guion.isChecked():
             partes.append("--guion-salida guion.json")
         return " \\\n  ".join(partes)
@@ -121,6 +132,7 @@ class ConversionMixin:
             figuras_excluidas=set(self.figuras_excluidas),
             figuras_elegidas=dict(self.figuras_elegidas),
             instrucciones=self.campo_instrucciones.toPlainText().strip(),
+            tope_coste=float(self.ajustes.obtener("tope_coste")),
             plantilla=self._plantilla_elegida(),
             color=self.color_elegido,
             contrasena=self.campo_contrasena.text(),
@@ -273,7 +285,13 @@ class ConversionMixin:
         en_hilo_principal(self.trabajador.terminado, self._al_terminar)
         en_hilo_principal(self.trabajador.fallo, self._al_fallar)
         en_hilo_principal(self.trabajador.detenido, self._al_detener)
-        for senal in (self.trabajador.terminado, self.trabajador.fallo, self.trabajador.detenido):
+        en_hilo_principal(self.trabajador.parado_por_coste, self._al_parar_por_coste)
+        for senal in (
+            self.trabajador.terminado,
+            self.trabajador.fallo,
+            self.trabajador.detenido,
+            self.trabajador.parado_por_coste,
+        ):
             senal.connect(self.hilo.quit)
         en_hilo_principal(self.hilo.finished, self._al_acabar_hilo)
         self._marcar("Reanudado" if continuar else "Inicio")
@@ -543,6 +561,18 @@ class ConversionMixin:
         self._al_registrar("■ Cancelado. No se ha escrito ninguna presentación.")
         self._poner_estado(f"Cancelado · tiempo total {total}", "aviso")
         self.statusBar().showMessage("Cancelado", 6000)
+
+    @Slot(str)
+    def _al_parar_por_coste(self, motivo: str) -> None:
+        """Parada por el tope de coste: se explica y se deja claro que lo hecho no se pierde."""
+        self.barra.setVisible(False)
+        total = self._parar_reloj()
+        self._al_registrar("")
+        self._marcar("Fin", total)
+        self._al_registrar(f"■ {motivo}")
+        self._poner_estado(f"Parada por el tope de coste · tiempo total {total}", "aviso")
+        self.statusBar().showMessage("Parada por el tope de coste", 8000)
+        self._notificar("Conversión parada por el tope de coste", motivo[:140])
 
     @Slot()
     def _al_acabar_hilo(self) -> None:

@@ -1537,8 +1537,10 @@ def _revisar_interfaz() -> None:
                     for j in range(contenido.layout().itemAt(i).layout().count())
                     if contenido.layout().itemAt(i).layout().itemAt(j).widget()]
                    for i in range(2)]
-        comprobar(titulos[0] == ["PDF de entrada", "Diseño", "Dónde se guarda"],
-                  f"«Dónde se guarda» va bajo «Diseño» ({titulos[0]})")
+        comprobar(titulos[0] == ["PDF de entrada", "Diseño", "Estructura y extras"],
+                  f"«Estructura y extras» va bajo «Diseño» ({titulos[0]})")
+        comprobar(titulos[1] == ["Modelo", "Contenido", "Dónde se guarda"],
+                  f"y «Contenido» tiene su sitio en la otra columna ({titulos[1]})")
 
         # b) Tiempo aproximado y restante.
         comprobar(v._aproximado(3) == "~5 s" and v._aproximado(40) == "~40 s"
@@ -2195,6 +2197,108 @@ def _revisar_avisos_avanzado_y_notificacion() -> None:
     v2.close()
 
 
+def _revisar_ficha_contenido_perfiles_letra() -> None:
+    """Cuadros de texto de varias líneas, perfiles con opciones, tope de coste y tamaño de letra."""
+    import tempfile
+
+    from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit
+
+    import ajustes as aj_
+    from campo_texto import CampoTexto
+    from dialogos import DialogoPreferencias
+    from ventana import Ventana
+
+    print("\n30) Ficha Contenido, perfiles completos, tope de coste y letra")
+    ajustes = aj_.Ajustes()
+    ajustes.restablecer()
+    v = Ventana(ajustes, Path(tempfile.mkdtemp()))
+    v.resize(*v._tamano_preferido())
+    v.show()
+    QApplication.processEvents()
+
+    # a) Público, tono e instrucciones: varias líneas, ajuste de línea y barra propia.
+    for nombre in ("campo_publico", "campo_tono", "campo_instrucciones"):
+        campo = getattr(v, nombre)
+        comprobar(isinstance(campo, CampoTexto) and isinstance(campo, QPlainTextEdit),
+                  f"{nombre} es un cuadro de varias líneas")
+    comprobar(v.campo_publico.lineWrapMode() == QPlainTextEdit.LineWrapMode.WidgetWidth,
+              "el texto se ajusta al ancho, no se desplaza en una sola línea")
+    altura_linea = v.campo_publico.fontMetrics().lineSpacing()
+    comprobar(v.campo_publico.height() >= altura_linea * 2 and v.campo_instrucciones.height() >= altura_linea * 5,
+              f"con sitio para varias líneas ({v.campo_publico.height()} y {v.campo_instrucciones.height()} px)")
+    v.campo_instrucciones.setPlainText("\n".join(f"Instrucción número {i}" for i in range(40)))
+    QApplication.processEvents()
+    comprobar(v.campo_instrucciones.verticalScrollBar().maximum() > 0,
+              "si el texto no cabe, sale su barra de desplazamiento")
+    v.campo_publico.setText("alumnado\n  de primero")
+    comprobar(v.campo_publico.text() == "alumnado de primero", "el público se lee en una sola línea lógica")
+    etiquetas = [e.text() for e in v.findChildren(QLabel)]
+    comprobar("Instrucciones adicionales:" in etiquetas and not any(e.startswith("Encargo") for e in etiquetas),
+              "«Encargo» ahora es «Instrucciones adicionales»")
+
+    # b) El perfil guarda también plantilla, figuras, repaso y extras.
+    v.casilla_figuras.setChecked(True)
+    v.casilla_svg.setChecked(True)
+    v.casilla_repaso.setChecked(True)
+    v.casilla_guion_clase.setChecked(True)
+    v.casilla_cierre.setChecked(False)
+    opciones = v._opciones_de_perfil()
+    comprobar(opciones["figuras"] is True and opciones["repaso"] is True and opciones["cierre"] is False
+              and opciones["guion_clase"] is True and "plantilla" in opciones, "recoge las opciones del formulario")
+    perfil = nucleo.Perfil(nombre="prueba-completo", publico="x", opciones=opciones)
+    recuperado = nucleo.Perfil.desde_json(perfil.a_json(), "prueba-completo")
+    comprobar(recuperado.opciones == opciones, "van y vuelven por el JSON del perfil sin perder nada")
+    comprobar("opciones" not in nucleo.Perfil(nombre="a", publico="x").a_json(),
+              "un perfil sin opciones se guarda como antes")
+    v.casilla_figuras.setChecked(False)
+    v.casilla_repaso.setChecked(False)
+    v.casilla_guion_clase.setChecked(False)
+    v.casilla_cierre.setChecked(True)
+    faltante = v._aplicar_opciones_de_perfil(recuperado.opciones)
+    comprobar(v.casilla_figuras.isChecked() and v.casilla_repaso.isChecked()
+              and v.casilla_guion_clase.isChecked() and not v.casilla_cierre.isChecked() and not faltante,
+              "al aplicar el perfil el formulario vuelve a como estaba")
+    antes = v.casilla_notas.isChecked()
+    v._aplicar_opciones_de_perfil({})
+    comprobar(v.casilla_notas.isChecked() == antes, "un perfil antiguo, sin opciones, no toca nada")
+    comprobar(v._aplicar_opciones_de_perfil({"plantilla": "no-existe-esta"}) == "no-existe-esta",
+              "si la plantilla del perfil ya no existe, lo dice")
+
+    # c) El tope de coste viaja hasta el motor y aparece en la orden equivalente.
+    ajustes.fijar("tope_coste", 1.5)
+    comprobar(v._peticion_base().tope_coste == 1.5, "el tope de Preferencias llega a la petición")
+    comprobar("--tope-coste 1.5" in v._orden_equivalente(), "y a la orden de terminal equivalente")
+    ajustes.fijar("tope_coste", 0.0)
+    comprobar("--tope-coste" not in v._orden_equivalente(), "sin tope no sale nada")
+    v.campo_instrucciones.setPlainText('Di "hola"\ny $HOME')
+    comprobar('\\"hola\\"' in v._orden_equivalente() and "\\$HOME" in v._orden_equivalente(),
+              "los textos con comillas o $ no rompen la orden de terminal")
+
+    v._t_inicio = time.monotonic()
+    v._al_parar_por_coste("Parada por el tope de coste: llevas 2,00 $ y el tope es de 1,50 $.")
+    comprobar("Parada por el tope de coste" in v.registro.toPlainText()
+              and "Cancelado. No se ha escrito" not in v.registro.toPlainText(),
+              "la parada por el tope se cuenta como tal, no como una cancelación")
+
+    # d) Preferencias: tope y tamaños de letra se guardan y se aplican.
+    dialogo = DialogoPreferencias(v, ajustes, APP)
+    dialogo.tope_coste.setValue(2.0)
+    dialogo.letra_registro.setValue(14)
+    dialogo.letra_formulario.setValue(15)
+    dialogo.guardar()
+    comprobar(float(ajustes.obtener("tope_coste")) == 2.0, "Preferencias guarda el tope de coste")
+    v.aplicar_letras()
+    comprobar(v.registro.font().pointSize() == 14, f"letra del registro ({v.registro.font().pointSize()} pt)")
+    comprobar(v.area_parametros.widget().font().pointSize() == 15,
+              f"letra del formulario ({v.area_parametros.widget().font().pointSize()} pt)")
+    ajustes.fijar("letra_formulario", 0)
+    v.aplicar_letras()
+    comprobar(v.area_parametros.widget().font().pointSize() == QApplication.font().pointSize(),
+              "con 0 vuelve la letra del sistema")
+    ajustes.restablecer()
+    v.close()
+
+
 def _revisar_acerca_de_titulo_y_claves() -> None:
     """«Acerca de» con la fecha de generación, título PDF2PPTX y claves sin su final."""
     import re
@@ -2274,6 +2378,7 @@ _revisar_carpetas_opcionales()
 _revisar_ranuras_en_hilo_principal()
 _revisar_avisos_avanzado_y_notificacion()
 _revisar_acerca_de_titulo_y_claves()
+_revisar_ficha_contenido_perfiles_letra()
 
 
 print()

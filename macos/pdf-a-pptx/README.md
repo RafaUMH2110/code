@@ -32,7 +32,9 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 - Al terminar, una tarjeta resume lo que ha salido (diapositivas, figuras, SVG, coste y tiempo) y agrupa los avisos del motor, que se pueden desplegar y copiar; con la ventana detrás, avisa con el Dock y una notificación del sistema.
 - Esfuerzo, máximo de tokens, páginas por lote y máximo de diapositivas van en una sección «Avanzado» plegable que recuerda su estado.
 - «Ver las figuras…» abre la galería: todas las figuras detectadas con su miniatura, página y puntuación, para descartar las que no sirvan y elegir la buena cuando una página tiene varias. La búsqueda va en su propio hilo, con barra de progreso y botón de parar.
-- Los perfiles de redacción guardan juntos público, tono y encargo, para no reescribirlos en cada clase.
+- Los perfiles de redacción guardan juntos público, tono, instrucciones adicionales y, si quieres, plantilla, figuras, repaso y extras, para pasar de «ARP» a «ARP con figuras» en un clic.
+- Público, tono e instrucciones adicionales son cuadros de varias líneas con barra de desplazamiento; el formulario reparte *Contenido* y *Estructura y extras* en dos grupos.
+- **Tope de coste** (Preferencias → *Valores por defecto*): una conversión se para entre dos llamadas si el gasto llega a X $; lo ya generado queda en la caché. **Tamaño de letra** del registro y del formulario en Preferencias → *Apariencia*.
 - «Bloques…» fija los bloques temáticos antes de generar, tomándolos del índice del PDF o escribiéndolos: el modelo abre una sección por bloque y reparte el contenido entre ellos, en vez de decidirlo lote a lote.
 - Con la casilla «llevar las figuras» busca en cada página de origen esquemas, gráficas, tablas y fotos —incluidos los **dibujos vectoriales**, si está instalado PyMuPDF— y descarta logotipos y cabeceras; o deja un hueco con su forma, si prefieres pegarlas tú. «Esquemas vectoriales también como SVG» añade el dibujo como SVG (nítido al ampliar y editable en PowerPoint) con la imagen de alternativa.
 - Con «Repasar el guion antes de montar», en cuanto el modelo termina se abre el guion diapositiva a diapositiva: editar título, subtítulo, puntos (con su nivel), remate y notas, cambiar el tipo, reordenar, duplicar, borrar o decidir que una no lleve figura. Lo que salga de ahí se monta **sin volver a llamar a la API**.
@@ -67,6 +69,7 @@ pdf-a-pptx/
 ├── ventana_formulario.py    ← construye los paneles del formulario y la columna de trabajo
 ├── ventana_menus.py          ← la barra de menús
 ├── ventana_valores.py       ← guardar y cargar el formulario, color, plantillas
+├── campo_texto.py           ← cuadro de texto de varias líneas (público, tono, instrucciones)
 ├── ventana_perfiles.py       ← perfiles de redacción, claves de API, idioma
 ├── ventana_acciones.py       ← abrir, copiar, carpetas y diálogos
 ├── ventana_prevision.py     ← previsión de coste y tiempo, avisos de coste

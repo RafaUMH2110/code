@@ -67,7 +67,7 @@ POR_DEFECTO: dict[str, Any] = {
     "autor_leyenda": AUTORIA["leyenda"],
     "figuras_hueco": False,  # dejar un marco vacío en vez de la imagen
     "figuras_vectoriales": False,  # los esquemas vectoriales, además, como SVG
-    "instrucciones": "",  # encargo libre que se añade al prompt
+    "instrucciones": "",  # instrucciones adicionales, libres, que se añaden al prompt
     "perfil": "",  # perfil de redacción elegido
     "clave": "",  # nombre de la clave de API elegida; "" = la preferida
     "claves_llavero": [],  # nombres de las claves guardadas en el llavero
@@ -77,6 +77,9 @@ POR_DEFECTO: dict[str, Any] = {
     "avanzado_abierto": False,  # sección «Avanzado» del formulario desplegada
     "aviso_coste": 0.0,  # avisar si una conversión prevé pasar de X $ (0 = nunca)
     "aviso_coste_mes": 0.0,  # avisar si el mes pasaría de X $ (0 = nunca)
+    "tope_coste": 0.0,  # parar la conversión si el gasto llega a X $ (0 = sin tope)
+    "letra_registro": 11,  # tamaño de letra del registro, en puntos
+    "letra_formulario": 0,  # tamaño de letra del formulario; 0 = la del sistema
 }
 
 

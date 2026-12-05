@@ -494,6 +494,33 @@ la decisión sin notificaciones de verdad.
 
 ---
 
+## 9 quindecies. Formulario en dos grupos, cuadros de texto, perfiles completos, tope de coste
+
+- **Cuadros de varias líneas.** Público, tono e instrucciones adicionales usan `CampoTexto`
+  (`campo_texto.py`, un `QPlainTextEdit`) con la misma interfaz que `QLineEdit` (`text()`,
+  `setText()`), así que el resto de la ventana no cambió. Hay que sobreescribir `sizeHint` **y**
+  `minimumSizeHint`: Qt pide 70 px como mínimo a cualquier área de desplazamiento y un cuadro
+  de dos líneas sale de tres. `una_linea_logica` lee los saltos de línea como espacios (público
+  y tono); las instrucciones los conservan. En la orden de terminal, las comillas, `$` y `` ` ``
+  se escapan (`_para_shell`).
+- **Dos grupos.** `_grupos_contenido()` devuelve *Contenido* (idioma, textos, perfil) y
+  *Estructura y extras* (bloques, repaso, además, incluir, figuras). Columnas: PDF de entrada,
+  Diseño, Estructura y extras | Modelo, Contenido, Dónde se guarda. `ANCHO_RUTA` bajó de 300
+  a 220 para que el ancho mínimo del formulario (968 px) no crezca: con «Dónde se guarda» en
+  la columna ancha el mínimo era 1.126 px y salía barra horizontal. La comprobación «el formulario entero
+  cabe en la ventana inicial» vigila que ninguna barra aparezca al abrir.
+- **Perfiles con opciones.** `Perfil.opciones` (dict, opcional) guarda plantilla, figuras, SVG,
+  hueco, repaso, notas, índice, cierre, guion de clase, resumen y preguntas. El motor no lo usa
+  y lo conserva en el JSON; un perfil sin opciones se escribe como antes. Aplicar un perfil solo
+  toca las claves que trae.
+- **Tope de coste.** `Config.tope_coste` (+ `coste_previo` para las colas) lo vigila
+  `comprobar_cancelacion`, que ya se llama antes de cada llamada al modelo. `TopeDeCoste` hereda
+  de `Cancelado` para que todo el motor la respete, pero el `Trabajador` la captura antes y emite
+  `parado_por_coste(str)`, para no contarla como cancelación del usuario. Sin tarifa conocida
+  (modelo desconocido) no se vigila nada.
+- **Tamaño de letra.** `aplicar_letras()` (formulario y registro), desde Preferencias →
+  Apariencia; `letra_formulario` 0 = la del sistema.
+
 ## 10. Pruebas
 
 Las pruebas viven en [`pruebas/`](../pruebas/) (no usan `pytest`: son dos guiones, `probar.py` para el motor y `probar_app.py` para la app). Comparten un cliente de API simulado que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales ni gasto. `crear_pdfs.py` genera los PDF de ejemplo la primera vez (`pruebas/entradas/` y `pruebas/salidas/` no se versionan; hace falta `reportlab`). La tarea **«Ejecutar las pruebas (motor + app)»** las lanza, y en GitHub las ejecuta el flujo `.github/workflows/pdf-a-pptx.yml` en cada PR que toque `pdf-a-pptx/` o `macos/pdf-a-pptx/`: `ruff`, `mypy`, pruebas, `bash -n` de los scripts, que el motor y su copia sean idénticos y la auditoría del repositorio.

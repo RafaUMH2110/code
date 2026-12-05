@@ -10,7 +10,6 @@ from __future__ import annotations
 from PySide6.QtCore import QThread, Qt, Slot
 from PySide6.QtWidgets import (
     QMessageBox,
-    QInputDialog,
 )
 
 import ajustes as aj
@@ -18,10 +17,11 @@ import estilo
 import vocabulario as voc
 from motor import ErrorDeUso
 from motor import pdf_a_pptx as nucleo
+from dialogos import DialogoGuardarPerfil
 from trabajador import ComprobadorClave
 
 
-from ventana_comun import SIN_PERFIL, en_hilo_principal
+from ventana_comun import SIN_PERFIL, SIN_PLANTILLA, en_hilo_principal
 
 
 class PerfilesMixin:
@@ -153,7 +153,7 @@ class PerfilesMixin:
         self.combo_idioma.lineEdit().setFocus()
 
     def _al_elegir_perfil(self, *_) -> None:
-        """Vuelca el perfil elegido en público, tono, idioma y encargo."""
+        """Vuelca el perfil elegido en el formulario: público, tono, idioma, instrucciones y, si las trae, las opciones."""
         if self._cargando:
             return
         nombre = self.combo_perfil.currentText()
@@ -171,29 +171,85 @@ class PerfilesMixin:
         if perfil.tono:
             self.campo_tono.setText(perfil.tono)
         self.campo_instrucciones.setPlainText(perfil.instrucciones)
-        self.statusBar().showMessage(f"Perfil «{nombre}» aplicado", 4000)
+        faltan = self._aplicar_opciones_de_perfil(perfil.opciones)
+        mensaje = f"Perfil «{nombre}» aplicado"
+        if faltan:
+            mensaje += f" · no encuentro la plantilla «{faltan}»"
+        self.statusBar().showMessage(mensaje, 6000)
+
+    def _opciones_de_perfil(self) -> dict[str, object]:
+        """Las opciones del formulario que acompañan a un perfil: plantilla, figuras, repaso y extras."""
+        return {
+            "plantilla": self._plantilla_elegida(),
+            "figuras": self.casilla_figuras.isChecked(),
+            "figuras_hueco": self.casilla_hueco.isChecked(),
+            "figuras_vectoriales": self.casilla_svg.isChecked(),
+            "repaso": self.casilla_repaso.isChecked(),
+            "notas": self.casilla_notas.isChecked(),
+            "indice": self.casilla_indice.isChecked(),
+            "cierre": self.casilla_cierre.isChecked(),
+            "guion_clase": self.casilla_guion_clase.isChecked(),
+            "resumen": self.casilla_resumen.isChecked(),
+            "preguntas": self.spin_preguntas.value(),
+            "preguntas_destino": str(self.combo_preguntas.currentData() or "diapositivas"),
+        }
+
+    def _aplicar_opciones_de_perfil(self, opciones: dict[str, object]) -> str:
+        """
+        Pone en el formulario las opciones guardadas en un perfil.
+
+        Solo se toca lo que el perfil trae: uno antiguo, sin opciones, deja el
+        resto como estaba. Devuelve el nombre de la plantilla si ya no existe.
+        """
+        if not opciones:
+            return ""
+        faltante = ""
+        if "plantilla" in opciones:
+            nombre = str(opciones["plantilla"] or "")
+            indice = self.combo_plantilla.findText(nombre or SIN_PLANTILLA)
+            if indice >= 0:
+                self.combo_plantilla.setCurrentIndex(indice)
+            elif nombre:
+                faltante = nombre
+        casillas = {
+            "figuras": self.casilla_figuras,
+            "figuras_hueco": self.casilla_hueco,
+            "figuras_vectoriales": self.casilla_svg,
+            "repaso": self.casilla_repaso,
+            "notas": self.casilla_notas,
+            "indice": self.casilla_indice,
+            "cierre": self.casilla_cierre,
+            "guion_clase": self.casilla_guion_clase,
+            "resumen": self.casilla_resumen,
+        }
+        # Las figuras primero: de ellas dependen «hueco» y «SVG».
+        for clave in ("figuras", "figuras_hueco", "figuras_vectoriales", "repaso", "notas", "indice",
+                      "cierre", "guion_clase", "resumen"):
+            if clave in opciones:
+                casillas[clave].setChecked(bool(opciones[clave]))
+        if "preguntas" in opciones:
+            self.spin_preguntas.setValue(int(opciones["preguntas"] or 0))  # type: ignore[call-overload]
+        if "preguntas_destino" in opciones:
+            posicion = self.combo_preguntas.findData(str(opciones["preguntas_destino"]))
+            if posicion >= 0:
+                self.combo_preguntas.setCurrentIndex(posicion)
+        return faltante
 
     def guardar_perfil(self) -> None:
-        """Guarda público, tono, idioma y encargo con el nombre que se indique."""
+        """Guarda público, tono, idioma, instrucciones y (si se quiere) las opciones con el nombre que se indique."""
         actual = self.combo_perfil.currentText()
         sugerido = "" if actual == SIN_PERFIL else actual
-        dialogo = QInputDialog(self)
-        dialogo.setWindowTitle("Guardar perfil")
-        dialogo.setLabelText("Nombre del perfil:")
-        dialogo.setTextValue(sugerido)
-        dialogo.setMinimumWidth(460)
-        dialogo.resize(460, dialogo.sizeHint().height())
-        aceptado = dialogo.exec() == QInputDialog.DialogCode.Accepted
-        nombre = dialogo.textValue()
-        if not aceptado or not nombre.strip():
+        dialogo = DialogoGuardarPerfil(self, sugerido)
+        if dialogo.exec() != DialogoGuardarPerfil.DialogCode.Accepted or not dialogo.nombre():
             return
         perfil = nucleo.Perfil(
-            nombre=nombre.strip(),
+            nombre=dialogo.nombre(),
             descripcion=self.campo_publico.text().strip()[:80],
             idioma=self._idioma(),
             publico=self.campo_publico.text().strip(),
             tono=self.campo_tono.text().strip(),
             instrucciones=self.campo_instrucciones.toPlainText().strip(),
+            opciones=self._opciones_de_perfil() if dialogo.con_opciones() else {},
         )
         try:
             nucleo.DIR_PLANTILLAS = self.ajustes.carpeta("carpeta_plantillas")
