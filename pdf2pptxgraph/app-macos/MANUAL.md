@@ -615,6 +615,28 @@ Todas están comprobadas contra el mínimo de contraste de la WCAG. Las tres
 
 ---
 
+## 8 bis. Si el PDF viene de un PowerPoint
+
+Marca **El PDF viene de un PowerPoint** (grupo «PDF de entrada») y pulsa *Convertir*.
+Cada página pasa a ser **una diapositiva con el mismo contenido y colocación**:
+
+- el texto, en cuadros editables, con sus viñetas y el título como título de diapositiva;
+- las tablas, como tablas, y el código, con su sangría;
+- fotos, esquemas, fondos y fórmulas, como imágenes.
+
+No usa la API (no hace falta clave ni cuesta nada), no resume ni reescribe, y no aplica la
+plantilla: por eso se apagan Diseño, Modelo, Contenido y Estructura. Sí valen «Páginas»,
+«Contraseña», la carpeta y el nombre.
+
+Lo que no se puede recuperar desde un PDF: animaciones, transiciones, notas del ponente,
+vídeos y los gráficos o SmartArt como objetos editables. La letra puede variar si en tu
+equipo no está la original. «Ver diapositivas…» no está disponible en este modo: abre la
+presentación.
+
+La casilla no se recuerda al cerrar la aplicación ni vale para «Convertir una carpeta».
+
+---
+
 ## 9. Los tipos de diapositiva
 
 | Tipo | Cuándo lo usa el modelo |

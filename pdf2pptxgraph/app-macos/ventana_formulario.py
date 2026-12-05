@@ -184,9 +184,12 @@ class FormularioMixin:
         # filas. El reparto busca que las dos midan parecido (unos 830 px cada
         # una): «Contenido» creció con los cuadros de texto y es el grupo más alto.
         contenido_g, estructura_g = self._grupos_contenido()
+        diseno_g, modelo_g = self._grupo_diseno(), self._grupo_modelo()
+        # Lo que solo cuenta cuando redacta el modelo: se apaga al copiar un PowerPoint.
+        self.grupos_de_redaccion = (diseno_g, estructura_g, modelo_g, contenido_g)
         for grupos in (
-            (self._grupo_entrada(), self._grupo_diseno(), estructura_g),
-            (self._grupo_modelo(), contenido_g, self._grupo_salida()),
+            (self._grupo_entrada(), diseno_g, estructura_g),
+            (modelo_g, contenido_g, self._grupo_salida()),
         ):
             columna = QVBoxLayout()
             columna.setSpacing(14)
@@ -234,6 +237,15 @@ class FormularioMixin:
         self.campo_contrasena.setEchoMode(QLineEdit.EchoMode.Password)
         self.campo_contrasena.setPlaceholderText("Solo si el PDF está protegido")
         formulario.addRow("Contraseña:", self.campo_contrasena)
+
+        self.casilla_desde_pptx = QCheckBox("El PDF viene de un PowerPoint")
+        self.casilla_desde_pptx.setToolTip(
+            "Cada página pasa a ser una diapositiva con su mismo contenido y colocación:\n"
+            "texto editable, tablas, código e imágenes. No usa la API (no cuesta nada) ni\n"
+            "la plantilla, y no resume ni reescribe."
+        )
+        self.casilla_desde_pptx.toggled.connect(self._al_cambiar_desde_pptx)
+        formulario.addRow(self.casilla_desde_pptx)
 
         grupo.setLayout(formulario)
         return grupo

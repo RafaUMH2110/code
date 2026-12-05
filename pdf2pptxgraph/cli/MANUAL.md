@@ -20,6 +20,7 @@ El [README](README.md) es la referencia breve; este manual explica el día a dí
 9 bis. Llevar las figuras del PDF, verlas y elegirlas
 9 ter. Decidir los bloques temáticos antes de generar
 9 quater. Código, tablas y reparto del contenido
+9 quinquies. PDF que viene de un PowerPoint (`--desde-pptx`)
 10. Los cinco tipos de diapositiva
 11. Editar el guion a mano
 11 bis. Rehacer una diapositiva que no convence
@@ -448,6 +449,19 @@ Límites:
 - Las tablas **sin líneas verticales** (estilo `booktabs`) pueden no detectarse en el PDF;
   en ese caso también depende del modelo.
 - Una diapositiva con código o tabla no lleva figura.
+
+---
+
+## 9 quinquies. PDF que viene de un PowerPoint (`--desde-pptx`)
+
+```bash
+python3 pdf_a_pptx.py clase.pdf --desde-pptx
+```
+
+Copia cada página como una diapositiva: texto editable en su sitio, tablas, código, y el
+resto (fotos, esquemas, fondos, fórmulas) como imágenes. No usa la API ni la plantilla.
+Admite `-o`, `--paginas` y `--contrasena`. No recupera animaciones, notas, vídeos ni
+gráficos o SmartArt editables. Hace falta PyMuPDF.
 
 ---
 

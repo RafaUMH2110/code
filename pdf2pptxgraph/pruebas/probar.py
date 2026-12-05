@@ -3003,6 +3003,32 @@ def prueba_scripts_de_construccion() -> None:
         comprobar(sintaxis.returncode == 0, f"{ruta.name}: la sintaxis es válida ({sintaxis.stderr.strip()})")
 
 
+def prueba_desde_pptx() -> None:
+    """PDF que viene de un PowerPoint: una diapositiva por página, sin API."""
+    print("\n33) PDF que viene de un PowerPoint")
+    from pptx import Presentation
+
+    destino = SALIDAS / "copia.pptx"
+    destino.unlink(missing_ok=True)
+    cfg = app.Config(pdf=ENTRADAS / "codigo.pdf", salida=destino)
+    hecho = app.convertir_desde_pptx(cfg)
+    diapositivas = list(Presentation(str(hecho.salida)).slides)
+    comprobar(hecho.diapositivas == len(diapositivas) == 3, "una diapositiva por página")
+    textos = ["\n".join(f.text_frame.text for f in d.shapes if f.has_text_frame) for d in diapositivas]
+    comprobar("La función acumula el error y satura la integral:" in textos[0], "el texto se conserva")
+    comprobar("            integral = 10  # anti-windup" in textos[0], "el código, con su sangría")
+    titulo = diapositivas[0].shapes.title
+    comprobar(titulo is not None and titulo.text_frame.text == "1. Control PID en Python",
+              "el título va como título")
+    tablas = [f.table for f in diapositivas[2].shapes if f.has_table]
+    comprobar(len(tablas) == 1 and tablas[0].cell(3, 1).text == "1,2 T/L", "la tabla sigue siendo tabla")
+    una = app.convertir_desde_pptx(app.Config(pdf=ENTRADAS / "figuras.pdf", salida=destino, paginas=(2, 2)))
+    comprobar(una.diapositivas == 1 and una.imagenes >= 1, "las imágenes pasan y se respeta el rango")
+    comprobar(una.salida != hecho.salida, "sin sobrescribir")
+    codigo = ejecutar([str(ENTRADAS / "apunte.pdf"), "--desde-pptx", "-o", str(SALIDAS / "copia-cli.pptx")])
+    comprobar(codigo == 0, "y --desde-pptx funciona en la línea de órdenes")
+
+
 def prueba_codigo_y_tablas() -> None:
     """Código y tablas del PDF: detectar, cotejar, repartir y escribir."""
     print("\n32) Código, tablas y reparto del contenido")
@@ -3108,6 +3134,7 @@ if __name__ == "__main__":
     prueba_imagenes_originales()
     prueba_ecuaciones_de_word()
     prueba_codigo_y_tablas()
+    prueba_desde_pptx()
 
     print("\n" + "═" * 70)
     if FALLOS:

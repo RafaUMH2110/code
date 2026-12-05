@@ -2722,6 +2722,32 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     v.close()
 
 
+def _revisar_desde_pptx() -> None:
+    """La casilla «El PDF viene de un PowerPoint»."""
+    print("\n38. PDF que viene de un PowerPoint")
+    import ajustes as aj_
+    from PySide6.QtWidgets import QApplication
+    from ventana import Ventana
+
+    QApplication.instance() or QApplication([])
+    ventana = Ventana(aj_.Ajustes(), APP)
+    ventana.casilla_desde_pptx.setChecked(True)
+    comprobar(not ventana.boton_guion.isEnabled() and not ventana.grupos_de_redaccion[0].isEnabled(),
+              "se apaga lo que solo vale con el modelo")
+    comprobar("sin coste" in ventana.prevision.text(), "y la previsión dice que no cuesta")
+    ventana.casilla_desde_pptx.setChecked(False)
+    comprobar(ventana.boton_guion.isEnabled() and ventana.casilla_repaso.isEnabled(), "al desmarcar, vuelve")
+
+    recibido: list = []
+    trabajador = Trabajador(peticion_base(tarea="copiar", salida=SALIDAS / "copiada.pptx", clave_api=""))
+    trabajador.terminado.connect(recibido.append)
+    trabajador.fallo.connect(recibido.append)
+    trabajador.ejecutar()
+    bien = bool(recibido) and isinstance(recibido[0], dict)
+    comprobar(bien and recibido[0]["salida"].exists() and recibido[0]["diapositivas"] == 5,
+              f"copia las cinco páginas sin clave de API ({recibido})")
+
+
 _revisar_diagnostico()
 _revisar_interfaz()
 _revisar_dependencias_e_idioma()
@@ -2739,6 +2765,7 @@ _revisar_visor_de_diapositivas()
 _revisar_diapositivas_con_libreoffice()
 _revisar_regenerar()
 _revisar_prevision_diapositivas()
+_revisar_desde_pptx()
 _revisar_sello_de_modificacion()
 
 

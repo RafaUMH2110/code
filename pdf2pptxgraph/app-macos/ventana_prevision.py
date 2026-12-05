@@ -21,6 +21,12 @@ class PrevisionMixin:
 
     def _actualizar_prevision(self, *_) -> None:
         """Calcula, sin llamar a la API, lo que previsiblemente va a costar esto."""
+        if self.casilla_desde_pptx.isChecked():
+            self._avisos_coste = []
+            self.boton_ajustar_maximo.setVisible(False)
+            paginas = f"{self._info_pdf.paginas} página(s) · " if self._info_pdf else ""
+            self.prevision.setText(f"{paginas}una diapositiva por página · sin API, sin coste")
+            return
         if self._info_pdf is None:
             self.prevision.setText("")
             self.boton_ajustar_maximo.setVisible(False)

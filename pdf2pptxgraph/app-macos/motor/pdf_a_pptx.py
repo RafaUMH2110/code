@@ -56,6 +56,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Final, Iterable, Sequence, cast
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -69,7 +70,7 @@ try:
     from pptx.dml.color import RGBColor
     from pptx.enum.dml import MSO_LINE
     from pptx.enum.shapes import MSO_SHAPE
-    from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+    from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
     from lxml import etree
     from pptx.opc.constants import RELATIONSHIP_TYPE as RT
     from pptx.opc.package import Part
@@ -3648,13 +3649,53 @@ def limpiar_tabla(crudas: Any) -> list[list[str]]:
     return filas if len(filas) >= 2 and len(utiles) >= 2 else []
 
 
+def _sin_anadidos(pagina: Any, tabla: Any) -> Any:
+    """
+    La tabla sin lo que el detector le haya pegado alrededor.
+
+    Unas cajas o flechas junto a una tabla pueden contarse como parte de ella
+    (filas vacías y columnas de más): se vuelve a buscar en una copia de la página
+    sin los trazos que quedan fuera del primer tramo de filas con texto.
+    """
+    con_texto = [any(str(c or "").strip() for c in fila) for fila in tabla.extract()]
+    modulo = _pymupdf()
+    if True not in con_texto or modulo is None:
+        return tabla
+    inicio = con_texto.index(True)
+    fin = next((i for i in range(inicio, len(con_texto)) if not con_texto[i]), len(con_texto))
+    if True not in con_texto[fin:]:
+        return tabla
+    arriba, abajo = tabla.rows[inicio].bbox[1], tabla.rows[fin - 1].bbox[3]
+    copia = modulo.open()
+    try:
+        copia.insert_pdf(pagina.parent, from_page=pagina.number, to_page=pagina.number)
+        sola = copia[0]
+        marco = sola.rect
+        for fuera in ((0, 0, marco.width, arriba - 10), (0, abajo + 10, marco.width, marco.height)):
+            if fuera[3] > fuera[1]:
+                sola.add_redact_annot(modulo.Rect(fuera), fill=False)
+        sola.apply_redactions(
+            images=modulo.PDF_REDACT_IMAGE_NONE,
+            graphics=modulo.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED,
+        )
+        otras = sola.find_tables().tables
+        if not otras:
+            return tabla
+        mejor = max(otras, key=lambda x: x.row_count * x.col_count)
+        celdas = mejor.extract()
+        filas = [SimpleNamespace(bbox=tuple(f.bbox), cells=list(f.cells)) for f in mejor.rows]
+        return SimpleNamespace(bbox=tuple(mejor.bbox), rows=filas, extract=lambda: celdas)
+    finally:
+        copia.close()
+
+
 def _tablas(pagina: Any, numero: int, ocupado: Sequence[Caja]) -> list[Extracto]:
     buscar = getattr(pagina, "find_tables", None)
     if buscar is None:
         return []
     # PyMuPDF puede escribir recomendaciones por la salida estándar.
     with contextlib.redirect_stdout(io.StringIO()):
-        encontradas = list(buscar().tables)
+        encontradas = [_sin_anadidos(pagina, t) for t in buscar().tables]
     tablas: list[Extracto] = []
     for tabla in encontradas:
         caja: Caja = tuple(float(v) for v in tabla.bbox)  # type: ignore[assignment]
@@ -7468,6 +7509,603 @@ class ConstructorPptx:
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
+# ║ 7 bis. PDF QUE VIENE DE UN POWERPOINT: COPIA DIAPOSITIVA A DIAPOSITIVA    ║
+# ╚═══════════════════════════════════════════════════════════════════════════╝
+#
+# Si el PDF ya es una presentación exportada, no hay nada que resumir: cada
+# página se rehace como una diapositiva, sin llamar a la API. El texto va en
+# cuadros editables en su sitio; las tablas, como tablas; y todo lo dibujado
+# (fotos, esquemas, fondos, fórmulas) como imágenes, renderizadas de una copia
+# de la página a la que antes se le ha quitado el texto ya convertido.
+
+_VINETAS: Final[str] = "•◦▪▫‣–—-●○■□◆◇➢➤➔→⚫✓✔·"
+_FUENTE_FORMULA: Final[re.Pattern[str]] = re.compile(
+    r"math|mtextra|cmmi|cmsy|cmex|msam|msbm|euclid", re.IGNORECASE
+)
+_FUENTES_CONOCIDAS: Final[dict[str, str]] = {
+    "arial": "Arial", "arialnarrow": "Arial Narrow", "calibri": "Calibri",
+    "calibrilight": "Calibri Light", "timesnewroman": "Times New Roman", "times": "Times New Roman",
+    "couriernew": "Courier New", "courier": "Courier New", "segoeui": "Segoe UI",
+    "centurygothic": "Century Gothic", "trebuchet": "Trebuchet MS", "trebuchetms": "Trebuchet MS",
+    "gillsans": "Gill Sans MT", "helvetica": "Arial", "aptos": "Aptos",
+}
+
+
+@dataclass(slots=True)
+class ResultadoCopia:
+    """Lo que ha salido de copiar un PDF que venía de un PowerPoint."""
+
+    salida: Path
+    diapositivas: int
+    imagenes: int
+
+
+@dataclass(slots=True)
+class _Fila:
+    """Un renglón: sus trozos de izquierda a derecha."""
+
+    trozos: list[dict[str, Any]]
+    x0: float
+    x1: float
+    y0: float
+    y1: float
+    base: float
+    tamano: float
+
+
+def _familia(fuente: str) -> str:
+    """«ABCDEF+TimesNewRomanPS-BoldMT» → «Times New Roman»."""
+    nombre = re.split(r"[-,]", fuente.split("+")[-1])[0]
+    nombre = re.sub(r"(PSMT|MT|PS)$", "", nombre) or "Calibri"
+    return _FUENTES_CONOCIDAS.get(nombre.lower(), re.sub(r"(?<=[a-z])(?=[A-Z])", " ", nombre))
+
+
+def _es_vineta(trozo: dict[str, Any]) -> bool:
+    texto = trozo["text"].strip()
+    simbolo = bool(re.search(r"wingdings|symbol", str(trozo["font"]), re.IGNORECASE))
+    return len(texto) == 1 and (texto in _VINETAS or simbolo)
+
+
+def _sin_control(texto: str) -> str:
+    return re.sub(r"[\x00-\x08\x0b-\x1f￾￿]", "", texto.replace("\t", " "))
+
+
+def _dentro(caja: Sequence[float], zona: Sequence[float]) -> bool:
+    x, y = (caja[0] + caja[2]) / 2, (caja[1] + caja[3]) / 2
+    return zona[0] <= x <= zona[2] and zona[1] <= y <= zona[3]
+
+
+def _renglones(pagina: Any, excluidas: Sequence[Caja]) -> tuple[list[_Fila], list[Caja]]:
+    """Renglones que pasan a texto, y cajas de lo escrito que se queda en imagen."""
+    convertibles: list[dict[str, Any]] = []
+    como_imagen: list[Caja] = []
+    for bloque in pagina.get_text("dict").get("blocks", []):
+        for linea in bloque.get("lines", []):
+            trozos = [s for s in linea.get("spans", []) if s.get("text", "").strip()]
+            if not trozos:
+                continue
+            girada = abs(linea.get("dir", (1, 0))[1]) > 0.02
+            formula = any(_FUENTE_FORMULA.search(str(s["font"])) for s in trozos)
+            ilegible = any("�" in s["text"] for s in trozos)
+            if girada or formula or ilegible:
+                como_imagen.append(tuple(linea["bbox"]))
+                continue
+            convertibles.extend(s for s in trozos if not any(_dentro(s["bbox"], z) for z in excluidas))
+
+    convertibles.sort(key=lambda s: (s["origin"][1], s["origin"][0]))
+    grupos: list[list[dict[str, Any]]] = []
+    for trozo in convertibles:
+        if grupos and abs(trozo["origin"][1] - grupos[-1][0]["origin"][1]) <= 0.3 * trozo["size"]:
+            grupos[-1].append(trozo)
+        else:
+            grupos.append([trozo])
+
+    filas: list[_Fila] = []
+    for grupo in grupos:
+        grupo.sort(key=lambda s: s["bbox"][0])
+        tramos = [[grupo[0]]]
+        for trozo in grupo[1:]:
+            previo = tramos[-1][-1]
+            hueco = trozo["bbox"][0] - previo["bbox"][2]
+            # Un hueco grande separa columnas; tras una viñeta es la sangría.
+            if hueco > 2.5 * trozo["size"] and not (len(tramos[-1]) == 1 and _es_vineta(previo)):
+                tramos.append([trozo])
+            else:
+                tramos[-1].append(trozo)
+        for tramo in tramos:
+            principal = max(tramo, key=lambda s: len(s["text"]))
+            filas.append(
+                _Fila(
+                    tramo,
+                    min(s["bbox"][0] for s in tramo),
+                    max(s["bbox"][2] for s in tramo),
+                    min(s["bbox"][1] for s in tramo),
+                    max(s["bbox"][3] for s in tramo),
+                    float(principal["origin"][1]),
+                    float(principal["size"]),
+                )
+            )
+    return filas, como_imagen
+
+
+def _cuadros(filas: Sequence[_Fila]) -> list[list[_Fila]]:
+    """Reúne en un mismo cuadro los renglones seguidos y alineados."""
+    cuadros: list[list[_Fila]] = []
+    for fila in sorted(filas, key=lambda f: (f.base, f.x0)):
+        for cuadro in cuadros:
+            ultima, izquierda = cuadro[-1], min(f.x0 for f in cuadro)
+            salto = fila.base - ultima.base
+            alineada = -2 <= fila.x0 - izquierda <= 5 * fila.tamano or abs(
+                (fila.x0 + fila.x1) - (ultima.x0 + ultima.x1)
+            ) < 4
+            if (
+                0 < salto <= 2.1 * max(fila.tamano, ultima.tamano)
+                and 0.74 <= fila.tamano / ultima.tamano <= 1.35
+                and alineada
+                and fila.x0 < max(f.x1 for f in cuadro)
+            ):
+                cuadro.append(fila)
+                break
+        else:
+            cuadros.append([fila])
+    return cuadros
+
+
+def _sangria_de(fila: _Fila) -> tuple[str, float, list[dict[str, Any]]]:
+    """(viñeta o número, dónde empieza el texto, trozos sin la viñeta)."""
+    primero = fila.trozos[0]
+    texto = primero["text"].strip()
+    if len(fila.trozos) > 1 and (_es_vineta(primero) or re.fullmatch(r"\d{1,2}[.)]", texto)):
+        resto = fila.trozos[1:]
+        return texto, float(resto[0]["bbox"][0]), resto
+    unida = re.match(r"(\s*)([•◦▪▫‣–●■➢✓])\s+", primero["text"])
+    if unida:
+        corto = {**primero, "text": primero["text"][unida.end() :]}
+        # Los espacios de delante son la sangría del nivel.
+        marca_x = fila.x0 + len(unida.group(1)) * fila.tamano * 0.25
+        fila.x0 = marca_x
+        return unida.group(2), marca_x + fila.tamano * 0.8, [corto, *fila.trozos[1:]]
+    return "", fila.x0, fila.trozos
+
+
+def _parrafos_de(cuadro: Sequence[_Fila]) -> list[dict[str, Any]]:
+    """Une los renglones cortados por el ancho; cada viñeta abre un párrafo."""
+    derecha = max(f.x1 for f in cuadro)
+    parrafos: list[dict[str, Any]] = []
+    for fila in cuadro:
+        marca, x_texto, trozos = _sangria_de(fila)
+        previo = parrafos[-1] if parrafos else None
+        if previo is not None and not marca:
+            ultima: _Fila = previo["filas"][-1]
+            palabra = trozos[0]["text"].split()[0] if trozos[0]["text"].split() else ""
+            ancho_palabra = len(palabra) * fila.tamano * 0.5
+            # La continuación empieza bajo el texto o, sin sangría francesa, bajo la viñeta.
+            encaja = abs(x_texto - previo["x_texto"]) < 3 or (
+                bool(previo["marca"]) and previo["x"] - 3 <= x_texto <= previo["x_texto"] + fila.tamano
+            )
+            seguida = (
+                encaja
+                and abs(fila.tamano - ultima.tamano) < 1
+                and ultima.x1 + ancho_palabra >= derecha - fila.tamano
+            )
+            if seguida:
+                previo["filas"].append(fila)
+                previo["lineas"].append(trozos)
+                continue
+        parrafos.append(
+            {"marca": marca, "x": fila.x0, "x_texto": x_texto, "filas": [fila], "lineas": [trozos]}
+        )
+    return parrafos
+
+
+def _vineta_xml(parrafo: Any, marca: str, sangria: float, retroceso: float, fuente: str) -> None:
+    """Viñeta o numeración de PowerPoint, con su sangría francesa."""
+    ppr = parrafo._p.get_or_add_pPr()
+    ppr.set("marL", str(int(Pt(sangria))))
+    ppr.set("indent", str(int(-Pt(retroceso))))
+    if not marca:
+        return
+    numero = re.fullmatch(r"(\d{1,2})([.)])", marca)
+    if numero:
+        auto = etree.SubElement(ppr, qn("a:buAutoNum"))
+        auto.set("type", "arabicPeriod" if numero.group(2) == "." else "arabicParenR")
+        auto.set("startAt", numero.group(1))
+        return
+    # Las viñetas de Wingdings llegan como códigos privados que otra letra no tiene.
+    etree.SubElement(ppr, qn("a:buFont")).set("typeface", "Arial")
+    etree.SubElement(ppr, qn("a:buChar")).set("char", "•" if marca >= "" or marca < "·" else marca)
+
+
+def _escribir_tramo(
+    parrafo: Any, trozo: dict[str, Any], texto: str, escala: float, enlaces: Sequence[tuple[Caja, str]]
+) -> None:
+    if not texto:
+        return
+    tramo = parrafo.add_run()
+    tramo.text = texto
+    letra = tramo.font
+    letra.size = Pt(max(1.0, round(float(trozo["size"]) * escala * 2) / 2))
+    fuente, marcas = str(trozo["font"]), int(trozo.get("flags", 0))
+    letra.name = _familia(fuente)
+    letra.bold = bool(marcas & 16) or "bold" in fuente.lower()
+    letra.italic = bool(marcas & 2) or bool(re.search(r"italic|oblique", fuente, re.IGNORECASE))
+    letra.color.rgb = rgb(f"{int(trozo.get('color', 0)) & 0xFFFFFF:06X}")
+    if marcas & 1:
+        letra._rPr.set("baseline", "30000")
+    for caja, destino in enlaces:
+        if _dentro(trozo["bbox"], caja):
+            tramo.hyperlink.address = destino
+            break
+
+
+class _Copia:
+    """Rehace las páginas de un PDF como diapositivas del mismo tamaño."""
+
+    def __init__(self, cfg: Config, ancho: float, alto: float) -> None:
+        self.cfg = cfg
+        # El tamaño de la página, salvo que no sirva para una presentación.
+        self.base = 1.0 if 360 <= ancho <= 1440 and 270 <= alto <= 1440 else 960.0 / ancho
+        self.ancho, self.alto = ancho * self.base, alto * self.base
+        self.presentacion = Presentation()
+        self.presentacion.slide_width = Pt(self.ancho)
+        self.presentacion.slide_height = Pt(self.alto)
+        self.imagenes = 0
+        self.con_texto = False
+        # Letra original del código y las tablas, leída antes de borrar el texto.
+        self._originales: dict[Caja, list[dict[str, Any]]] = {}
+        self.escala, self.dx, self.dy = self.base, 0.0, 0.0
+
+    def _caja(self, x0: float, y0: float, x1: float, y1: float) -> tuple[Any, Any, Any, Any]:
+        e = self.escala
+        return (
+            Pt(self.dx + x0 * e), Pt(self.dy + y0 * e),
+            Pt(max(1.0, (x1 - x0) * e)), Pt(max(1.0, (y1 - y0) * e)),
+        )
+
+    def pagina(self, modulo: Any, documento: Any, indice: int) -> None:
+        copia = modulo.open()
+        try:
+            copia.insert_pdf(documento, from_page=indice, to_page=indice)
+            self._montar(modulo, copia[0], indice + 1, bool(documento[indice].rotation))
+        finally:
+            copia.close()
+
+    def _montar(self, modulo: Any, pagina: Any, numero: int, girada: bool) -> None:
+        enlaces = [(tuple(x["from"]), str(x["uri"])) for x in pagina.get_links() if x.get("uri")]
+        if girada:
+            pagina.remove_rotation()
+        ancho, alto = float(pagina.rect.width), float(pagina.rect.height)
+        self.escala = min(self.ancho / ancho, self.alto / alto)
+        self.dx = (self.ancho - ancho * self.escala) / 2
+        self.dy = (self.alto - alto * self.escala) / 2
+
+        assert self.cfg.pdf is not None
+        extractos = [] if girada else extractos_de_pagina(self.cfg.pdf, numero, self.cfg.contrasena)
+        tablas = [e for e in extractos if e.tipo == "tabla"]
+        codigos = [e for e in extractos if e.tipo == "codigo"]
+        filas, como_imagen = _renglones(pagina, [e.caja for e in extractos])
+
+        self.con_texto = self.con_texto or bool(filas or extractos)
+
+        # Rectángulos del texto que se va a escribir: se borra de la copia.
+        escritos = [s["bbox"] for f in filas for s in f.trozos]
+        for bloque in pagina.get_text("dict").get("blocks", []):
+            for linea in bloque.get("lines", []):
+                escritos += [
+                    s["bbox"] for s in linea.get("spans", [])
+                    if any(_dentro(s["bbox"], e.caja) for e in extractos)
+                ]
+        celdas = self._celdas(pagina, tablas)
+        self._originales = {e.caja: self._trozos_en(pagina, e.caja) for e in extractos}
+        for x0, y0, x1, y1 in escritos:
+            margen = (y1 - y0) * 0.35
+            pagina.add_redact_annot(
+                modulo.Rect(x0 + 0.5, y0 + margen, max(x0 + 1, x1 - 0.5), y1 - margen), fill=False
+            )
+        if escritos:
+            pagina.apply_redactions(
+                images=modulo.PDF_REDACT_IMAGE_NONE, graphics=modulo.PDF_REDACT_LINE_ART_NONE
+            )
+
+        tiene_titulo = self._elegir_titulo(filas, alto)
+        diseno = self.presentacion.slide_layouts[5 if tiene_titulo else 6]
+        slide = self.presentacion.slides.add_slide(diseno)
+        self._graficos(modulo, pagina, slide, como_imagen, [e.caja for e in tablas])
+        for extracto in tablas:
+            self._tabla(slide, extracto, celdas.get(extracto.caja), pagina)
+        for extracto in codigos:
+            self._codigo(slide, extracto, pagina)
+
+        if tiene_titulo:  # encima de las imágenes, no debajo
+            slide.shapes._spTree.append(slide.shapes.title._element)
+
+        cuadros = _cuadros(filas)
+        titulo = None
+        if tiene_titulo:
+            mayor = max(f.tamano for f in filas)
+            titulo = next(
+                (c for c in cuadros if c[0].y0 < alto * 0.35 and c[0].tamano >= mayor * 0.95), None
+            )
+        if tiene_titulo and titulo is not None:
+            marcador = slide.shapes.title
+            self._texto(marcador.text_frame, titulo, ancho, enlaces)
+            self._colocar(marcador, titulo, ancho)
+        elif tiene_titulo:
+            hueco = slide.shapes.title._element
+            hueco.getparent().remove(hueco)
+        for cuadro in cuadros:
+            if cuadro is titulo:
+                continue
+            forma = slide.shapes.add_textbox(0, 0, Pt(10), Pt(10))
+            self._texto(forma.text_frame, cuadro, ancho, enlaces)
+            self._colocar(forma, cuadro, ancho)
+
+    @staticmethod
+    def _elegir_titulo(filas: Sequence[_Fila], alto: float) -> bool:
+        if not filas:
+            return False
+        mayor = max(f.tamano for f in filas)
+        return any(f.y0 < alto * 0.35 and f.tamano >= mayor * 0.95 for f in filas)
+
+    @staticmethod
+    def _centrado(cuadro: Sequence[_Fila], ancho: float) -> bool:
+        if any(abs((f.x0 + f.x1) / 2 - ancho / 2) > ancho * 0.012 for f in cuadro):
+            return False
+        return min(f.x0 for f in cuadro) > ancho * 0.08
+
+    def _colocar(self, forma: Any, cuadro: Sequence[_Fila], ancho: float) -> None:
+        x0, x1 = min(f.x0 for f in cuadro), max(f.x1 for f in cuadro)
+        # Algo de holgura: la letra del equipo puede ser un poco más ancha.
+        holgura = (x1 - x0) * 0.05 + 4
+        if self._centrado(cuadro, ancho):
+            x0, x1 = max(0.0, x0 - holgura), min(ancho, x1 + holgura)
+        else:
+            x1 = max(x1, min(ancho, x1 + holgura))
+        forma.left, forma.top, forma.width, forma.height = self._caja(
+            x0, cuadro[0].y0, x1, cuadro[-1].y1
+        )
+
+    def _texto(
+        self, marco: Any, cuadro: Sequence[_Fila], ancho: float, enlaces: Sequence[tuple[Any, str]]
+    ) -> None:
+        parrafos = _parrafos_de(cuadro)
+        marco.word_wrap = any(len(p["filas"]) > 1 for p in parrafos)
+        marco.auto_size = MSO_AUTO_SIZE.NONE
+        marco.vertical_anchor = MSO_ANCHOR.TOP
+        marco.margin_left = marco.margin_right = marco.margin_top = marco.margin_bottom = 0
+        centrado = self._centrado(cuadro, ancho)
+        izquierda = min(f.x0 for f in cuadro)
+        previa: _Fila | None = None
+        for i, datos in enumerate(parrafos):
+            parrafo = marco.paragraphs[0] if i == 0 else marco.add_paragraph()
+            parrafo.alignment = PP_ALIGN.CENTER if centrado else PP_ALIGN.LEFT
+            filas: list[_Fila] = datos["filas"]
+            sangria = 0.0 if centrado else (datos["x_texto"] - izquierda) * self.escala
+            retroceso = (datos["x_texto"] - datos["x"]) * self.escala if datos["marca"] else 0.0
+            _vineta_xml(parrafo, datos["marca"], sangria, retroceso, str(filas[0].trozos[0]["font"]))
+            paso = filas[1].base - filas[0].base if len(filas) > 1 else filas[0].tamano * 1.2
+            parrafo.line_spacing = Pt(paso * self.escala)
+            parrafo.space_before = Pt(
+                max(0.0, filas[0].base - previa.base - paso) * self.escala if previa else 0.0
+            )
+            parrafo.space_after = Pt(0)
+            previa = filas[-1]
+            for n, trozos in enumerate(datos["lineas"]):
+                borde: float | None = None
+                for j, trozo in enumerate(trozos):
+                    texto = _sin_control(trozo["text"])
+                    if borde is not None and trozo["bbox"][0] - borde > 0.15 * trozo["size"]:
+                        texto = " " + texto.lstrip()
+                    if j == len(trozos) - 1 and n < len(datos["lineas"]) - 1:
+                        texto = texto.rstrip() + " "
+                    borde = trozo["bbox"][2]
+                    _escribir_tramo(parrafo, trozo, texto, self.escala, enlaces)
+
+    # ── Código y tablas ─────────────────────────────────────────────────────
+
+    @staticmethod
+    def _celdas(pagina: Any, tablas: Sequence[Extracto]) -> dict[Caja, list[float]]:
+        """Bordes verticales de las columnas de cada tabla."""
+        if not tablas:
+            return {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            encontradas = [_sin_anadidos(pagina, t) for t in pagina.find_tables().tables]
+        bordes: dict[Caja, list[float]] = {}
+        for extracto in tablas:
+            for tabla in encontradas:
+                if _solapan(extracto.caja, tuple(tabla.bbox)) < 0.8:
+                    continue
+                for fila in tabla.rows:
+                    if all(fila.cells) and len(fila.cells) == len(extracto.filas[0]):
+                        bordes[extracto.caja] = [c[0] for c in fila.cells] + [fila.cells[-1][2]]
+                        break
+        return bordes
+
+    @staticmethod
+    def _trozos_en(pagina: Any, caja: Caja) -> list[dict[str, Any]]:
+        return [
+            s
+            for b in pagina.get_text("dict", clip=caja).get("blocks", [])
+            for linea in b.get("lines", [])
+            for s in linea.get("spans", [])
+            if s.get("text", "").strip()
+        ]
+
+    def _tabla(self, slide: Any, extracto: Extracto, bordes: list[float] | None, pagina: Any) -> None:
+        filas = extracto.filas
+        columnas = len(filas[0])
+        x0, y0, x1, y1 = extracto.caja
+        bordes = bordes or [x0 + (x1 - x0) * i / columnas for i in range(columnas + 1)]
+        forma = slide.shapes.add_table(len(filas), columnas, *self._caja(x0, y0, x1, y1))
+        tabla = forma.table
+        for c in range(columnas):
+            tabla.columns[c].width = Pt(max(1.0, (bordes[c + 1] - bordes[c]) * self.escala))
+        alto = (y1 - y0) / len(filas)
+        # El color de cada celda se toma de la página, ya sin texto.
+        fondo = pagina.get_pixmap(clip=extracto.caja, dpi=72)
+        trozos = self._originales.get(extracto.caja, [])
+        tamano = sorted(s["size"] for s in trozos)[len(trozos) // 2] if trozos else alto * 0.55
+        for f, fila in enumerate(filas):
+            tabla.rows[f].height = Pt(max(1.0, alto * self.escala))
+            for c, texto in enumerate(fila):
+                px = min(fondo.width - 1, max(0, int(bordes[c] - x0 + 3)))
+                py = min(fondo.height - 1, max(0, int(f * alto + 3)))
+                color = "%02X%02X%02X" % tuple(fondo.pixel(px, py)[:3])
+                celda = tabla.cell(f, c)
+                celda.fill.solid()
+                celda.fill.fore_color.rgb = rgb(color)
+                celda.vertical_anchor = MSO_ANCHOR.MIDDLE
+                celda.margin_left = celda.margin_right = Pt(4)
+                celda.margin_top = celda.margin_bottom = Pt(0)
+                parrafo = celda.text_frame.paragraphs[0]
+                tramo = parrafo.add_run()
+                tramo.text = texto
+                tramo.font.size = Pt(max(6.0, round(tamano * self.escala)))
+                tramo.font.bold = f == 0
+                tramo.font.name = _familia(str(trozos[0]["font"])) if trozos else "Calibri"
+                tramo.font.color.rgb = rgb("FFFFFF" if luminancia(color) < 0.5 else "1A1A1A")
+
+    def _codigo(self, slide: Any, extracto: Extracto, pagina: Any) -> None:
+        trozos = self._originales.get(extracto.caja, [])
+        tamano = sorted(s["size"] for s in trozos)[len(trozos) // 2] if trozos else 10.0
+        x0, y0, x1, y1 = extracto.caja
+        forma = slide.shapes.add_textbox(*self._caja(x0, y0, x1 + (x1 - x0) * 0.05 + 4, y1))
+        marco = forma.text_frame
+        marco.word_wrap = False
+        marco.auto_size = MSO_AUTO_SIZE.NONE
+        marco.margin_left = marco.margin_right = marco.margin_top = marco.margin_bottom = 0
+        lineas = extracto.codigo.split("\n")
+        paso = (y1 - y0) / max(1, len(lineas))
+        # Sobre un fondo oscuro, los colores de resaltado claros.
+        muestra = pagina.get_pixmap(clip=(x0, y0, x0 + 2, y0 + 2), dpi=72).pixel(0, 0)
+        claro = luminancia("%02X%02X%02X" % tuple(muestra[:3])) >= 0.5
+        colores = {
+            "": "1F2328" if claro else "E6E6E6",
+            "clave": "0B5CAD" if claro else "7CC0FF",
+            "cadena": "9A3412" if claro else "F4B183",
+            "comentario": "2F7D32" if claro else "93C98E",
+            "numero": "6D28D9" if claro else "C4A7FF",
+        }
+        for i, linea in enumerate(lineas):
+            parrafo = marco.paragraphs[0] if i == 0 else marco.add_paragraph()
+            parrafo.line_spacing = Pt(paso * self.escala)
+            parrafo.font.size = Pt(max(1.0, round(tamano * self.escala * 2) / 2))
+            for texto, clase in colorear(linea, extracto.lenguaje):
+                tramo = parrafo.add_run()
+                tramo.text = texto
+                tramo.font.size = parrafo.font.size
+                tramo.font.name = FUENTE_CODIGO
+                tramo.font.color.rgb = rgb(colores[clase])
+                tramo.font._rPr.set("noProof", "1")
+
+    # ── Dibujos e imágenes ──────────────────────────────────────────────────
+
+    def _imagen(self, slide: Any, pagina: Any, caja: Sequence[float], dpi: int) -> None:
+        x0, y0, x1, y1 = caja
+        dpi = int(min(dpi, 3000 * 72 / max(1.0, x1 - x0, y1 - y0)))
+        datos = pagina.get_pixmap(clip=caja, dpi=max(36, dpi), alpha=True).tobytes("png")
+        slide.shapes.add_picture(io.BytesIO(datos), *self._caja(x0, y0, x1, y1))
+        self.imagenes += 1
+
+    def _graficos(
+        self, modulo: Any, pagina: Any, slide: Any, como_imagen: Sequence[Caja], tablas: Sequence[Caja]
+    ) -> None:
+        """El fondo de la diapositiva y, agrupado por zonas, todo lo dibujado."""
+        marco = pagina.rect
+        entera = marco.width * marco.height
+        fondo_complejo = False
+        zonas: list[Any] = []
+
+        def anadir(caja: Any) -> None:
+            r = modulo.Rect(caja)
+            r = modulo.Rect(r.x0 - 1, r.y0 - 1, r.x1 + 1, r.y1 + 1) & marco
+            if not r.is_empty and not any(_dentro(tuple(r), t) for t in tablas):
+                zonas.append(r)
+
+        for dibujo in pagina.get_drawings():
+            visible = dibujo["rect"] & marco
+            if visible.width * visible.height >= 0.9 * entera:
+                color = dibujo.get("fill")
+                trazos = [x[0] for x in dibujo["items"]]
+                if color and len(trazos) <= 5 and set(trazos) <= {"re", "qu", "l"}:
+                    relleno = slide.background.fill
+                    relleno.solid()
+                    relleno.fore_color.rgb = rgb("%02X%02X%02X" % tuple(round(c * 255) for c in color[:3]))
+                else:
+                    fondo_complejo = True
+                continue
+            anadir(dibujo["rect"])
+        for imagen in pagina.get_image_info():
+            visible = modulo.Rect(imagen["bbox"]) & marco
+            if visible.width * visible.height >= 0.9 * entera:
+                fondo_complejo = True
+                continue
+            anadir(imagen["bbox"])
+        for caja in como_imagen:
+            anadir(caja)
+
+        unidas: list[Any] = []
+        for zona in zonas:
+            while True:
+                tocada = next((u for u in unidas if u.intersects(zona)), None)
+                if tocada is None:
+                    break
+                unidas.remove(tocada)
+                zona = zona | tocada
+            unidas.append(zona)
+
+        resoluciones = [
+            i["width"] * 72 / max(1.0, i["bbox"][2] - i["bbox"][0]) for i in pagina.get_image_info()
+        ]
+        dpi = int(min(300.0, max([200.0, *resoluciones])))
+        # Un fondo con dibujo, o cientos de piezas sueltas: una sola imagen.
+        if fondo_complejo or len(unidas) > 60:
+            self._imagen(slide, pagina, tuple(marco), dpi)
+            return
+        for zona in sorted(unidas, key=lambda r: (r.y0, r.x0)):
+            if zona.width >= 2.5 or zona.height >= 2.5:
+                self._imagen(slide, pagina, tuple(zona), dpi)
+
+def convertir_desde_pptx(cfg: Config, por_defecto: Path | None = None) -> ResultadoCopia:
+    """
+    Pasa a .pptx un PDF que venía de un PowerPoint: una diapositiva por página.
+
+    No usa la API ni la plantilla: conserva el contenido y su colocación.
+    """
+    if cfg.pdf is None:
+        raise ErrorDeUso("No has elegido ningún PDF.")
+    info = analizar_pdf(cfg.pdf, cfg.contrasena)
+    modulo = _pymupdf()
+    documento = _documento(cfg.pdf, cfg.contrasena)
+    if modulo is None or documento is None:
+        raise ErrorDeUso(
+            "Para copiar las diapositivas hace falta PyMuPDF (python -m pip install pymupdf)."
+        )
+    desde, hasta = cfg.paginas or (1, info.paginas)
+    hasta = min(hasta, documento.page_count)
+    if desde > hasta:
+        raise ErrorDeUso(f"El PDF solo tiene {documento.page_count} páginas.")
+
+    primera = documento[desde - 1].rect
+    copia = _Copia(cfg, float(primera.width), float(primera.height))
+    total = hasta - desde + 1
+    for numero in range(desde, hasta + 1):
+        comprobar_cancelacion(cfg)
+        log.info("→ página %d/%d", numero - desde + 1, total)
+        copia.pagina(modulo, documento, numero - 1)
+    if not copia.con_texto:
+        log.warning("⚠ El PDF apenas tiene texto: las diapositivas serán imágenes, no texto editable.")
+
+    destino = ruta_libre(resolver_salida(cfg.salida, por_defecto or cfg.pdf.with_suffix(".pptx")))
+    try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        copia.presentacion.save(str(destino))
+    except OSError as exc:
+        raise ErrorDeUso(f"No he podido guardar {destino}: {exc}") from exc
+    return ResultadoCopia(destino, total, copia.imagenes)
+
+
+# ╔═══════════════════════════════════════════════════════════════════════════╗
 # ║ 8. GUION EN JSON (para revisar o reconstruir sin gastar tokens)          ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
@@ -8026,6 +8664,11 @@ def _opciones_de_encargo(g: argparse._ArgumentGroup) -> None:
 def _opciones_de_diseno_y_salida(parser: argparse.ArgumentParser) -> None:
     """Plantillas, color, guion JSON y registro."""
     g = parser.add_argument_group("diseño y salida")
+    g.add_argument(
+        "--desde-pptx",
+        action="store_true",
+        help="el PDF viene de un PowerPoint: copiar cada página como diapositiva, sin usar la API",
+    )
     g.add_argument(
         "--plantilla",
         default=PLANTILLA,
@@ -8723,6 +9366,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cfg.plantilla.nombre,
                 args.desde_guion.name,
                 salida.parent,
+            )
+            return 0
+
+        if args.desde_pptx:
+            if cfg.pdf is None:
+                raise ErrorDeUso("--desde-pptx necesita un PDF.")
+            hecho = convertir_desde_pptx(cfg)
+            log.info(
+                "✓ %s · %d diapositivas · %d imágenes · sin usar la API\n  %s",
+                hecho.salida.name, hecho.diapositivas, hecho.imagenes, hecho.salida.parent,
             )
             return 0
 

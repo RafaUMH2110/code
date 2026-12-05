@@ -33,7 +33,8 @@ PATRON_PASO = re.compile(r"^→\s*(.+)$")
 class Peticion:
     """Todo lo que hace falta para una conversión. Lo rellena la ventana."""
 
-    tarea: str = "convertir"  # convertir | guion | desde_guion | crear_plantilla | montar
+    # convertir | guion | desde_guion | crear_plantilla | montar | copiar (PDF de un PowerPoint)
+    tarea: str = "convertir"
     guion_objeto: Any = None  # guion ya en memoria, para «montar» tras repasarlo
     parar_en_guion: bool = False  # devolver el guion para repasarlo antes de montar
     pdf: Path | None = None
@@ -297,6 +298,8 @@ class Trabajador(QObject):
                 resultado = self._crear_plantilla()
             elif self.peticion.tarea == "desde_guion":
                 resultado = self._desde_guion()
+            elif self.peticion.tarea == "copiar":
+                resultado = self._copiar()
             elif self.peticion.tarea == "montar":
                 resultado = self._montar_repasado()
             else:
@@ -429,6 +432,25 @@ class Trabajador(QObject):
             "plantilla": cfg.plantilla.nombre,
             "uso": cfg.contador.resumen(),
             "coste": cfg.contador.coste_escrito(cfg.modelo),
+        }
+
+    def _copiar(self) -> dict[str, Any]:
+        """PDF que viene de un PowerPoint → una diapositiva por página, sin API."""
+        cfg = self._configuracion()
+        if cfg.pdf is None:
+            raise nucleo.ErrorDeUso("No has elegido ningún PDF.")
+        info = nucleo.analizar_pdf(cfg.pdf, cfg.contrasena)
+        desde, hasta = cfg.paginas or (1, info.paginas)
+        self.total = max(1, min(hasta, info.paginas) - desde + 1) + 1
+        self.registro.emit(f"PDF2PPTXGraph {nucleo.VERSION}")
+        self.registro.emit(f"Copiando «{cfg.pdf.name}» diapositiva a diapositiva, sin usar la API")
+        hecho = nucleo.convertir_desde_pptx(cfg)
+        return {
+            "tarea": "copiar",
+            "salida": hecho.salida,
+            "diapositivas": hecho.diapositivas,
+            "uso": "sin llamadas a la API",
+            "coste": "",
         }
 
     def _montar_repasado(self) -> dict[str, Any]:
