@@ -2329,6 +2329,8 @@ def _revisar_visor_de_diapositivas() -> None:
 
     dialogo = DialogoDiapositivas(None, guion, plantilla, "prueba.pptx")
     comprobar(len(dialogo.miniaturas) == 2, "una miniatura por diapositiva")
+    ocupa = {m.height() for m in dialogo.miniaturas}
+    comprobar(len(ocupa) == 1 and min(ocupa) > 130, f"las miniaturas tienen alto propio y no se encogen ({ocupa})")
     dialogo.elegir(1)
     comprobar("Cifra sin respaldo" in dialogo.notas.toPlainText(), "al elegir una se ven sus avisos")
     dialogo.elegir(0)

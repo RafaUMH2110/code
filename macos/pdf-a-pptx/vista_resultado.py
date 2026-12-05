@@ -10,15 +10,17 @@ tablas y la portada no se dibujan.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QFrame,
     QGridLayout,
     QLabel,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -30,30 +32,63 @@ from vista_plantilla import VistaPlantilla
 COLUMNAS = 3
 
 
-class _Miniatura(QPushButton):
-    """Diapositiva en miniatura que se puede pulsar para verla grande."""
+class _Miniatura(QFrame):
+    """Diapositiva en miniatura que se puede pulsar para verla grande.
+
+    Es un `QFrame` y no un `QPushButton` a propósito: un botón no cuenta el
+    tamaño de lo que lleva dentro, así que la cuadrícula lo encogía hasta que
+    el pie se montaba sobre el dibujo.
+    """
+
+    clicked = Signal()
+
+    ALTO_DIBUJO = 118
 
     def __init__(self, plantilla: Plantilla, guion: Guion, indice: int) -> None:
         super().__init__()
         self.indice = indice
-        self.setFlat(True)
-        self.setCheckable(True)
-        self.setAutoDefault(False)
+        self.setObjectName("miniatura")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFrameShape(QFrame.Shape.NoFrame)
         d = guion.diapositivas[indice]
-        self.setToolTip(f"{indice + 1}. {d.titulo}" + (f"\n⚠ {len(d.avisos)} aviso(s)" if d.avisos else ""))
+        marca = " ⚠" if d.avisos else ""
+        texto = f"{indice + 1}. {d.titulo or '(sin título)'}{marca}"
+        self.setToolTip(texto + (f"\n{len(d.avisos)} aviso(s)" if d.avisos else ""))
         caja = QVBoxLayout(self)
-        caja.setContentsMargins(4, 4, 4, 4)
-        caja.setSpacing(2)
-        self.vista = VistaPlantilla(alto=118)
+        caja.setContentsMargins(6, 6, 6, 6)
+        caja.setSpacing(4)
+        self.vista = VistaPlantilla(alto=self.ALTO_DIBUJO)
         self.vista.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.vista.mostrar(plantilla, d, indice + 1)
         caja.addWidget(self.vista)
-        marca = " ⚠" if d.avisos else ""
-        pie = QLabel(f"{indice + 1}. {d.titulo or '(sin título)'}{marca}")
-        pie.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        pie.setWordWrap(False)
-        pie.setMinimumWidth(10)
-        caja.addWidget(pie)
+        self.pie = QLabel()
+        letra = self.pie.font()
+        letra.setPointSizeF(max(8.0, letra.pointSizeF() - 1.5))
+        self.pie.setFont(letra)
+        self.pie.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.pie.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self._texto = texto
+        caja.addWidget(self.pie)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(self.ALTO_DIBUJO + 6 * 2 + 4 + self.pie.sizeHint().height())
+        self.setMinimumWidth(150)
+        self.marcar(False)
+
+    def marcar(self, activa: bool) -> None:
+        """Resalta la miniatura elegida."""
+        borde = "palette(highlight)" if activa else "transparent"
+        self.setStyleSheet(f"QFrame#miniatura {{ border: 2px solid {borde}; border-radius: 6px; }}")
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
+        super().resizeEvent(evento)
+        # El título se recorta al ancho disponible, no se corta ni se desborda.
+        ancho = max(10, self.width() - 16)
+        self.pie.setText(self.pie.fontMetrics().elidedText(self._texto, Qt.TextElideMode.ElideRight, ancho))
+
+    def mousePressEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
+        if evento.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(evento)
 
 
 class DialogoDiapositivas(QDialog):
@@ -83,7 +118,7 @@ class DialogoDiapositivas(QDialog):
         self.miniaturas: list[_Miniatura] = []
         for i in range(len(guion.diapositivas)):
             m = _Miniatura(plantilla, guion, i)
-            m.clicked.connect(lambda _=False, n=i: self.elegir(n))
+            m.clicked.connect(lambda n=i: self.elegir(n))
             self.miniaturas.append(m)
             rejilla.addWidget(m, i // COLUMNAS, i % COLUMNAS)
         for c in range(COLUMNAS):
@@ -111,7 +146,7 @@ class DialogoDiapositivas(QDialog):
     def elegir(self, indice: int) -> None:
         d = self.guion.diapositivas[indice]
         for m in self.miniaturas:
-            m.setChecked(m.indice == indice)
+            m.marcar(m.indice == indice)
         self.grande.mostrar(self.plantilla, d, indice + 1)
         partes = []
         if d.avisos:
