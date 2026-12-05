@@ -704,6 +704,7 @@ def prueba_varias_claves() -> None:
 
         clave = app.elegir_clave("UMH")
         comprobar(clave.pista == "…2222", f"solo enseña los cuatro últimos ({clave.pista})")
+        comprobar(clave.pista not in clave.descripcion, f"la descripción no enseña el final ({clave.descripcion})")
         comprobar(
             clave.valor not in clave.descripcion,
             "la descripción no contiene la clave entera",
@@ -2733,7 +2734,7 @@ def prueba_notas_en_app_de_pyinstaller() -> None:
     ]
     try:
         # El módulo cree vivir en una carpeta que no existe en disco.
-        oxml.__file__ = "/Applications/PDF a PPTX.app/Contents/Frameworks/pptx/oxml/__init__.pyc"
+        oxml.__file__ = "/Applications/PDF2PPTX.app/Contents/Frameworks/pptx/oxml/__init__.pyc"
         propia = Path(__import__("pptx").__file__).resolve().parent / "templates"
         comprobar((propia / "notesMaster.xml").is_file(),
                   "las plantillas SÍ están donde python-pptx las deja (el caso que el atajo ignoraba)")

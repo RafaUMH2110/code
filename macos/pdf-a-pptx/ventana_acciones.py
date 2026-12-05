@@ -70,7 +70,7 @@ class AccionesMixin:
         if ruta.is_file():
             # En macOS esto pone el icono del documento en la barra de título.
             self.setWindowFilePath(str(ruta))
-            self.setWindowTitle(f"PDF a PPTX — {ruta.name}")
+            self.setWindowTitle(f"PDF2PPTX — {ruta.name}")
             self.ajustes.fijar("ultima_carpeta_pdf", str(ruta.parent))
         if not self.campo_nombre.text().strip():
             self.campo_nombre.setText(ruta.with_suffix(".pptx").name)

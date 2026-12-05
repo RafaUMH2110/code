@@ -265,7 +265,7 @@ def carpeta_junto_a_la_app() -> Path:
     """
     if getattr(sys, "frozen", False):
         try:
-            # …/PDF a PPTX.app/Contents/MacOS/PDF a PPTX → la carpeta de arriba
+            # …/PDF2PPTX.app/Contents/MacOS/PDF2PPTX → la carpeta de arriba
             return Path(sys.executable).resolve().parents[3]
         except IndexError:
             return Path(sys.executable).resolve().parent

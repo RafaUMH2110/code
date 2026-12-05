@@ -105,7 +105,7 @@ class Ventana(
         self._guardado.setInterval(600)
         self._guardado.timeout.connect(self._guardar_valores)
 
-        self.setWindowTitle("PDF a PPTX")
+        self.setWindowTitle("PDF2PPTX")
         self.setAcceptDrops(True)
 
         self._construir_interfaz()

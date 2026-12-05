@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Construye "PDF a PPTX.app" con PyInstaller, igual que las demás apps
+# Construye "PDF2PPTX.app" con PyInstaller, igual que las demás apps
 # PySide6 de este repositorio (ver macos/notas-rapidas/app_pyside6).
 #
 # Uso:  chmod +x construir_app.sh && ./construir_app.sh
@@ -73,7 +73,12 @@ echo "Plantillas que irán dentro de la app: $(find "$PREPARADAS" -maxdepth 1 -n
 # Sin comentarios dentro del array de argumentos: según la versión de bash,
 # un «#» ahí dentro puede no tratarse como comentario, y entonces acaba como
 # argumento de pyinstaller.
+# La fecha y la hora de esta construcción: la ventana «Acerca de» la enseña para
+# saber de un vistazo si se está ejecutando la copia nueva.
+date "+%Y-%m-%d %H:%M" > .empaquetado/generada.txt
+
 DATOS=(
+  ".empaquetado/generada.txt:."
   "$PREPARADAS:motor/plantillas"
   "motor/plantillas_pptx:motor/plantillas_pptx"
   "MANUAL.md:."
@@ -97,7 +102,7 @@ if [ "$FALTAN" -ne 0 ]; then
 fi
 
 ARGS=(--noconfirm --clean --windowed
-      --name "PDF a PPTX"
+      --name "PDF2PPTX"
       --osx-bundle-identifier es.umh.isa.pdf-a-pptx)
 for PAR in "${DATOS[@]}"; do
   ARGS+=(--add-data "$PAR")
@@ -149,7 +154,7 @@ pyinstaller "${ARGS[@]}" main.py
 # El perfil se crea una vez con:
 #   xcrun notarytool store-credentials mi-perfil --apple-id … --team-id … \
 #         --password <contraseña de aplicación>
-APP="dist/PDF a PPTX.app"
+APP="dist/PDF2PPTX.app"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Comprobar lo que ha acabado DENTRO del .app
@@ -202,7 +207,7 @@ echo "Listo: $APP"
 # Si ya hay una copia instalada, hay que sustituirla: construir deja la nueva en
 # dist/, y quien abre la app desde el Launchpad sigue ejecutando la vieja. Es
 # fácil creer que un arreglo no ha funcionado cuando lo que pasa es esto.
-INSTALADA="$HOME/Applications/PDF a PPTX.app"
+INSTALADA="$HOME/Applications/PDF2PPTX.app"
 if [ -d "$INSTALADA" ]; then
   echo
   echo "Ya tienes una copia en $INSTALADA."
@@ -230,7 +235,7 @@ fi
 # Se empaqueta con `ditto`, no con `zip`: un .app lleva enlaces simbólicos y
 # atributos que `zip` se come, y al descomprimirlo en el otro Mac la app no
 # arranca.
-PAQUETE="dist/PDF a PPTX.zip"
+PAQUETE="dist/PDF2PPTX.zip"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$PAQUETE"
 echo "Para copiar a otro Mac: $PAQUETE"
 
@@ -255,7 +260,7 @@ else
   echo
   echo "Firma ad-hoc. En otro Mac, macOS la bloqueará la primera vez; ahí hay que:"
   echo "  · abrirla con clic derecho → Abrir, y confirmar; o bien"
-  echo "  · quitarle la cuarentena:  xattr -dr com.apple.quarantine \"/ruta/PDF a PPTX.app\""
+  echo "  · quitarle la cuarentena:  xattr -dr com.apple.quarantine \"/ruta/PDF2PPTX.app\""
   echo "Para que se abra con doble clic hace falta cuenta de desarrollador de"
   echo "Apple: IDENTIDAD_FIRMA=… PERFIL_NOTARIZACION=… ./construir_app.sh"
 fi

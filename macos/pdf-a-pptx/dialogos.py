@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFileDialog,
+    QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -317,7 +318,7 @@ class DialogoPreferencias(QDialog):
                 "La primera es la que se usa si no eliges otra."
             )
             filas = "<br>".join(
-                f"&nbsp;&nbsp;<b>{c.nombre}</b> — {c.origen} · {c.pista}" for c in disponibles
+                f"&nbsp;&nbsp;<b>{c.nombre}</b> — {c.origen}" for c in disponibles
             )
             self.lista_claves.setText(filas)
         else:
@@ -712,16 +713,74 @@ class DialogoBloques(QDialog):
         return [linea.strip() for linea in self.campo.toPlainText().splitlines() if linea.strip()]
 
 
-def mostrar_acerca_de(padre, version: str) -> None:
-    """Ventana «Acerca de», con los créditos de siempre."""
-    QMessageBox.about(
-        padre,
-        "Acerca de PDF a PPTX",
-        f"""<h3>PDF a PPTX {version}</h3>
-<p>Convierte un PDF en una presentación de PowerPoint con la API de Anthropic.</p>
-<p>Rafael Puerto<br>
+def mostrar_acerca_de(padre, version: str, motor: str = "") -> None:
+    """«Acerca de»: los créditos de siempre y, debajo, de qué copia se trata."""
+    construir_acerca_de(padre, version, motor).exec()
+
+
+def construir_acerca_de(padre, version: str, motor: str = "") -> QDialog:
+    """El diálogo, sin abrirlo (así se puede probar)."""
+    import platform
+
+    import diagnostico
+
+    dialogo = QDialog(padre)
+    dialogo.setWindowTitle("Acerca de PDF2PPTX")
+    dialogo.setMinimumWidth(640)
+    caja = QVBoxLayout(dialogo)
+    caja.setContentsMargins(28, 24, 28, 20)
+    caja.setSpacing(16)
+
+    cabecera = QHBoxLayout()
+    cabecera.setSpacing(20)
+    icono = QLabel()
+    pixmap = padre.windowIcon().pixmap(112, 112) if padre is not None else None
+    if pixmap is not None and not pixmap.isNull():
+        icono.setPixmap(pixmap)
+    icono.setAlignment(Qt.AlignmentFlag.AlignTop)
+    cabecera.addWidget(icono)
+
+    texto = QLabel(
+        f"""<div style="font-size:22px"><b>PDF2PPTX {version}</b></div>
+<p style="font-size:14px">Convierte un PDF en una presentación de PowerPoint con la API de Anthropic.</p>
+<p style="font-size:14px">Rafael Puerto<br>
 Departamento de Ingeniería de Sistemas y Automática<br>
 Universidad Miguel Hernández de Elche<br>
 <a href="mailto:r.puerto@umh.es">r.puerto@umh.es</a></p>
-<p style="color:gray"><i>Generado con IA · Revisado por el autor</i></p>""",
+<p style="font-size:13px; color:gray"><i>Generado con IA · Revisado por el autor</i></p>"""
     )
+    texto.setTextFormat(Qt.TextFormat.RichText)
+    texto.setWordWrap(True)
+    texto.setOpenExternalLinks(True)
+    texto.setAlignment(Qt.AlignmentFlag.AlignTop)
+    cabecera.addWidget(texto, 1)
+    caja.addLayout(cabecera)
+
+    filas = [
+        ("Generada el", diagnostico.generada_el()),
+        ("Versión de la app", f"{version}" + (f" · motor {motor}" if motor else "")),
+        ("Python", f"{platform.python_version()} · {diagnostico.donde_corre()}"),
+        ("python-pptx", diagnostico._version("pptx") or "no instalado"),
+        ("PySide6", diagnostico._version("PySide6") or "no instalado"),
+        ("Sistema", platform.platform()),
+    ]
+    detalle = QFormLayout()
+    detalle.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+    detalle.setHorizontalSpacing(16)
+    detalle.setVerticalSpacing(6)
+    for etiqueta, valor in filas:
+        titulo = QLabel(f"{etiqueta}:")
+        estilo.atenuar(titulo)
+        contenido = QLabel(valor)
+        contenido.setWordWrap(True)
+        contenido.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        if etiqueta == "Generada el":
+            contenido.setText(f"<b>{valor}</b>")
+        detalle.addRow(titulo, contenido)
+    caja.addLayout(detalle)
+
+    botones = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+    botones.button(QDialogButtonBox.StandardButton.Ok).setText("Aceptar")
+    botones.accepted.connect(dialogo.accept)
+    caja.addWidget(botones)
+    return dialogo

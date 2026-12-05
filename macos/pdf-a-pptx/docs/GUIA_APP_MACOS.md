@@ -1,4 +1,4 @@
-# Guía técnica: arquitectura de la app «PDF a PPTX»
+# Guía técnica: arquitectura de la app «PDF2PPTX»
 
 Documento para quien vaya a modificar la app, no para usarla (eso es [`MANUAL_VSCODE.md`](../MANUAL_VSCODE.md)).
 
@@ -82,7 +82,7 @@ Dos detalles que cuestan un rato de depuración si se olvidan:
 
 Y la regla de siempre: una clave **nunca** se escribe entera en el registro, en
 la interfaz ni en la orden que copia «Copiar la orden equivalente». Se
-identifica por su nombre y sus cuatro últimos caracteres.
+identifica solo por su nombre: no se enseña ningún trozo de ella.
 
 ---
 

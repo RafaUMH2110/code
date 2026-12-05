@@ -2,7 +2,7 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "PDF a PPTX (app)",
+            "name": "PDF2PPTX (app)",
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/main.py",
@@ -14,7 +14,7 @@
             }
         },
         {
-            "name": "PDF a PPTX (sin pantalla, para probar)",
+            "name": "PDF2PPTX (sin pantalla, para probar)",
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/main.py",

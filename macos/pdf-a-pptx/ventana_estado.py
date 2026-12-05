@@ -166,11 +166,10 @@ class EstadoMixin:
         clave, ficha = aj.clave_elegida(self.carpeta_app, self._clave_elegida())
         if clave and ficha is not None:
             # Solo el nombre: es lo que identifica la clave de un vistazo. De
-            # dónde sale y sus cuatro últimos caracteres, en el tooltip, que es
-            # donde se miran cuando algo no cuadra.
+            # dónde sale, en el tooltip. Nunca se enseña el final de la clave.
             self.etiqueta_clave.setText(f"Clave API: {ficha.etiqueta}")
             self.etiqueta_clave.setToolTip(
-                f"{ficha.nombre}\nEstá en {ficha.origen} · termina en {ficha.pista}\n"
+                f"{ficha.nombre}\nEstá en {ficha.origen}\n"
                 "La cuenta que paga la conversión. Se elige en «Modelo → Clave»."
             )
             estilo.atenuar(self.etiqueta_clave)

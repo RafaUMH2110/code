@@ -352,7 +352,7 @@ class Trabajador(QObject):
         # Un paso por lote, uno para el marco y otro para el montaje.
         self.total = len(lotes) + 2
         self.registro.emit(
-            f"PDF a PPTX {nucleo.VERSION}"
+            f"PDF2PPTX {nucleo.VERSION}"
             + ("  (empaquetada)" if getattr(sys, "frozen", False) else "")
         )
         self.registro.emit(self._entorno())

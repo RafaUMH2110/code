@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Arranca PDF a PPTX con el entorno virtual del propio proyecto (.venv), el mismo
+# Arranca PDF2PPTX con el entorno virtual del propio proyecto (.venv), el mismo
 # que usa VS Code (ver .vscode/settings.json: python.defaultInterpreterPath).
 #
 #   ./ejecutar.sh              abre la app

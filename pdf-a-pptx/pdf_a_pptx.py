@@ -773,7 +773,7 @@ class ClaveApi:
 
     @property
     def pista(self) -> str:
-        """Los cuatro últimos caracteres: para distinguirlas sin enseñarlas."""
+        """Los cuatro últimos caracteres. Ya no se enseña en ninguna parte; queda para quien lo use."""
         return f"…{self.valor[-4:]}" if len(self.valor) >= 4 else "…"
 
     @property
@@ -789,7 +789,7 @@ class ClaveApi:
 
     @property
     def descripcion(self) -> str:
-        return f"{self.nombre} ({self.origen} · {self.pista})"
+        return f"{self.nombre} ({self.origen})"
 
 
 # Claves que añade quien use el módulo (la app de escritorio, con el llavero).
@@ -875,7 +875,7 @@ def elegir_clave(nombre: str = "") -> ClaveApi:
         if elegida is not None:
             return elegida
 
-    lista = "\n".join(f"   · {c.nombre}  ({c.origen} · {c.pista})" for c in disponibles)
+    lista = "\n".join(f"   · {c.nombre}  ({c.origen})" for c in disponibles)
     raise ErrorDeUso(f"No encuentro ninguna clave que se llame «{nombre}».\nDisponibles:\n{lista}")
 
 
@@ -1145,7 +1145,7 @@ def comprobar_clave(clave: str) -> tuple[bool, str]:
         return False, f"{elegida.nombre}: {type(exc).__name__}: {exc}"
     cuantos = len(getattr(modelos, "data", []) or [])
     detalle = "y ve modelos disponibles" if cuantos else "aunque no ha devuelto modelos"
-    return True, f"{elegida.nombre} ({elegida.pista}) funciona {detalle}."
+    return True, f"{elegida.nombre} funciona {detalle}."
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
@@ -6234,7 +6234,7 @@ def listar_claves() -> int:
     print("\nClaves de API disponibles (--clave <nombre o sufijo>):\n")
     for posicion, clave in enumerate(disponibles):
         marca = " ← la que se usa si no eliges" if posicion == 0 else ""
-        print(f"  {clave.nombre:34} {clave.origen:20} {clave.pista}{marca}")
+        print(f"  {clave.nombre:34} {clave.origen}{marca}")
     print(
         "\nEjemplos:\n"
         "  python pdf_a_pptx.py apunte.pdf --clave UMH\n"
@@ -6389,7 +6389,7 @@ def menu_interactivo(cfg: Config) -> Config:
     if len(claves) > 1:
         cfg.clave = elegir_de_lista(
             "Clave de API (qué cuenta paga esta conversión):",
-            [f"{c.nombre}  — {c.origen} · {c.pista}" for c in claves],
+            [f"{c.nombre}  — {c.origen}" for c in claves],
             0,
         ).split("  —")[0].strip()
 
