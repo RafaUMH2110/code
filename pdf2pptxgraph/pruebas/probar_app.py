@@ -2346,6 +2346,57 @@ def _revisar_visor_de_diapositivas() -> None:
     v.close()
 
 
+def _revisar_diapositivas_con_libreoffice() -> None:
+    """Test 32 bis: en Linux con LibreOffice se ven las diapositivas reales del .pptx."""
+    print("\n32 bis. Diapositivas dibujadas por LibreOffice")
+    import tempfile
+    import time
+
+    import render_libreoffice
+    from vista_resultado import DialogoDiapositivas
+
+    original = render_libreoffice.sys.platform
+    render_libreoffice.sys = type("S", (), {"platform": "darwin"})  # type: ignore[assignment]
+    comprobar(render_libreoffice.buscar_soffice() is None, "fuera de Linux no se usa LibreOffice")
+    render_libreoffice.sys = sys
+    comprobar(sys.platform == original, "y la plataforma queda como estaba")
+
+    guion = nucleo.Guion(titulo="Prueba", diapositivas=[
+        nucleo.Diapositiva(titulo="Primera", notas="Nota larga", pagina=3),
+        nucleo.Diapositiva(titulo="Segunda", avisos=["Cifra sin respaldo"]),
+    ])
+    plantilla = nucleo.Plantilla()
+    with tempfile.TemporaryDirectory() as temporal:
+        cfg = nucleo.Config(plantilla=plantilla, notas=True, indice=True, cierre=True)
+        constructor = nucleo.ConstructorPptx(cfg)
+        constructor.construir(guion)
+        pptx = constructor.guardar(Path(temporal) / "con espacios y ñ.pptx")
+
+        if render_libreoffice.disponible() is None:
+            print("  (sin LibreOffice: no se prueba el dibujo real)")
+            return
+        dialogo = DialogoDiapositivas(None, guion, plantilla, pptx.name, pptx)
+        limite = time.monotonic() + 120
+        while not dialogo.imagenes and time.monotonic() < limite:
+            QApplication.processEvents()
+            time.sleep(0.05)
+        comprobar(len(dialogo.miniaturas) > 2 and len(dialogo.imagenes) == len(dialogo.miniaturas),
+                  f"una imagen por diapositiva, portada incluida ({len(dialogo.imagenes)})")
+        textos = []
+        for i in range(len(dialogo.miniaturas)):
+            dialogo.elegir(i)
+            textos.append(dialogo.notas.toPlainText())
+        comprobar(any("Nota larga" in t and "Página del PDF: 3" in t for t in textos), "con sus notas y página")
+        comprobar(any("Cifra sin respaldo" in t for t in textos), "y sus avisos en su diapositiva")
+        dialogo.close()
+
+        roto = Path(temporal) / "roto.pptx"
+        roto.write_bytes(b"no es un pptx")
+        dialogo = DialogoDiapositivas(None, guion, plantilla, roto.name, roto)
+        dialogo.reject()  # cerrar a media conversión no debe fallar
+        comprobar(not dialogo.imagenes, "al cerrar antes de tiempo se cancela")
+
+
 def _revisar_regenerar() -> None:
     """Test 33: «Regenerar» lanza la conversión marcada como limpia."""
     print("\n33. Botón Regenerar")
@@ -2685,6 +2736,7 @@ _revisar_crear_dmg()
 _revisar_instalacion_en_applications()
 _revisar_linux()
 _revisar_visor_de_diapositivas()
+_revisar_diapositivas_con_libreoffice()
 _revisar_regenerar()
 _revisar_prevision_diapositivas()
 _revisar_sello_de_modificacion()

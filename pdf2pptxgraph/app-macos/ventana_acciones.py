@@ -298,7 +298,7 @@ class AccionesMixin:
 
         guion, plantilla = vista
         nombre = self.ultima_salida.name if self.ultima_salida else ""
-        DialogoDiapositivas(self, guion, plantilla, nombre).exec()
+        DialogoDiapositivas(self, guion, plantilla, nombre, self.ultima_salida).exec()
 
     def mostrar_en_finder(self) -> None:
         if not (self.ultima_salida and self.ultima_salida.is_file()):

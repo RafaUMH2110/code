@@ -322,7 +322,9 @@ dibujadas con los colores y la tipografía de la plantilla y con el texto real d
 cada diapositiva; al pulsar una se ve en grande, con sus notas del ponente, su
 página del PDF y los avisos de verificación (⚠). Es una vista **aproximada**: no
 incluye figuras, tablas ni la portada, y no usa PowerPoint. Sirve para ver el
-reparto del contenido y los títulos; el resultado exacto es el `.pptx`.
+reparto del contenido y los títulos; el resultado exacto es el `.pptx`. En Linux con
+LibreOffice se ven además las diapositivas reales
+(ver [MANUAL_LINUX.md](../app-linux/MANUAL_LINUX.md)).
 
 ---
 

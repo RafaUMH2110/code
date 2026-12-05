@@ -43,6 +43,7 @@ Installed-Size: $(du -sk "$RAIZ" | cut -f1)
 Maintainer: $MANTENEDOR
 Depends: libegl1, libgl1, libfontconfig1, libdbus-1-3, libglib2.0-0t64 | libglib2.0-0, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, xdg-utils
 Recommends: libsecret-tools, gnome-keyring | kwalletmanager
+Suggests: libreoffice-impress, fonts-crosextra-carlito, fonts-crosextra-caladea
 Description: Convierte un PDF en una presentación de PowerPoint
  Aplicación de escritorio PDF2PPTXGraph. Usa la API de Anthropic: hace falta
  una clave propia.

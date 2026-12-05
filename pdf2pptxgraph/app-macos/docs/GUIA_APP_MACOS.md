@@ -628,6 +628,11 @@ medias si la copia falla. La prueba 36 lo ejercita.
   dibujo de `VistaPlantilla`, que ahora admite una `Diapositiva` real (`mostrar(plantilla,
   diapositiva, numero)`) y, sin ella, sigue pintando el texto de muestra del editor de
   plantillas. Menos fiel que LibreOffice, pero sin dependencias ni procesos externos.
+- **En Linux, con LibreOffice** (`render_libreoffice.py`): un `QProcess` convierte el `.pptx` a
+  PDF con un perfil temporal (`-env:UserInstallation`, para no chocar con un LibreOffice
+  abierto), PyMuPDF dibuja las páginas y sustituyen a la vista aproximada. Los avisos se
+  sitúan emparejando títulos, porque el `.pptx` tiene además portada, índice y cierre. En
+  macOS no se activa. Inkscape no se usa.
 - **De dónde sale el guion.** `Trabajador._montar` es el punto por el que pasan los tres
   caminos que acaban en un `.pptx`; guarda ahí `(guion, plantilla)` y `run()` lo añade al
   resultado como `"vista"`. La ventana lo conserva en `vista_resultado` y activa el botón.

@@ -28,6 +28,18 @@ sudo apt install ./pdf2pptxgraph_*.deb      # quitar: sudo apt remove pdf2pptxgr
 El `./` es obligatorio. Vale para Debian 13 y la misma arquitectura (amd64). No instales a
 la vez el paquete y la copia de tu usuario: tendrías dos y podrías abrir la antigua.
 
+## Diapositivas reales con LibreOffice (opcional)
+
+```bash
+sudo apt install libreoffice-impress fonts-crosextra-carlito fonts-crosextra-caladea
+```
+
+Con LibreOffice instalado, *Ver diapositivas…* enseña primero la vista aproximada y, a los
+pocos segundos, la sustituye por las diapositivas del `.pptx`: portada, figuras y tablas
+incluidas. En PowerPoint pueden variar algo las fuentes y los saltos de línea (los dos
+paquetes `fonts-…` equivalen a Calibri y Cambria en medidas). Sin LibreOffice, la app
+funciona como en macOS. No hace falta reconstruirla al instalarlo.
+
 ## 3. La clave de API
 
 Por orden de preferencia:
@@ -43,6 +55,7 @@ Por orden de preferencia:
 
 | En macOS | En Linux |
 |---|---|
+| *Ver diapositivas…* aproximada | Con LibreOffice, las diapositivas reales |
 | Teclas con `Cmd` | Las mismas con `Ctrl` |
 | *Mostrar en el Finder* | *Abrir su carpeta* (abre la carpeta; no deja el fichero seleccionado) |
 | `.app` y `.dmg` | Carpeta de programa y `.deb` |
