@@ -651,3 +651,10 @@ sustituirla, y si no hay terminal (lo lanza otra cosa) imprime la orden para hac
   comprobar que la imagen (volumen APFS) se monta, se firma y se notariza.
 
 Las demás apps PySide6 del repositorio (`macos/notas-rapidas/app_pyside6`) también usan **PyInstaller**, no `py2app`: con Qt, PyInstaller detecta mejor los *plugins* nativos (plataforma, estilos, códecs de imagen) sin configuración adicional. `construir_app.sh` sigue el mismo patrón que esa app: entorno virtual propio, conversión de icono con `sips`/`iconutil`, `pyinstaller --windowed`, firma *ad-hoc* con `codesign`. Para distribuir el `.app` a otros Macs (fuera del que lo construyó) hace falta una cuenta de desarrollador de Apple, firma con certificado real y notarización — fuera del alcance de este script.
+
+## Ecuaciones de Word y MathType
+
+Word con MathType escribe cada paréntesis, signo y variable como un fragmento suelto (fuentes
+`SymbolMT` y `MT-Extra`), y buscar líneas casi enteras en fuente matemática no encuentra nada.
+`_cajas_de_ecuacion_fragmentada` agrupa esos fragmentos y une matriz, «=» y vector en una sola
+caja. Viene del PR #78 de pdf-a-pptx.

@@ -725,6 +725,46 @@ def prueba_imagenes_originales() -> None:
     comprobar(not app._documentos and not app._figuras_pagina, "y se pueden liberar todos")
 
 
+def prueba_ecuaciones_de_word() -> None:
+    """Ecuaciones escritas símbolo a símbolo (Word/MathType)."""
+    print("\n31) Ecuaciones de Word/MathType")
+
+    def linea(x: float, y: float, texto: str, fuente: str) -> dict:
+        return {"lines": [{"bbox": (x, y, x + 6 * len(texto), y + 12),
+                           "spans": [{"text": texto, "font": fuente, "size": 12}]}]}
+
+    # Una matriz: corchetes y signos en SymbolMT, variables sueltas en Times.
+    bloques = [linea(100, 100, "(", "SymbolMT"), linea(130, 100, "=", "SymbolMT"), linea(160, 100, "x", "TimesNewRoman,Italic"),
+               linea(100, 108, "(", "SymbolMT"), linea(130, 108, "+", "SymbolMT"), linea(160, 108, "Bu", "TimesNewRoman,Italic"),
+               linea(190, 100, "0  1", "TimesNewRoman"), linea(190, 108, "-3 -5", "TimesNewRoman")]
+    cajas = app._cajas_de_ecuacion_fragmentada(bloques)
+    comprobar(len(cajas) == 1, f"una matriz suelta se reconoce como una sola ecuación ({len(cajas)})")
+    comprobar(bool(cajas) and cajas[0][0] <= 100 and cajas[0][2] >= 200, "la caja abarca los números de dentro de la matriz")
+    # Una viñeta en SymbolMT dentro de un párrafo no es una ecuación.
+    parrafo = [linea(72, 100, "·", "SymbolMT"),
+               linea(90, 100, "Debe entregarse un informe detallado de la práctica", "TimesNewRoman")]
+    comprobar(app._cajas_de_ecuacion_fragmentada(parrafo) == [], "una viñeta con su frase no es una ecuación")
+    # Pocos fragmentos: ruido, no ecuación.
+    comprobar(app._cajas_de_ecuacion_fragmentada(bloques[:3]) == [], "tres fragmentos no bastan para una ecuación")
+
+    # Una página con una ecuación y ni un solo trazo también la ofrece.
+    import tempfile
+
+    import pymupdf
+
+    import banco
+
+    if banco.FUENTE_MATES.is_file():
+        doc = pymupdf.open()
+        pagina = doc.new_page(width=600, height=420)
+        pagina.insert_font(fontname="mates", fontfile=str(banco.FUENTE_MATES))
+        pagina.insert_text((130, 220), banco.ECUACIONES[2][0], fontname="mates", fontsize=22)
+        ruta = Path(tempfile.mkdtemp()) / "sin-trazos.pdf"
+        doc.save(ruta)
+        tipos = [f.tipo for f in app.figuras_de_pagina(ruta, 1)]
+        comprobar(tipos == ["ecuación"], f"una ecuación en una página sin trazos se detecta ({tipos})")
+
+
 def prueba_reintentos_y_truncado() -> None:
     print("\n5) Reintentos (429, 529) y respuesta truncada")
     salida = SALIDAS / "reintentos.pptx"
@@ -3003,6 +3043,7 @@ if __name__ == "__main__":
     prueba_notas_que_fallan()
     prueba_fallos_ignorados_dejan_rastro()
     prueba_imagenes_originales()
+    prueba_ecuaciones_de_word()
 
     print("\n" + "═" * 70)
     if FALLOS:

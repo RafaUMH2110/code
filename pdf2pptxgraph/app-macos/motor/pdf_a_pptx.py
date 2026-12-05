@@ -2383,6 +2383,14 @@ def _bloques_de_texto(pagina: Any) -> list[tuple[Caja, str]]:
 
 FUENTES_MATEMATICAS: Final[tuple[str, ...]] = ("math", "cmmi", "cmsy", "cmex", "stix", "symbol")
 ECUACION_HUECO_LINEAS: Final[float] = 16.0  # separación máxima entre líneas de una misma ecuación
+# Word/MathType escribe cada símbolo suelto («(», «=», «x», «Bu»…), sin una sola
+# línea que sea «casi toda matemática». Se reconoce por los fragmentos cortos
+# alrededor de un símbolo de esas fuentes.
+FUENTES_SIMBOLO: Final[tuple[str, ...]] = ("symbolmt", "mt-extra", "mtextra", "mt extra")
+ECUACION_FRAGMENTO_MAXIMO: Final[int] = 6  # letras de un fragmento que es parte de una fórmula
+ECUACION_FRAGMENTOS_MINIMO: Final[int] = 6  # fragmentos para que sea una ecuación y no un símbolo suelto
+ECUACION_HUECO_MATRICES: Final[float] = 40.0  # separación máxima entre las partes de una misma fila de matrices
+ECUACION_HUECO_FRAGMENTOS: Final[float] = 7.0  # separación máxima entre fragmentos de una misma fórmula
 
 
 def _cajas_de_ecuacion(pagina: Any) -> list[Caja]:
@@ -2408,7 +2416,90 @@ def _cajas_de_ecuacion(pagina: Any) -> list[Caja]:
             if total >= 5 and mates >= 3 and mates / total >= 0.4:
                 x0, y0, x1, y1 = (float(v) for v in linea["bbox"])
                 lineas.append((x0, y0, x1, y1))
+    lineas.extend(_cajas_de_ecuacion_fragmentada(bloques))
     return _fusionar(lineas, holgura=ECUACION_HUECO_LINEAS / 2)
+
+
+def _cajas_de_ecuacion_fragmentada(bloques: Sequence[Any]) -> list[Caja]:
+    """
+    Ecuaciones escritas símbolo a símbolo (Word con MathType o con el editor
+    de ecuaciones antiguo): decenas de líneas de una o dos letras repartidas
+    en dos dimensiones. Se parte de los símbolos de las fuentes «Symbol» y
+    «MT Extra» y se les suman los fragmentos cortos que tienen pegados.
+    """
+    fragmentos: list[tuple[Caja, bool]] = []  # (caja, es_simbolo)
+    largas: list[Caja] = []
+    for bloque in bloques:
+        for linea in bloque.get("lines", ()):
+            spans = linea.get("spans", ())
+            texto = "".join(s["text"] for s in spans).strip()
+            if not texto:
+                continue
+            caja: Caja = tuple(float(v) for v in linea["bbox"])  # type: ignore[assignment]
+            # Una fila de números («0  −2  1  0») es parte de una matriz; una
+            # frase, con palabras de cuatro letras o más, no.
+            es_prosa = re.search(r"[^\W\d_]{4,}", texto) is not None
+            if len(texto.replace(" ", "")) > ECUACION_FRAGMENTO_MAXIMO and (es_prosa or len(texto) > 40):
+                largas.append(caja)
+                continue
+            simbolo = any(any(f in s["font"].lower() for f in FUENTES_SIMBOLO) for s in spans)
+            fragmentos.append((caja, simbolo))
+    if sum(1 for _c, simbolo in fragmentos if simbolo) < 2:
+        return []
+    # Se agrupan los fragmentos que se tocan (con una holgura corta).
+    grupos: list[list[tuple[Caja, bool]]] = []
+    for item in fragmentos:
+        caja = item[0]
+        ampliada = (
+            caja[0] - ECUACION_HUECO_FRAGMENTOS, caja[1] - ECUACION_HUECO_FRAGMENTOS / 2,
+            caja[2] + ECUACION_HUECO_FRAGMENTOS, caja[3] + ECUACION_HUECO_FRAGMENTOS / 2,
+        )
+        tocados = [g for g in grupos if any(_solapan(ampliada, c) > 0 for c, _s in g)]
+        nuevo = [item]
+        for g in tocados:
+            nuevo.extend(g)
+            grupos.remove(g)
+        grupos.append(nuevo)
+    # Cada grupo con su caja; los que comparten altura se unen (los números de
+    # una matriz quedan entre el «=» y el vector, a más distancia que una letra).
+    cajas_grupo: list[Caja] = []
+    for grupo in grupos:
+        union = grupo[0][0]
+        for caja, _s in grupo[1:]:
+            union = _union(union, caja)
+        cajas_grupo.append(union)
+    resultado: list[Caja] = []
+    for union in _unir_a_la_misma_altura(cajas_grupo, ECUACION_HUECO_MATRICES):
+        dentro = [(c, s_) for g in grupos for c, s_ in g if _solapan(union, c) > 0]
+        if len(dentro) < ECUACION_FRAGMENTOS_MINIMO or not any(simbolo for _c, simbolo in dentro):
+            continue
+        # Un párrafo entero que pasa por debajo no es parte de la fórmula.
+        if any(_solapan(union, larga) > _area(larga) * 0.3 for larga in largas):
+            continue
+        resultado.append(union)
+    return resultado
+
+
+def _unir_a_la_misma_altura(cajas: list[Caja], hueco: float) -> list[Caja]:
+    """Une las cajas que comparten altura y están a poca distancia (matrices con su «=» y su vector)."""
+    cajas = list(cajas)
+    cambio = True
+    while cambio:
+        cambio = False
+        for i, a in enumerate(cajas):
+            for b in cajas[i + 1:]:
+                alto_comun = min(a[3], b[3]) - max(a[1], b[1])
+                menor = min(a[3] - a[1], b[3] - b[1])
+                separacion = max(a[0] - b[2], b[0] - a[2])
+                if menor > 0 and alto_comun >= menor * 0.5 and separacion <= hueco:
+                    cajas.remove(a)
+                    cajas.remove(b)
+                    cajas.append(_union(a, b))
+                    cambio = True
+                    break
+            if cambio:
+                break
+    return cajas
 
 
 def _candidatas_de_ecuacion(
@@ -2489,7 +2580,8 @@ def _candidatas(pagina: Any, con_ecuaciones: bool = True) -> list[tuple[Caja, st
     pie = (caja_pagina[0], caja_pagina[3] - banda, caja_pagina[2], caja_pagina[3])
 
     trozos = _trozos_graficos(pagina)
-    if not trozos:
+    # Una página sin ningún trazo puede tener ecuaciones: son solo texto.
+    if not trozos and not con_ecuaciones:
         return []
     bloques = _bloques_de_texto(pagina)
 

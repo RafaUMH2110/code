@@ -354,7 +354,8 @@ se edita. Necesita PyMuPDF; sin él todo va como PNG y no hay error. Las figuras
 o sustituidas a mano van solo como PNG, y con `--figuras-hueco` no se usa.
 
 **Ecuaciones.** Las fórmulas de exposición escritas en una fuente matemática (Cambria Math,
-Computer Modern, STIX…) se ofrecen también como figuras, con el tipo «ecuación»: se recorta cada
+Computer Modern, STIX…) —y las de Word con MathType o el editor antiguo, que se escriben
+símbolo a símbolo con las fuentes Symbol y MT Extra, matrices incluidas— se ofrecen también como figuras, con el tipo «ecuación»: se recorta cada
 una con sus fracciones, sus radicales y su recuadro. Valen como figura de una página solo si no hay
 nada mejor: un esquema o una imagen de esa página siempre pasan por delante. Van como imagen
 (PNG); no son ecuaciones editables de PowerPoint. Si una página tiene varias, la galería las
