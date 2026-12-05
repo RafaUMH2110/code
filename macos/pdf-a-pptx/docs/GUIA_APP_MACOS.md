@@ -651,3 +651,14 @@ sustituirla, y si no hay terminal (lo lanza otra cosa) imprime la orden para hac
   comprobar que la imagen (volumen APFS) se monta, se firma y se notariza.
 
 Las demás apps PySide6 del repositorio (`macos/notas-rapidas/app_pyside6`) también usan **PyInstaller**, no `py2app`: con Qt, PyInstaller detecta mejor los *plugins* nativos (plataforma, estilos, códecs de imagen) sin configuración adicional. `construir_app.sh` sigue el mismo patrón que esa app: entorno virtual propio, conversión de icono con `sips`/`iconutil`, `pyinstaller --windowed`, firma *ad-hoc* con `codesign`. Para distribuir el `.app` a otros Macs (fuera del que lo construyó) hace falta una cuenta de desarrollador de Apple, firma con certificado real y notarización — fuera del alcance de este script.
+
+## 9 septiesdecies. Mejores figuras: ecuaciones de Word y resolución por tamaño
+
+Cambios en el motor (`pdf_a_pptx.py`, copia idéntica en `motor/`), medidos con un PDF de Word/MathType de 10 páginas:
+
+- **Ecuaciones símbolo a símbolo.** Word con MathType escribe cada paréntesis, signo y variable como un fragmento suelto (fuentes `SymbolMT`, `MT-Extra`), y el detector antiguo, que buscaba líneas casi enteras en fuente matemática, no veía ninguna. `_cajas_de_ecuacion_fragmentada` agrupa esos fragmentos y une matriz, «=» y vector en una sola caja. En el PDF de prueba se pasó de 1 figura detectada a 17.
+- **Resolución por tamaño** (`_dpi_para`). Se pinta cada región a unos 1500 px de ancho: las pequeñas suben hasta 600 ppp, las de página entera se quedan en 200, y una foto nunca baja de su resolución propia (con tope).
+- **SVG también para ecuaciones** con `--figuras-vectoriales`.
+- **PDF abiertos acotados** (`DOCUMENTOS_ABIERTOS_MAXIMO`): al abrir uno más se cierra el más antiguo.
+
+Queda fuera, y sigue pendiente de decisión: convertir las ecuaciones en ecuaciones editables de PowerPoint (OMML).
