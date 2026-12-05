@@ -64,6 +64,7 @@ class Peticion:
     preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
     historial: bool = True
     cache: bool = True  # reutilizar y guardar lo ya generado
+    regenerar: bool = False  # empezar de cero: olvida lo guardado de esta conversión
     modo_lote: bool = False  # mandar por la Batch API: mitad de precio, sin prisa
     tope_coste: float = 0.0  # parar si el gasto llega a X $ (0 = sin tope)
     # Segundos ya gastados en consultas antes de montar: al repasar el guion la
@@ -264,6 +265,7 @@ class Trabajador(QObject):
         self._cuenta = 0  # diapositivas del .pptx recién montado
         self._figuras = 0  # figuras del PDF puestas en él
         self._figuras_svg = 0  # y cuántas de ellas también como SVG
+        self._vista: tuple[Any, Any] | None = None  # (guion, plantilla) montados
         self.recogedor = RecogeAvisos()
         self._inicio = 0.0  # cuándo empezó, para anotar la duración
         self._paginas = 0  # páginas del PDF, para el apunte del historial
@@ -305,6 +307,8 @@ class Trabajador(QObject):
             resultado["avisos"] = self.recogedor.avisos
             resultado["figuras"] = self._figuras
             resultado["figuras_svg"] = self._figuras_svg
+            if self._vista is not None and resultado.get("salida") is not None:
+                resultado["vista"] = self._vista
             self.terminado.emit(resultado)
         except nucleo.TopeDeCoste as exc:
             # Parada por el tope: no es un fallo ni una cancelación del usuario.
@@ -369,6 +373,16 @@ class Trabajador(QObject):
 
         if aviso := nucleo.aviso_notas(cfg):
             self.registro.emit(aviso)
+
+        if p.regenerar:
+            # Regeneración limpia: se borra lo guardado de esta misma conversión
+            # (con estas opciones) y se pide todo a la API. Lo nuevo sí se guarda.
+            clave = nucleo.clave_de_conversion(cfg, info, modo)
+            borrado = nucleo.olvidar_conversion(clave) if cfg.cache else False
+            self.registro.emit(
+                "↻ Regenerar: " + ("caché de esta conversión descartada; " if borrado else "")
+                + "no se reutiliza nada de lo anterior."
+            )
 
         cliente = nucleo.crear_cliente()
         guion = nucleo.generar_guion(cliente, cfg, info, modo)
@@ -469,6 +483,7 @@ class Trabajador(QObject):
         .pptx: la conversión entera, el guion repasado y la reconstrucción
         desde un JSON. Puesto en cada uno, alguno se quedaría sin anotar.
         """
+        self._vista = (guion, cfg.plantilla)  # para el visor de diapositivas
         constructor = nucleo.ConstructorPptx(cfg)
         constructor.construir(guion)
         self._cuenta = len(constructor.presentacion.slides)

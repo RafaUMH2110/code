@@ -2299,6 +2299,191 @@ def _revisar_ficha_contenido_perfiles_letra() -> None:
     v.close()
 
 
+def _revisar_visor_de_diapositivas() -> None:
+    """Test 32: el visor de miniaturas dibuja el guion con la plantilla."""
+    print("\n32. Ver el resultado sin salir de la app")
+    from PySide6.QtGui import QImage
+    from vista_resultado import DialogoDiapositivas
+    from ventana import Ventana
+    import ajustes as aj
+    from vista_plantilla import VistaPlantilla
+
+    guion = nucleo.Guion(
+        titulo="Prueba",
+        diapositivas=[
+            nucleo.Diapositiva(
+                titulo="Primera", subtitulo="Con subtítulo", seccion="Bloque A", remate="Idea de cierre",
+                puntos=[nucleo.Punto("Uno"), nucleo.Punto("Dos", nivel=1)], notas="Nota larga", pagina=3,
+            ),
+            nucleo.Diapositiva(titulo="Segunda " + "muy larga " * 20, avisos=["Cifra sin respaldo"]),
+        ],
+    )
+    plantilla = nucleo.Plantilla()
+    vista = VistaPlantilla(alto=120)
+    vista.resize(300, 120)
+    vista.mostrar(plantilla, guion.diapositivas[0], 1)
+    imagen = QImage(300, 120, QImage.Format.Format_ARGB32)
+    imagen.fill(0)
+    vista.render(imagen)
+    comprobar(not imagen.isNull(), "la miniatura con contenido real se dibuja sin fallar")
+
+    dialogo = DialogoDiapositivas(None, guion, plantilla, "prueba.pptx")
+    comprobar(len(dialogo.miniaturas) == 2, "una miniatura por diapositiva")
+    ocupa = {m.height() for m in dialogo.miniaturas}
+    comprobar(len(ocupa) == 1 and min(ocupa) > 130, f"las miniaturas tienen alto propio y no se encogen ({ocupa})")
+    dialogo.elegir(1)
+    comprobar("Cifra sin respaldo" in dialogo.notas.toPlainText(), "al elegir una se ven sus avisos")
+    dialogo.elegir(0)
+    comprobar("Nota larga" in dialogo.notas.toPlainText() and "Página del PDF: 3" in dialogo.notas.toPlainText(),
+              "y sus notas y su página")
+    dialogo.close()
+
+    v = Ventana(aj.Ajustes(), APP)
+    comprobar(not v.boton_diapositivas.isEnabled(), "el botón empieza desactivado")
+    v.vista_resultado = (guion, plantilla)
+    v.boton_diapositivas.setEnabled(True)
+    comprobar(hasattr(v, "ver_diapositivas"), "la ventana sabe abrir el visor")
+    v.close()
+
+
+def _revisar_regenerar() -> None:
+    """Test 33: «Regenerar» lanza la conversión marcada como limpia."""
+    print("\n33. Botón Regenerar")
+    from ventana import Ventana
+    import ajustes as aj
+    from trabajador import Peticion
+
+    comprobar(Peticion().regenerar is False, "por defecto no se regenera")
+    v = Ventana(aj.Ajustes(), APP)
+    comprobar(v.boton_regenerar.isEnabled(), "el botón existe y está activo")
+    lanzadas: list[Peticion] = []
+    v._arrancar = lambda peticion, titulo, continuar=False: lanzadas.append(peticion)  # type: ignore[method-assign]
+    v._confirmar_coste = lambda: True  # type: ignore[method-assign]
+    v._peticion_base = lambda: Peticion(clave_api="x")  # type: ignore[method-assign]
+    v.campo_pdf.setText(str(SALIDAS / "no-importa.pdf"))
+    v.convertir()
+    v.regenerar()
+    comprobar(len(lanzadas) == 2, "los dos botones lanzan una conversión")
+    comprobar(lanzadas[0].regenerar is False and lanzadas[1].regenerar is True,
+              "solo Regenerar pide empezar de cero")
+    comprobar(lanzadas[1].tarea == "convertir", "y es una conversión completa")
+    v._bloquear(True)
+    comprobar(not v.boton_regenerar.isEnabled(), "se desactiva mientras se trabaja")
+    v._bloquear(False)
+    v.close()
+
+
+def _revisar_prevision_diapositivas() -> None:
+    """Test 34: la previsión enseña las diapositivas y propone subir el máximo."""
+    print("\n34. Previsión de diapositivas")
+    from ventana import Ventana
+    import ajustes as aj
+
+    v = Ventana(aj.Ajustes(), APP)
+    comprobar(not v.boton_ajustar_maximo.isVisibleTo(v), "el botón de ajustar el máximo empieza oculto")
+    from pathlib import Path as _P
+    pdf = _P(__file__).resolve().parent / "entradas" / "apunte.pdf"
+    v.cargar_pdf(pdf)
+    comprobar(v._info_pdf is not None, "el PDF de prueba se carga")
+    if v._info_pdf is not None:
+        v.spin_diapositivas.setValue(1)
+        v._actualizar_prevision()
+        texto = v.prevision.text()
+        comprobar("diapositivas" in texto, f"la previsión nombra las diapositivas ({texto[:90]}…)")
+        previsto = v._prevision_diapositivas
+        if previsto.recortado:
+            comprobar(v.boton_ajustar_maximo.isVisibleTo(v), "con un máximo corto aparece el botón")
+            v.ajustar_maximo()
+            comprobar(v.spin_diapositivas.value() == min(previsto.sugerido, v.spin_diapositivas.maximum()),
+                      "y sube el máximo a lo previsto")
+    v.close()
+
+
+def _revisar_sello_de_modificacion() -> None:
+    """Test 35: main.py lleva la misma fecha en cabecera y constante, y no es del futuro."""
+    print("\n35. Fecha de última modificación en main.py")
+    import re
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    texto = (Path(__file__).resolve().parent.parent / "main.py").read_text(encoding="utf-8")
+    cab = re.findall(r"Última modificación: (\d{4}-\d\d-\d\d \d\d:\d\d) \(hora de España\)", texto)
+    const = re.findall(r'"última modificación (\d{4}-\d\d-\d\d \d\d:\d\d)"', texto)
+    comprobar(len(cab) == 1 and len(const) == 1, "están las dos marcas")
+    if cab and const:
+        comprobar(cab[0] == const[0], f"y dicen lo mismo ({cab[0]})")
+        sello = datetime.strptime(cab[0], "%Y-%m-%d %H:%M").replace(tzinfo=ZoneInfo("Europe/Madrid"))
+        comprobar(sello <= datetime.now(ZoneInfo("Europe/Madrid")),
+                  "la fecha no es del futuro (se pone con ./sellar_modificacion.sh, no a mano)")
+
+
+def _revisar_crear_dmg() -> None:
+    """crear_dmg.sh usa `diskutil image create from` y vuelve a `hdiutil` si este Mac no lo tiene."""
+    import os
+    import shutil
+    import stat
+    import subprocess
+    import tempfile
+
+    print("\n31) crear_dmg.sh: diskutil image, con respaldo a hdiutil")
+    base = Path(tempfile.mkdtemp())
+    (base / "bin").mkdir()
+    shutil.copy(APP / "crear_dmg.sh", base / "crear_dmg.sh")
+    (base / "dist" / "PDF2PPTX.app" / "Contents").mkdir(parents=True)
+    (base / "dist" / "PDF2PPTX.app" / "Contents" / "Info.plist").write_text("x", encoding="utf-8")
+
+    falsos = {
+        "uname": 'echo Darwin',
+        "ditto": 'cp -a "$1" "$2"',
+        # `diskutil image create from --help` no crea nada; sin --help, crea el destino (último argumento).
+        "diskutil": (
+            '[ "${FALTA_DISKUTIL:-}" = 1 ] && exit 1\n'
+            'echo "diskutil $*" >> "$REGISTRO"\n'
+            'case "$*" in *--help*) exit 0;; esac\n'
+            'for ultimo; do :; done; : > "$ultimo"'
+        ),
+        "hdiutil": (
+            'echo "hdiutil $*" >> "$REGISTRO"\n'
+            'case "$1" in\n'
+            '  create) for ultimo; do :; done; : > "$ultimo";;\n'
+            '  attach) while [ $# -gt 0 ]; do [ "$1" = -mountpoint ] && punto="$2"; shift; done\n'
+            '          mkdir -p "$punto/PDF2PPTX.app"; ln -s /Applications "$punto/Applications";;\n'
+            'esac\n'
+            'exit 0'
+        ),
+    }
+    for nombre, cuerpo in falsos.items():
+        ruta = base / "bin" / nombre
+        ruta.write_text(f"#!/usr/bin/env bash\n{cuerpo}\n", encoding="utf-8")
+        ruta.chmod(ruta.stat().st_mode | stat.S_IEXEC)
+
+    def lanzar(**entorno: str) -> tuple[int, str, str]:
+        registro = base / "registro.txt"
+        registro.write_text("", encoding="utf-8")
+        env = {**os.environ, "PATH": f"{base / 'bin'}:{os.environ['PATH']}", "REGISTRO": str(registro), **entorno}
+        r = subprocess.run(["bash", str(base / "crear_dmg.sh")], capture_output=True, text=True, env=env, cwd=base)
+        return r.returncode, r.stdout + r.stderr, registro.read_text(encoding="utf-8")
+
+    codigo, salida, registro = lanzar()
+    comprobar(codigo == 0, f"con diskutil image disponible, termina bien ({codigo}: {salida[-120:]})")
+    comprobar("diskutil image create from --format UDZO --volumeName PDF2PPTX" in registro,
+              "crea el .dmg con diskutil image, en UDZO y con el nombre del volumen")
+    comprobar("hdiutil create" not in registro, "y no llama a hdiutil create (el de la obsolescencia)")
+    comprobar((base / "dist" / "PDF2PPTX.dmg").exists() and "Comprobado" in salida,
+              "el .dmg existe y se comprueba que se monta")
+
+    codigo, salida, registro = lanzar(FALTA_DISKUTIL="1")
+    comprobar(codigo == 0 and "hdiutil create" in registro and "diskutil image create" not in registro,
+              "en un Mac sin diskutil image vuelve a hdiutil, como siempre")
+
+    codigo, salida, registro = lanzar(CREADOR_DMG="raro")
+    comprobar(codigo != 0 and "CREADOR_DMG" in salida, "un valor de CREADOR_DMG que no existe se rechaza")
+    codigo, salida, registro = lanzar(CREADOR_DMG="hdiutil")
+    comprobar(codigo == 0 and "hdiutil create" in registro and "diskutil image create" not in registro,
+              "CREADOR_DMG=hdiutil fuerza el de siempre")
+    shutil.rmtree(base, ignore_errors=True)
+
+
 def _revisar_acerca_de_titulo_y_claves() -> None:
     """«Acerca de» con la fecha de generación, título PDF2PPTX y claves sin su final."""
     import re
@@ -2379,6 +2564,11 @@ _revisar_ranuras_en_hilo_principal()
 _revisar_avisos_avanzado_y_notificacion()
 _revisar_acerca_de_titulo_y_claves()
 _revisar_ficha_contenido_perfiles_letra()
+_revisar_crear_dmg()
+_revisar_visor_de_diapositivas()
+_revisar_regenerar()
+_revisar_prevision_diapositivas()
+_revisar_sello_de_modificacion()
 
 
 print()

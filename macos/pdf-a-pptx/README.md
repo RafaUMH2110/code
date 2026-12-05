@@ -81,6 +81,7 @@ pdf-a-pptx/
 ├── galeria.py                   ← galería de figuras del PDF: descartar, elegir y recortar
 ├── cola.py                      ← convertir una carpeta entera, con su estado por fichero
 ├── editor_plantilla.py          ← editor de plantillas con vista previa y contraste
+├── vista_resultado.py           ← «Ver diapositivas…»: miniaturas del resultado con la plantilla
 ├── trabajador.py               ← QThread que ejecuta el motor sin congelar la interfaz
 ├── ajustes.py                   ← QSettings + Llavero de macOS
 ├── estilo.py                     ← colores con contraste comprobado, claro y oscuro

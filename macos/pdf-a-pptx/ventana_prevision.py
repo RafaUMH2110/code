@@ -23,6 +23,7 @@ class PrevisionMixin:
         """Calcula, sin llamar a la API, lo que previsiblemente va a costar esto."""
         if self._info_pdf is None:
             self.prevision.setText("")
+            self.boton_ajustar_maximo.setVisible(False)
             return
         try:
             peticion = self._peticion_base()
@@ -53,6 +54,13 @@ class PrevisionMixin:
             barato = self._modelo_mas_barato(estimacion, cfg.modelo)
             if barato:
                 texto += f" ({barato})"
+        diapositivas = nucleo.prever_diapositivas(cfg, self._info_pdf, self._historial())
+        texto += f" · {diapositivas.escrito()}"
+        self._prevision_diapositivas = diapositivas
+        self.boton_ajustar_maximo.setVisible(diapositivas.recortado)
+        if diapositivas.recortado:
+            self.boton_ajustar_maximo.setText(f"Subir el máximo a {diapositivas.sugerido}")
+            texto += f" · ⚠ el máximo de {cfg.max_diapositivas} recortará el resultado"
         duracion = self._duracion_prevista(estimacion.paginas, cfg.modelo)
         if duracion:
             texto += f" · {duracion} según tu historial"
@@ -63,6 +71,12 @@ class PrevisionMixin:
         if self._avisos_coste:
             texto += " · ⚠ " + " · ".join(self._avisos_coste)
         self.prevision.setText(texto)
+
+    def ajustar_maximo(self) -> None:
+        """Sube el máximo de diapositivas al que evita el recorte previsto."""
+        previsto = getattr(self, "_prevision_diapositivas", None)
+        if previsto is not None and previsto.sugerido:
+            self.spin_diapositivas.setValue(min(previsto.sugerido, self.spin_diapositivas.maximum()))
 
     def _historial(self) -> list[Any]:
         """El historial, releído solo si el fichero ha cambiado."""

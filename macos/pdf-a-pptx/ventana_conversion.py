@@ -162,7 +162,11 @@ class ConversionMixin:
     def solo_guion(self) -> None:
         self._lanzar_conversion("guion")
 
-    def _lanzar_conversion(self, tarea: str) -> None:
+    def regenerar(self) -> None:
+        """Repite la conversión desde cero, sin reutilizar caché ni guion previo."""
+        self._lanzar_conversion("convertir", regenerar=True)
+
+    def _lanzar_conversion(self, tarea: str, regenerar: bool = False) -> None:
         if self._ocupado():
             return
         pdf = self.campo_pdf.text().strip()
@@ -187,6 +191,7 @@ class ConversionMixin:
                 self.preferencias()
             return
         peticion.tarea = tarea
+        peticion.regenerar = regenerar
         peticion.pdf = Path(pdf).expanduser()
         self._actualizar_prevision()  # el historial puede haber cambiado
         if not self._confirmar_coste():
@@ -263,6 +268,8 @@ class ConversionMixin:
         self._reloj.start()
         self.boton_abrir.setEnabled(False)
         self.boton_finder.setEnabled(False)
+        self.boton_diapositivas.setEnabled(False)
+        self.vista_resultado = None
         self._bloquear(True)
         self.barra.setVisible(True)
         # Determinada y a cero, no «indeterminada» (rango 0-0): la barra ocupada
@@ -315,6 +322,7 @@ class ConversionMixin:
     def _bloquear(self, trabajando: bool) -> None:
         self.boton_convertir.setEnabled(not trabajando)
         self.boton_guion.setEnabled(not trabajando)
+        self.boton_regenerar.setEnabled(not trabajando)
         self.boton_cancelar.setEnabled(trabajando)
 
     def _html_de_linea(self, linea: str) -> str:
@@ -411,6 +419,8 @@ class ConversionMixin:
             self.ultima_salida = salida
             self.boton_abrir.setEnabled(True)
             self.boton_finder.setEnabled(True)
+            self.vista_resultado = resultado.get("vista")
+            self.boton_diapositivas.setEnabled(self.vista_resultado is not None)
             self._al_registrar("")
             self._marcar("Fin", total)
             self._al_registrar(
