@@ -65,6 +65,7 @@ class Peticion:
     historial: bool = True
     cache: bool = True  # reutilizar y guardar lo ya generado
     modo_lote: bool = False  # mandar por la Batch API: mitad de precio, sin prisa
+    tope_coste: float = 0.0  # parar si el gasto llega a X $ (0 = sin tope)
     # Segundos ya gastados en consultas antes de montar: al repasar el guion la
     # conversión se parte en dos, y el tiempo del repaso no cuenta.
     segundos_previos: float = 0.0
@@ -195,6 +196,7 @@ def configuracion_de(p: Peticion) -> nucleo.Config:
         historial=p.historial,
         cache=p.cache,
         modo_lote=p.modo_lote,
+        tope_coste=p.tope_coste,
         plantilla=nucleo.cargar_plantilla(p.plantilla),
         color=p.color,
         contrasena=p.contrasena or None,
@@ -251,6 +253,7 @@ class Trabajador(QObject):
     terminado = Signal(dict)  # {"salida": Path, "diapositivas": int, ...}
     fallo = Signal(str)  # mensaje ya explicado
     detenido = Signal()  # cancelado por el usuario
+    parado_por_coste = Signal(str)  # parado por el tope de coste, con el motivo
 
     def __init__(self, peticion: Peticion) -> None:
         super().__init__()
@@ -303,6 +306,9 @@ class Trabajador(QObject):
             resultado["figuras"] = self._figuras
             resultado["figuras_svg"] = self._figuras_svg
             self.terminado.emit(resultado)
+        except nucleo.TopeDeCoste as exc:
+            # Parada por el tope: no es un fallo ni una cancelación del usuario.
+            self.parado_por_coste.emit(str(exc))
         except nucleo.Cancelado:
             self.detenido.emit()
         except nucleo.ErrorDeUso as exc:

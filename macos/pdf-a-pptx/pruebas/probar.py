@@ -861,6 +861,38 @@ def prueba_coste_limites_y_perfiles() -> None:
     app.ajustar_max_tokens(cfg2)
     comprobar(cfg2.max_tokens == 8_000, "y no toca un valor que cabe")
 
+    # Tope duro de coste: para entre dos llamadas, y vale para el total de una cola.
+    gastado = app.Contador(entrada=2_000_000, salida=400_000, llamadas=9)
+    en_dolares = gastado.coste("claude-opus-5-5") or 0.0
+    comprobar(en_dolares > 1.0, f"de partida, un consumo que cuesta más de 1 $ ({en_dolares:.2f} $)")
+    sin_tope = app.Config(modelo="claude-opus-5-5", contador=gastado)
+    app.comprobar_cancelacion(sin_tope)
+    comprobar(True, "sin tope (0) no se para nunca")
+    try:
+        app.comprobar_cancelacion(app.Config(modelo="claude-opus-5-5", contador=gastado, tope_coste=1.0))
+        parada = ""
+    except app.TopeDeCoste as exc:
+        parada = str(exc)
+    comprobar("tope de coste" in parada and "caché" not in parada and "repite la orden" in parada,
+              f"con el gasto por encima del tope, para y lo explica ({parada[:60]}…)")
+    comprobar(issubclass(app.TopeDeCoste, app.Cancelado), "es una cancelación: el resto del motor ya la respeta")
+    app.comprobar_cancelacion(
+        app.Config(modelo="claude-opus-5-5", contador=gastado, tope_coste=en_dolares + 5)
+    )
+    comprobar(True, "con margen todavía, sigue")
+    try:
+        app.comprobar_cancelacion(
+            app.Config(modelo="claude-opus-5-5", contador=app.Contador(), tope_coste=1.0, coste_previo=1.0)
+        )
+        sumado = False
+    except app.TopeDeCoste:
+        sumado = True
+    comprobar(sumado, "lo gastado antes en la cola cuenta para el tope")
+    app.comprobar_cancelacion(app.Config(modelo="modelo-sin-tarifa", contador=gastado, tope_coste=0.01))
+    comprobar(True, "sin tarifa conocida no se vigila (no se inventa un coste)")
+    comprobar(app.construir_parser().parse_args(["x.pdf", "--tope-coste", "2.5"]).tope_coste == 2.5,
+              "--tope-coste existe en la línea de órdenes")
+
     import tempfile
     with tempfile.TemporaryDirectory() as temporal:
         previa = app.DIR_PLANTILLAS

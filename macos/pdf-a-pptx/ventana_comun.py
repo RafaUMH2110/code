@@ -40,7 +40,7 @@ def _fuente_monoespaciada(tamano: int) -> QFont:
 
 
 # Anchos mínimos de los campos, para que no se corte el texto que contienen.
-ANCHO_RUTA = 300
+ANCHO_RUTA = 220
 ANCHO_TEXTO = 230
 ANCHO_CORTO = 120
 

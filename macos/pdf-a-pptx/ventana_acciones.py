@@ -325,6 +325,7 @@ class AccionesMixin:
             self._poner_ruta(self.campo_carpeta, str(elegida) if elegida else "")
             self.recargar_plantillas()
             self.recargar_claves()
+            self.aplicar_letras()
 
     def copiar_orden(self) -> None:
         """Pone en el portapapeles la orden de terminal equivalente."""

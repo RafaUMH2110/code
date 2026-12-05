@@ -589,7 +589,7 @@ class Config:
     figuras_propias: dict[int, str] = field(default_factory=dict)
     repesca: bool = REPESCAR_PAGINAS  # reintentar las páginas sin diapositiva
     verificar: bool = True  # contrastar cifras y siglas con el PDF de origen
-    instrucciones: str = ""  # encargo libre que se añade al prompt
+    instrucciones: str = ""  # instrucciones adicionales libres, que se añaden al prompt
     # Bloques temáticos decididos de antemano. Si están, el modelo reparte el
     # contenido entre ellos en vez de inventarse los suyos lote a lote.
     bloques: list[str] = field(default_factory=list)
@@ -607,6 +607,12 @@ class Config:
     contador: Contador = field(default_factory=Contador)
     # Devuelve True para detener la conversión (lo usa la app de escritorio).
     cancelado: Callable[[], bool] | None = None
+    # Tope duro de coste, en dólares, de esta conversión: al llegar a él se
+    # para entre dos llamadas (0 = sin tope). Lo ya generado queda en la caché.
+    tope_coste: float = 0.0
+    # Dólares ya gastados en esta misma ejecución antes de esta Config: en una
+    # cola de PDF, lo que costaron los anteriores. El tope vale para el total.
+    coste_previo: float = 0.0
 
     @property
     def es_modelo_legado(self) -> bool:
@@ -622,15 +628,38 @@ class Cancelado(ErrorDeUso):
     """La conversión se ha detenido a petición de quien la lanzó."""
 
 
+class TopeDeCoste(Cancelado):
+    """La conversión se ha parado sola porque el gasto ha llegado al tope fijado."""
+
+
 def comprobar_cancelacion(cfg: Config) -> None:
     """
-    Corta la conversión si quien la lanzó ha pedido pararla.
+    Corta la conversión si quien la lanzó ha pedido pararla, o si el gasto ha
+    llegado al tope de coste.
 
     `Config.cancelado` lo usa la app de escritorio para su botón «Cancelar»; en
-    la línea de órdenes vale None y esta comprobación no hace nada.
+    la línea de órdenes vale None y esa parte no hace nada. Se llama antes de
+    cada llamada al modelo, así que el tope se respeta con un margen de, como
+    mucho, una llamada.
     """
     if cfg.cancelado is not None and cfg.cancelado():
         raise Cancelado("Conversión cancelada.")
+    if cfg.tope_coste > 0:
+        propio = cfg.contador.coste(cfg.modelo, cfg.modo_lote)
+        if propio is not None:  # sin tarifa conocida no se puede vigilar nada
+            _comprobar_tope(cfg.tope_coste, propio + cfg.coste_previo)
+
+
+def _comprobar_tope(tope: float, gastado: float) -> None:
+    """Para la conversión si lo gastado ha llegado al tope."""
+    if tope > 0 and gastado >= tope:
+        llevas = f"{gastado:.2f}".replace(".", ",")
+        limite = f"{tope:.2f}".replace(".", ",")
+        raise TopeDeCoste(
+            f"Parada por el tope de coste: llevas {llevas} $ y el tope es de {limite} $. "
+            "Lo ya generado queda guardado: sube o quita el tope y repite la orden "
+            "para seguir sin volver a pagarlo."
+        )
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
@@ -1154,7 +1183,7 @@ def comprobar_clave(clave: str) -> tuple[bool, str]:
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 #
 # Una plantilla dice cómo se ve la presentación; un perfil, cómo está escrita:
-# para quién, con qué tono y con qué encargo concreto. Son los parámetros que
+# para quién, con qué tono y con qué instrucciones adicionales. Son los parámetros que
 # se repiten clase tras clase («alumnos de primero, sin base previa», «máster,
 # con criterio de diseño») y que, escribiéndolos a mano cada vez, acaban
 # saliendo distintos.
@@ -1171,10 +1200,15 @@ class Perfil:
     idioma: str = ""
     publico: str = ""
     tono: str = ""
-    instrucciones: str = ""  # encargo libre que se añade al prompt
+    instrucciones: str = ""  # instrucciones adicionales, libres, que se añaden al prompt
+    # Lo que la app de escritorio guarda además: plantilla, figuras, SVG, repaso
+    # y extras. El motor no lo usa; lo conserva tal cual para que ida y vuelta
+    # por el fichero no lo pierdan.
+    opciones: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def desde_json(cls, datos: dict[str, Any], nombre: str) -> Perfil:
+        opciones = datos.get("opciones")
         return cls(
             nombre=str(datos.get("nombre") or nombre),
             descripcion=str(datos.get("descripcion") or ""),
@@ -1182,10 +1216,11 @@ class Perfil:
             publico=str(datos.get("publico") or ""),
             tono=str(datos.get("tono") or ""),
             instrucciones=str(datos.get("instrucciones") or ""),
+            opciones=dict(opciones) if isinstance(opciones, dict) else {},
         )
 
-    def a_json(self) -> dict[str, str]:
-        return {
+    def a_json(self) -> dict[str, Any]:
+        datos: dict[str, Any] = {
             "nombre": self.nombre,
             "descripcion": self.descripcion,
             "idioma": self.idioma,
@@ -1193,6 +1228,9 @@ class Perfil:
             "tono": self.tono,
             "instrucciones": self.instrucciones,
         }
+        if self.opciones:
+            datos["opciones"] = self.opciones
+        return datos
 
     def aplicar(self, cfg: Config) -> None:
         """Vuelca el perfil en la configuración, sin pisar lo que esté vacío."""
@@ -6381,7 +6419,7 @@ def listar_perfiles() -> int:
             ("público", perfil.publico),
             ("tono", perfil.tono),
             ("idioma", perfil.idioma),
-            ("encargo", perfil.instrucciones),
+            ("instrucciones", perfil.instrucciones),
         ):
             if valor:
                 recorte = valor if len(valor) <= 90 else valor[:87] + "…"
@@ -6391,7 +6429,7 @@ def listar_perfiles() -> int:
 
 
 def guardar_perfil_desde_argumentos(args: argparse.Namespace) -> int:
-    """Crea un perfil con el público, el tono y el encargo de la orden."""
+    """Crea un perfil con el público, el tono y las instrucciones adicionales de la orden."""
     perfil = Perfil(
         nombre=args.guardar_perfil,
         descripcion=args.instrucciones[:80] if args.instrucciones else "",
@@ -6733,7 +6771,14 @@ def construir_parser() -> argparse.ArgumentParser:
         default=None,
         help="además de listarlas, guarda las figuras como PNG en esa carpeta",
     )
-    g.add_argument("--perfil", default="", help="perfil de redacción guardado (público, tono, encargo)")
+    g.add_argument(
+        "--tope-coste",
+        type=float,
+        default=0.0,
+        metavar="DÓLARES",
+        help="para la conversión si el coste llega a esta cantidad (0 = sin tope)",
+    )
+    g.add_argument("--perfil", default="", help="perfil de redacción guardado (público, tono, instrucciones adicionales)")
     g.add_argument("--listar-perfiles", action="store_true", help="muestra los perfiles guardados y termina")
     g.add_argument(
         "--guardar-perfil",
@@ -6741,7 +6786,7 @@ def construir_parser() -> argparse.ArgumentParser:
         default="",
         help="guarda --idioma/--publico/--tono/--instrucciones como perfil con ese nombre y termina",
     )
-    g.add_argument("--instrucciones", default="", help="encargo libre que se añade al prompt")
+    g.add_argument("--instrucciones", default="", help="instrucciones adicionales libres, que se añaden al prompt")
 
     g = parser.add_argument_group("diseño y salida")
     g.add_argument(
@@ -6791,6 +6836,7 @@ def configurar(args: argparse.Namespace) -> Config:
         historial=not args.sin_historial,
         cache=not args.sin_cache,
         modo_lote=args.modo_lote,
+        tope_coste=max(0.0, args.tope_coste),
         preguntas=max(0, args.preguntas),
         preguntas_destino=args.preguntas_destino,
         extras=[
@@ -7129,8 +7175,10 @@ def convertir_carpeta(
         return _convertir_carpeta_por_lotes(cfg, rutas, progreso, al_acabar)
 
     resultados: list[ResultadoDeFichero] = []
+    gastado_cola = 0.0  # dólares de los PDF ya convertidos, para el tope de coste
     for numero, ruta in enumerate(rutas, 1):
         comprobar_cancelacion(cfg)
+        _comprobar_tope(cfg.tope_coste, gastado_cola)
         if progreso is not None:
             progreso(numero, len(rutas), ruta)
         log.info("\n[%d/%d] %s", numero, len(rutas), ruta.name)
@@ -7143,6 +7191,7 @@ def convertir_carpeta(
             salida=None,
             guion_salida=cfg.guion_salida.parent / f"{ruta.stem}.json" if cfg.guion_salida else None,
             contador=Contador(),
+            coste_previo=gastado_cola,
         )
         try:
             resultado = convertir_uno(suyo)
@@ -7159,6 +7208,7 @@ def convertir_carpeta(
                 resultado.segundos,
             )
         resultados.append(resultado)
+        gastado_cola += resultado.coste or 0.0
         if al_acabar is not None:
             al_acabar(resultado)
     return resultados

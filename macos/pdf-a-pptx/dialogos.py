@@ -76,7 +76,7 @@ class CampoCarpeta(QWidget):
 
 
 class DialogoPreferencias(QDialog):
-    """Preferencias de la app, en cuatro pestañas."""
+    """Preferencias de la app, en cinco pestañas."""
 
     def __init__(self, padre, ajustes: aj.Ajustes, carpeta_app: Path) -> None:
         super().__init__(padre)
@@ -90,6 +90,7 @@ class DialogoPreferencias(QDialog):
         pestanas.addTab(self._pestana_carpetas(), "Carpetas")
         pestanas.addTab(self._pestana_autoria(), "Autoría")
         pestanas.addTab(self._pestana_valores(), "Valores por defecto")
+        pestanas.addTab(self._pestana_apariencia(), "Apariencia")
 
         botones = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -226,6 +227,32 @@ class DialogoPreferencias(QDialog):
         formulario.addRow(nota)
         return pagina
 
+    def _pestana_apariencia(self) -> QWidget:
+        pagina = QWidget()
+        formulario = estilo.formulario()
+        pagina.setLayout(formulario)
+
+        self.letra_formulario = QSpinBox()
+        self.letra_formulario.setRange(0, 24)
+        self.letra_formulario.setSuffix(" pt")
+        self.letra_formulario.setSpecialValueText("La del sistema")
+        self.letra_formulario.setValue(int(self.ajustes.obtener("letra_formulario")))
+        self.letra_formulario.setToolTip("Tamaño de la letra del formulario de parámetros (0 = la del sistema)")
+
+        self.letra_registro = QSpinBox()
+        self.letra_registro.setRange(8, 24)
+        self.letra_registro.setSuffix(" pt")
+        self.letra_registro.setValue(int(self.ajustes.obtener("letra_registro")))
+        self.letra_registro.setToolTip("Tamaño de la letra del registro de la conversión y de la lista de avisos")
+
+        estilo.acortar(self.letra_formulario, self.letra_registro)
+        formulario.addRow("Letra del formulario:", self.letra_formulario)
+        formulario.addRow("Letra del registro:", self.letra_registro)
+        nota = QLabel("Se aplica al guardar, sin cerrar la aplicación.")
+        estilo.atenuar(nota)
+        formulario.addRow(nota)
+        return pagina
+
     def _pestana_valores(self) -> QWidget:
         pagina = QWidget()
         formulario = estilo.formulario()
@@ -263,8 +290,14 @@ class DialogoPreferencias(QDialog):
         # alto de la previsión, así que avisa antes de pasarse, no después.
         self.aviso_coste = self._campo_dolares("aviso_coste")
         self.aviso_coste_mes = self._campo_dolares("aviso_coste_mes")
+        self.tope_coste = self._campo_dolares("tope_coste", vacio="Sin tope")
+        self.tope_coste.setToolTip(
+            "Tope duro: si durante una conversión el gasto llega a esta cantidad, se para\n"
+            "entre dos llamadas. Lo ya generado queda en la caché y no se vuelve a pagar\n"
+            "al repetir la orden con un tope mayor."
+        )
 
-        estilo.acortar(self.effort, self.max_tokens, self.aviso_coste, self.aviso_coste_mes)
+        estilo.acortar(self.effort, self.max_tokens, self.aviso_coste, self.aviso_coste_mes, self.tope_coste)
         formulario.addRow("Modelo:", self.modelo)
         formulario.addRow("Esfuerzo:", self.effort)
         formulario.addRow("Máx. tokens por llamada:", self.max_tokens)
@@ -279,6 +312,7 @@ class DialogoPreferencias(QDialog):
         formulario.addRow(self.avisar_al_terminar)
         formulario.addRow("Avisar si una conversión pasa de:", self.aviso_coste)
         formulario.addRow("Avisar si el mes pasa de:", self.aviso_coste_mes)
+        formulario.addRow("Parar la conversión si pasa de:", self.tope_coste)
         nota = QLabel(
             "En los modelos 5.x el esfuerzo sustituye a «temperature», que la API eliminó."
         )
@@ -287,14 +321,14 @@ class DialogoPreferencias(QDialog):
         formulario.addRow(nota)
         return pagina
 
-    def _campo_dolares(self, clave: str) -> QDoubleSpinBox:
-        """Un campo de dólares donde 0 se lee «Sin aviso»."""
+    def _campo_dolares(self, clave: str, vacio: str = "Sin aviso") -> QDoubleSpinBox:
+        """Un campo de dólares donde 0 se lee «Sin aviso» (o lo que se indique)."""
         campo = QDoubleSpinBox()
         campo.setDecimals(2)
         campo.setRange(0.0, 9999.0)
         campo.setSingleStep(0.5)
         campo.setSuffix(" $")
-        campo.setSpecialValueText("Sin aviso")
+        campo.setSpecialValueText(vacio)
         campo.setValue(float(self.ajustes.obtener(clave)))
         return campo
 
@@ -398,9 +432,46 @@ class DialogoPreferencias(QDialog):
                 "avisar_al_terminar": self.avisar_al_terminar.isChecked(),
                 "aviso_coste": self.aviso_coste.value(),
                 "aviso_coste_mes": self.aviso_coste_mes.value(),
+                "tope_coste": self.tope_coste.value(),
+                "letra_registro": self.letra_registro.value(),
+                "letra_formulario": self.letra_formulario.value(),
             }
         )
         self.accept()
+
+
+class DialogoGuardarPerfil(QDialog):
+    """Pide el nombre de un perfil y si debe llevar también las opciones de la presentación."""
+
+    def __init__(self, padre, sugerido: str = "") -> None:
+        super().__init__(padre)
+        self.setWindowTitle("Guardar perfil")
+        self.setMinimumWidth(480)
+        self.campo_nombre = QLineEdit(sugerido)
+        self.campo_nombre.setPlaceholderText("ARP, clase de primero, divulgación…")
+        self.casilla_opciones = QCheckBox("Guardar también la plantilla, las figuras, el repaso y los extras")
+        self.casilla_opciones.setChecked(True)
+        self.casilla_opciones.setToolTip(
+            "Con esto marcado, elegir el perfil devuelve el formulario entero a como estaba:\n"
+            "plantilla, figuras (y SVG), repaso, notas, índice, cierre, guion de clase y resumen.\n"
+            "Sin marcar, solo guarda público, tono, idioma e instrucciones adicionales."
+        )
+        botones = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
+        botones.accepted.connect(self.accept)
+        botones.rejected.connect(self.reject)
+        caja = QVBoxLayout(self)
+        caja.addWidget(QLabel("Nombre del perfil:"))
+        caja.addWidget(self.campo_nombre)
+        caja.addWidget(self.casilla_opciones)
+        caja.addWidget(botones)
+
+    def nombre(self) -> str:
+        return self.campo_nombre.text().strip()
+
+    def con_opciones(self) -> bool:
+        return self.casilla_opciones.isChecked()
 
 
 class DialogoNuevaPlantilla(QDialog):

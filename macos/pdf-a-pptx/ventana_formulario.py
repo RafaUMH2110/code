@@ -12,6 +12,7 @@ from PySide6.QtGui import (
     QKeySequence,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QFormLayout,
@@ -34,6 +35,7 @@ from PySide6.QtWidgets import (
 import estilo
 import vocabulario as voc
 from motor import MODELOS
+from campo_texto import CampoTexto
 from vista_plantilla import VistaPlantilla
 
 
@@ -60,6 +62,24 @@ class FormularioMixin:
         estilo.atenuar(self.etiqueta_clave)
         self.statusBar().addPermanentWidget(self.etiqueta_clave)
         self._accesibilidad()
+        self.aplicar_letras()
+
+    def aplicar_letras(self) -> None:
+        """
+        Aplica el tamaño de letra de Preferencias → Apariencia.
+
+        El del registro vale también para la lista de avisos. El del formulario,
+        0, deja la letra del sistema; cualquier otro número la cambia en todo el
+        panel de parámetros (los campos heredan de él).
+        """
+        monoespaciada = _fuente_monoespaciada(int(self.ajustes.obtener("letra_registro")))
+        self.registro.setFont(monoespaciada)
+        self.lista_avisos.setFont(monoespaciada)
+        puntos = int(self.ajustes.obtener("letra_formulario"))
+        fuente = QApplication.font()
+        if puntos > 0:
+            fuente.setPointSize(puntos)
+        self.area_parametros.widget().setFont(fuente)
 
     def _accesibilidad(self) -> None:
         """
@@ -160,11 +180,12 @@ class FormularioMixin:
 
         # Dos columnas independientes: así cada grupo conserva su altura
         # natural y se apilan desde arriba, en vez de estirarse para igualar
-        # filas. El reparto busca que las dos midan parecido (unos 780 px cada
-        # una): «Contenido» creció con el encargo y los perfiles y es el grupo más alto.
+        # filas. El reparto busca que las dos midan parecido (unos 830 px cada
+        # una): «Contenido» creció con los cuadros de texto y es el grupo más alto.
+        contenido_g, estructura_g = self._grupos_contenido()
         for grupos in (
-            (self._grupo_entrada(), self._grupo_diseno(), self._grupo_salida()),
-            (self._grupo_modelo(), self._grupo_contenido()),
+            (self._grupo_entrada(), self._grupo_diseno(), estructura_g),
+            (self._grupo_modelo(), contenido_g, self._grupo_salida()),
         ):
             columna = QVBoxLayout()
             columna.setSpacing(14)
@@ -333,7 +354,7 @@ class FormularioMixin:
         self.lista_avisos = QPlainTextEdit()
         self.lista_avisos.setReadOnly(True)
         self.lista_avisos.setAccessibleName("Avisos de la conversión")
-        self.lista_avisos.setFont(_fuente_monoespaciada(11))
+        self.lista_avisos.setFont(_fuente_monoespaciada(int(self.ajustes.obtener("letra_registro"))))
         self.lista_avisos.setMaximumHeight(170)
         self.lista_avisos.setVisible(False)
         caja.addWidget(self.lista_avisos)
@@ -447,7 +468,8 @@ class FormularioMixin:
         grupo.setLayout(formulario)
         return grupo
 
-    def _grupo_contenido(self) -> QGroupBox:
+    def _grupos_contenido(self) -> tuple[QGroupBox, QGroupBox]:
+        """«Contenido» (qué y cómo se dice) y «Estructura y extras» (cómo se organiza y qué más sale)."""
         grupo = QGroupBox("Contenido")
         formulario = self._formulario()
 
@@ -475,42 +497,55 @@ class FormularioMixin:
         self.combo_idioma.currentIndexChanged.connect(self._actualizar_etiqueta_idioma)
         self._actualizar_etiqueta_idioma()
 
-        self.campo_publico = QLineEdit()
-        self.campo_publico.setMinimumWidth(ANCHO_TEXTO)
+        # Lo que se escribe en frases va en cuadros de varias líneas, con el
+        # texto ajustado al ancho y su propia barra cuando no cabe, y con la
+        # etiqueta encima: así cada cuadro usa todo el ancho del grupo.
+        textos = estilo.formulario()
+        textos.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        textos.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
+
+        self.campo_publico = CampoTexto(lineas=3, una_linea_logica=True)
+        self.campo_publico.setPlaceholderText("Para quién es: «alumnado de primero, sin base previa»")
         self.campo_publico.setToolTip("Cambia el nivel de detalle y el vocabulario")
-        formulario.addRow("Público:", self.campo_publico)
+        textos.addRow("Público:", self.campo_publico)
 
-        self.campo_tono = QLineEdit()
-        self.campo_tono.setMinimumWidth(ANCHO_TEXTO)
-        formulario.addRow("Tono:", self.campo_tono)
+        self.campo_tono = CampoTexto(lineas=2, una_linea_logica=True)
+        self.campo_tono.setPlaceholderText("Cómo se dice: «docente, claro y concreto»")
+        self.campo_tono.setToolTip("El registro de los textos: formal, cercano, divulgativo…")
+        textos.addRow("Tono:", self.campo_tono)
 
-        self.campo_instrucciones = QPlainTextEdit()
-        self.campo_instrucciones.setMinimumWidth(ANCHO_TEXTO)
-        self.campo_instrucciones.setFixedHeight(50)
+        self.campo_instrucciones = CampoTexto(lineas=6)
         self.campo_instrucciones.setPlaceholderText(
-            "Encargo para esta presentación: «define cada término la primera vez»…"
+            "Lo que quieras añadir para esta presentación, por ejemplo:\n"
+            "· Define cada término la primera vez que aparezca.\n"
+            "· Termina cada bloque con un ejemplo numérico."
         )
         self.campo_instrucciones.setToolTip(
             "Se añade al final del prompt, donde más pesa, y manda sobre el resto\n"
             "si algo se contradice. Déjalo vacío si no hace falta."
         )
-        formulario.addRow("Encargo:", self.campo_instrucciones)
+        textos.addRow("Instrucciones adicionales:", self.campo_instrucciones)
+        formulario.addRow(textos)
 
-        # Perfiles: público, tono y encargo guardados juntos para reutilizarlos.
+        # Perfiles: público, tono e instrucciones guardados juntos para reutilizarlos.
         self.combo_perfil = QComboBox()
         self.combo_perfil.setMinimumWidth(ANCHO_CORTO)
         self.combo_perfil.setToolTip(
-            "Público, tono y encargo guardados juntos, para no reescribirlos en cada clase"
+            "Público, tono, instrucciones adicionales y opciones de la presentación guardados juntos,\npara no reescribirlos en cada clase"
         )
         self.combo_perfil.currentIndexChanged.connect(self._al_elegir_perfil)
         boton_guardar_perfil = QPushButton("Guardar…")
-        boton_guardar_perfil.setToolTip("Guarda el público, el tono y el encargo actuales como perfil")
+        boton_guardar_perfil.setToolTip("Guarda como perfil el público, el tono, las instrucciones y las opciones actuales\n(plantilla, figuras, repaso y extras)")
         boton_guardar_perfil.clicked.connect(self.guardar_perfil)
         boton_borrar_perfil = QPushButton("Borrar")
         boton_borrar_perfil.clicked.connect(self.borrar_perfil)
         formulario.addRow(
             "Perfil:", self._con_boton(self.combo_perfil, boton_guardar_perfil, boton_borrar_perfil)
         )
+
+        grupo.setLayout(formulario)
+        grupo_estructura = QGroupBox("Estructura y extras")
+        formulario = self._formulario()
 
         self.boton_bloques = QPushButton("Bloques…")
         self.boton_bloques.setAutoDefault(False)
@@ -569,8 +604,10 @@ class FormularioMixin:
         formulario.addRow("Además:", caja_extras)
 
         self.casilla_notas = QCheckBox("Notas del ponente")
-        self.casilla_indice = QCheckBox("Diapositiva de índice")
-        self.casilla_cierre = QCheckBox("Diapositiva de cierre")
+        self.casilla_indice = QCheckBox("Índice")
+        self.casilla_indice.setToolTip("Diapositiva de índice, tras la portada")
+        self.casilla_cierre = QCheckBox("Cierre")
+        self.casilla_cierre.setToolTip("Diapositiva de cierre, con las ideas para recordar")
         self.casilla_figuras = QCheckBox("Llevar las figuras del PDF a las diapositivas")
         self.casilla_figuras.setToolTip(
             "Busca esquemas, gráficas, tablas y fotos en la página de origen de cada\n"
@@ -599,8 +636,14 @@ class FormularioMixin:
         self.casilla_figuras.toggled.connect(self._actualizar_casilla_svg)
         self.casilla_hueco.toggled.connect(self._actualizar_casilla_svg)
 
+        fila_incluir = QHBoxLayout()
+        fila_incluir.setContentsMargins(0, 0, 0, 0)
         for casilla in (self.casilla_notas, self.casilla_indice, self.casilla_cierre):
-            formulario.addRow(casilla)
+            fila_incluir.addWidget(casilla)
+        fila_incluir.addStretch(1)
+        caja_incluir = QWidget()
+        caja_incluir.setLayout(fila_incluir)
+        formulario.addRow("Incluir:", caja_incluir)
         self.boton_galeria = QPushButton("Ver las figuras…")
         self.boton_galeria.setAutoDefault(False)
         self.boton_galeria.setToolTip(
@@ -626,8 +669,8 @@ class FormularioMixin:
         sangria_fila.addLayout(sangria)
         formulario.addRow(sangria_fila)
 
-        grupo.setLayout(formulario)
-        return grupo
+        grupo_estructura.setLayout(formulario)
+        return grupo, grupo_estructura
 
     def _panel_trabajo(self) -> QWidget:
         """Columna derecha: estado, botones, progreso y registro."""
@@ -687,7 +730,7 @@ class FormularioMixin:
             "Aquí se ve lo que va haciendo la conversión.\n\n"
             "Arrastra un PDF a la ventana para empezar."
         )
-        self.registro.setFont(_fuente_monoespaciada(11))
+        self.registro.setFont(_fuente_monoespaciada(int(self.ajustes.obtener("letra_registro"))))
         self.registro.setMinimumWidth(320)
         self.registro.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         caja.addWidget(self.registro, 1)

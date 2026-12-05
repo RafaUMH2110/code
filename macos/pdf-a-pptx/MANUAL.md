@@ -161,8 +161,12 @@ resultado dependerá de lo legible que esté.
 | **Idioma** | En el que se redacta; puede no ser el del PDF. Desplegable con *Español* e *Inglés*; con **Otro…** se escribe cualquier otro. Debajo se lee la **etiqueta de idioma** que llevarán los textos del `.pptx` (`es-ES`, `fr-CA`…, la que usa PowerPoint para el corrector); si el idioma escrito no se reconoce, avisa al momento con un ⚠ en vez de esperar al registro. |
 | **Público** | Cambia el nivel de detalle y el vocabulario: «alumnado de primero», «profesionales del sector», «jurado de un TFG». |
 | **Tono** | «docente, claro y concreto», «divulgativo», «técnico y seco». |
-| **Encargo** | Instrucción libre para *esta* presentación: «define cada término la primera vez», «no uses ejemplos de automoción». Se añade al final del prompt, donde más pesa, y manda sobre el resto si algo se contradice. |
-| **Perfil** | Público, tono y encargo guardados juntos (§7.12). |
+| **Instrucciones adicionales** | Instrucciones libres para *esta* presentación: «define cada término la primera vez», «no uses ejemplos de automoción». Se añaden al final del prompt, donde más pesan, y mandan sobre el resto si algo se contradice. |
+| **Perfil** | Público, tono, instrucciones adicionales y —si quieres— las opciones de la presentación, guardados juntos (§7.12). |
+
+**Público, Tono e Instrucciones adicionales son cuadros de varias líneas**: el texto se ajusta al ancho en vez de desplazarse en una sola línea, y cada cuadro saca su propia barra de desplazamiento cuando lo que escribes no cabe. *Tab* pasa al campo siguiente. En Público y Tono los saltos de línea se leen como espacios; en Instrucciones adicionales se respetan.
+
+«Bloques», «Repaso», «Además», las casillas y las figuras están en el grupo de al lado, **Estructura y extras**.
 | **Bloques** | Bloques temáticos fijados de antemano (§7.3). |
 | **Repaso** | Preguntas de repaso (§7.4). |
 | **Además** | Guion de clase y resumen en Markdown (§7.5). |
@@ -171,8 +175,8 @@ Y cuatro casillas:
 
 - **Notas del ponente** — lo que se dice y no se proyecta. Déjala puesta: es
   donde acaba la mitad del valor de la conversión.
-- **Diapositiva de índice** — tras la portada.
-- **Diapositiva de cierre** — las ideas para recordar.
+- **Índice** — la diapositiva de índice, tras la portada.
+- **Cierre** — la diapositiva de cierre, con las ideas para recordar.
 - **Llevar las figuras del PDF a las diapositivas** — busca esquemas, gráficas,
   tablas y fotos en la página de origen de cada diapositiva y lleva la mejor.
   Descarta logotipos, cabeceras y párrafos enmarcados, y no repite la misma
@@ -252,6 +256,16 @@ previsión lo supera, lo dice con un «⚠» en la misma línea y, al pulsar
 *Convertir* o *Solo el guion*, **pide confirmación** antes de gastar. Hay dos: por
 conversión, y por mes (suma lo ya gastado este mes, que sale del historial, más
 la previsión). Se compara con el extremo alto de la horquilla. Cero = sin aviso.
+
+El aviso solo avisa; el **tope de coste** (Preferencias → *Valores por defecto* →
+*Parar la conversión si pasa de*) **para** la conversión durante el trabajo: antes de
+cada llamada al modelo se mira lo gastado y, si llega al tope, se detiene con un
+mensaje («Parada por el tope de coste: llevas 2,00 $ y el tope es de 1,50 $»), sin
+escribir la presentación. Lo ya generado queda en la **caché** (§9): si subes o
+quitas el tope y repites la conversión, sigue desde donde se quedó sin volver a
+pagar los lotes hechos. El margen es, como mucho, una llamada. Vale también para
+una cola de PDF (suma lo de todos) y en la línea de órdenes es `--tope-coste`.
+Cero = sin tope.
 
 **El registro** cuenta lo que va pasando, incluidos los avisos: páginas que no
 han dado diapositiva, diapositivas sin notas, cifras que no cuadran con el PDF.
@@ -500,7 +514,7 @@ Cada lote se guarda en cuanto el modelo lo devuelve. Eso arregla dos cosas:
 - **Repetirla igual** sale a coste cero: otra plantilla, otro nombre de salida,
   poner o quitar figuras… nada de eso se le pide al modelo.
 
-Lo que **sí** la invalida: modelo, modo, idioma, público, tono, encargo,
+Lo que **sí** la invalida: modelo, modo, idioma, público, tono, instrucciones adicionales,
 bloques, páginas, tamaño de lote, tope de diapositivas, preguntas… y el PDF, que
 entra por su **contenido**: renombrarlo no invalida nada, editarlo sí.
 
@@ -540,9 +554,16 @@ afinar con el editor.
 
 ### 7.12 Perfiles
 
-Fila **Perfil** del panel *Contenido*. Guarda juntos **público, tono y encargo**,
-que es lo que se repite de una clase a otra. *Guardar…* crea uno con los valores
-actuales; elegirlo en el desplegable los pone de vuelta.
+Fila **Perfil** del grupo *Contenido*. Guarda juntos **público, tono, idioma e
+instrucciones adicionales**, que es lo que se repite de una clase a otra, y —con la
+casilla *Guardar también la plantilla, las figuras, el repaso y los extras*, marcada
+de fábrica— también las **opciones de la presentación**: plantilla, figuras (y SVG,
+hueco), repaso del guion, notas, índice, cierre, guion de clase, resumen y
+preguntas de repaso. Así se pasa de «ARP» a «ARP con figuras» en un clic.
+*Guardar…* crea uno con los valores actuales; elegirlo en el desplegable los pone
+de vuelta. Un perfil guardado sin opciones (o uno antiguo) solo cambia público,
+tono, idioma e instrucciones, y deja el resto como estaba. Si la plantilla del
+perfil ya no existe, lo dice en la barra de estado y mantiene la que tengas.
 
 El nombre se ve **tal y como lo escribas**: si guardas «SCTR», en la lista pone
 *SCTR*. El fichero sí va en minúsculas y con guiones (`sctr.json`), porque es lo
@@ -613,7 +634,11 @@ diapositivas y al final del resumen en Markdown. La leyenda por defecto es
 **Valores por defecto.** Modelo, esfuerzo y máximo de tokens con los que arranca
 una conversión nueva, si **abrir la presentación al terminar**, si **avisar al
 terminar** cuando la ventana está detrás (§5), y los dos
-**avisos de coste** (por conversión y por mes; «Sin aviso» = desactivados).
+**avisos de coste** (por conversión y por mes; «Sin aviso» = desactivados) y el
+**tope de coste** que para la conversión («Sin tope» = desactivado).
+
+**Apariencia.** El **tamaño de letra del formulario** (0 = la del sistema) y el del
+**registro** y de la lista de avisos. Se aplican al guardar, sin reiniciar.
 
 Debajo de *Máx. tokens por llamada* aparece lo que admite el modelo elegido y su
 tarifa, igual que en la ventana (§4.4): «claude-sonnet-5-5 admite hasta 128.000
