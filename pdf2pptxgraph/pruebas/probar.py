@@ -3158,6 +3158,72 @@ def prueba_codigo_y_tablas() -> None:
     comprobar("```python" in markdown and "| PID |" in markdown, "y el Markdown también")
 
 
+def prueba_fase_uno() -> None:
+    """Caché ligada a las instrucciones, registro en fichero e informe de lo que falta."""
+    print("\n35) Caché, registro e informe de lo que queda fuera")
+    from dataclasses import replace as cambiar
+
+    pdf = ENTRADAS / "codigo.pdf"
+    info = app.analizar_pdf(pdf)
+    cfg = app.Config(pdf=pdf, plantilla=app.cargar_plantilla(""))
+
+    antes = app.clave_de_conversion(cfg, info, "texto")
+    original = app.prompt_sistema
+    app.prompt_sistema = lambda c: original(c) + " regla nueva"
+    try:
+        comprobar(app.clave_de_conversion(cfg, info, "texto") != antes,
+                  "cambiar las instrucciones invalida la caché")
+    finally:
+        app.prompt_sistema = original
+    comprobar(app.clave_de_conversion(cfg, info, "texto") == antes, "y sin cambios, no")
+
+    carpeta, maximo, nivel = app.carpeta_de_registros, app.MAX_REGISTROS, app.log.level
+    app.carpeta_de_registros = lambda: SALIDAS / "registros"
+    app.MAX_REGISTROS = 2
+    app.log.setLevel("INFO")
+    try:
+        rutas = []
+        for i in range(3):
+            try:
+                with app.RegistroEnFichero(f"mi apunte/{i}") as registro:
+                    app.log.info("paso %d", i)
+                    rutas.append(registro.ruta)
+                    if i == 2:
+                        raise ValueError("algo ha fallado")
+            except ValueError:
+                pass
+        texto = rutas[2].read_text(encoding="utf-8")
+        comprobar("paso 2" in texto and "algo ha fallado" in texto and "Traceback" in texto,
+                  "el registro guarda los pasos y la traza del fallo")
+        comprobar("paso 1" not in texto, "cada conversión, su fichero")
+        comprobar(len(list((SALIDAS / "registros").glob("*.log"))) == 2, "y solo quedan los últimos")
+    finally:
+        app.carpeta_de_registros, app.MAX_REGISTROS = carpeta, maximo
+        app.log.setLevel(nivel)
+
+    comprobar(app._rangos([5, 3, 4, 17, 3]) == "3-5, 17", "las páginas se escriben por tramos")
+    una = [app.Diapositiva(titulo="Solo el listado", pagina=1, puntos=[app.Punto("a")])]
+    fuera = "\n".join(app.lo_que_queda_fuera(una, cfg, set()))
+    comprobar("Tablas: 1 (pág. 3)" in fuera and "Listados" in fuera, f"dice qué no ha entrado ({fuera!r})")
+    comprobar("Figuras" not in fuera, "sin figuras pedidas, no habla de ellas")
+    con = cambiar(cfg, pdf=ENTRADAS / "referencia.pdf", figuras=True)
+    fuera = "\n".join(app.lo_que_queda_fuera([app.Diapositiva(titulo="A", pagina=1)], con, set()))
+    comprobar("Figuras: 3 (pág. 1, 3)" in fuera, f"las figuras sin colocar, con su página ({fuera!r})")
+    todo = app.ConstructorPptx(con)
+    todo.construir(app.Guion(titulo="t", diapositivas=[
+        app.Diapositiva(titulo=t, pagina=p, puntos=[app.Punto("x")]) for t, p in (("A", 1), ("B", 1), ("C", 3))
+    ]))
+    comprobar(not any(x.startswith("Figuras") for x in todo.fuera), f"y si se colocan, no ({todo.fuera})")
+
+    import referencia
+
+    hallado = referencia.resumen(referencia.SINTETICO)
+    comprobar(not referencia.diferencias(referencia.ESPERADO_SINTETICO, hallado),
+              f"el documento de referencia sale como se espera ({hallado})")
+    orden = app.ordenar_para_repartir(app.figuras_de_pagina(referencia.SINTETICO, 1), 2)
+    comprobar(orden[0].caja[1] < orden[1].caja[1], "con sus dos figuras de arriba abajo")
+
+
 if __name__ == "__main__":
     # Partimos de cero: si quedan ficheros de una ejecución anterior, el script
     # no los sobrescribe (escribe nombre-1.pptx) y las comprobaciones fallarían.
@@ -3207,6 +3273,7 @@ if __name__ == "__main__":
     prueba_codigo_y_tablas()
     prueba_desde_pptx()
     prueba_planificar()
+    prueba_fase_uno()
 
     print("\n" + "═" * 70)
     if FALLOS:

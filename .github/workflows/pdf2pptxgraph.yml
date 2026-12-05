@@ -63,3 +63,46 @@ jobs:
       - name: Pruebas de la app
         working-directory: pdf2pptxgraph/pruebas
         run: python probar_app.py
+
+  # Las mismas pruebas con otras versiones y sistemas: PyMuPDF 1.x y 2.x no leen
+  # igual las tablas, y el Mac de trabajo usa un Python más nuevo.
+  compatibilidad:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {sistema: ubuntu-latest, python: "3.12", pymupdf: "==1.28.2"}
+          - {sistema: ubuntu-latest, python: "3.14", pymupdf: "==2.2"}
+          - {sistema: macos-latest, python: "3.14", pymupdf: "==2.2"}
+          - {sistema: macos-latest, python: "3.15", pymupdf: "<2"}
+    name: compatibilidad (${{ matrix.sistema }}, Python ${{ matrix.python }}, PyMuPDF ${{ matrix.pymupdf }})
+    runs-on: ${{ matrix.sistema }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+
+      - name: Librerías del sistema para Qt sin pantalla
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0
+
+      - name: Dependencias
+        run: |
+          python -m pip install --upgrade pip
+          echo "pymupdf${{ matrix.pymupdf }}" > restricciones.txt
+          pip install -r pdf2pptxgraph/app-macos/requirements.txt reportlab -c restricciones.txt
+
+      - name: Pruebas del motor
+        working-directory: pdf2pptxgraph/pruebas
+        run: python probar.py
+
+      - name: Pruebas de la app
+        working-directory: pdf2pptxgraph/pruebas
+        run: python probar_app.py

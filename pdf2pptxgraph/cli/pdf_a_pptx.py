@@ -703,6 +703,68 @@ def configurar_registro(verboso: bool) -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
+# Registros de conversiones que se guardan; al pasarse se borran los más antiguos.
+MAX_REGISTROS: Final[int] = 30
+
+
+def carpeta_de_registros() -> Path:
+    return carpeta_de_datos() / "registros"
+
+
+class RegistroEnFichero:
+    """
+    Copia en un fichero lo que va contando una conversión, para poder diagnosticarla.
+
+    Se usa con `with`. Si la carpeta no se puede escribir, la conversión sigue
+    igual y `ruta` queda en None. Una excepción que atraviese el bloque se
+    apunta con su traza.
+    """
+
+    def __init__(self, nombre: str) -> None:
+        self.nombre = nombre
+        self.ruta: Path | None = None
+        self._manejador: logging.Handler | None = None
+
+    def __enter__(self) -> RegistroEnFichero:
+        try:
+            carpeta = carpeta_de_registros()
+            carpeta.mkdir(parents=True, exist_ok=True)
+            limpio = re.sub(r"[^\w.-]+", "_", self.nombre)[:60] or "conversion"
+            ruta = carpeta / f"{datetime.now():%Y%m%d-%H%M%S-%f}-{limpio}.log"
+            self._manejador = logging.FileHandler(ruta, encoding="utf-8")
+            self.ruta = ruta
+            for vieja in sorted(carpeta.glob("*.log"))[:-MAX_REGISTROS]:
+                vieja.unlink(missing_ok=True)
+        except OSError:
+            log.debug("Se ignora un fallo (no se puede escribir el registro)", exc_info=True)
+        if self._manejador is not None:
+            self._manejador.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+            log.addHandler(self._manejador)
+            fitz = _pymupdf()
+            self.anotar(
+                f"{self.nombre} · versión {VERSION} · Python {sys.version.split()[0]} · {sys.platform}"
+                f" · PyMuPDF {getattr(fitz, '__version__', 'no') if fitz else 'no'}"
+            )
+        return self
+
+    def anotar(self, mensaje: str, excepcion: BaseException | None = None) -> None:
+        """Escribe solo en el fichero, no en la consola ni en la ventana."""
+        if self._manejador is None:
+            return
+        info = (type(excepcion), excepcion, excepcion.__traceback__) if excepcion else None
+        nivel = logging.ERROR if excepcion else logging.INFO
+        self._manejador.handle(log.makeRecord(log.name, nivel, __file__, 0, mensaje, (), info))
+
+    def __exit__(self, tipo: Any, excepcion: BaseException | None, traza: Any) -> None:
+        if self._manejador is None:
+            return
+        if excepcion is not None:
+            self.anotar("La conversión no ha terminado", excepcion)
+        log.removeHandler(self._manejador)
+        self._manejador.close()
+        self._manejador = None
+
+
 def nombres_de_env(directorio: Path) -> set[str]:
     """Nombres de variable declarados en el `.env` (para saber de dónde sale cada clave)."""
     ruta = directorio / ".env"
@@ -3918,6 +3980,89 @@ def anadir_lo_que_falta(
     return anadidas
 
 
+def _rangos(numeros: Sequence[int]) -> str:
+    """«3-5, 17» a partir de [3, 4, 5, 17]."""
+    tramos: list[list[int]] = []
+    for n in sorted(set(numeros)):
+        if tramos and n == tramos[-1][1] + 1:
+            tramos[-1][1] = n
+        else:
+            tramos.append([n, n])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in tramos)
+
+
+# Caracteres a partir de los cuales una página sin diapositiva merece mencionarse.
+TEXTO_QUE_CUENTA: Final[int] = 300
+
+
+def lo_que_queda_fuera(
+    diapositivas: Sequence[Diapositiva], cfg: Config, usadas: set[tuple[int, bytes]]
+) -> list[str]:
+    """
+    Qué trae el PDF que no está en ninguna diapositiva, línea a línea.
+
+    `usadas` son las miniaturas de las figuras colocadas en el montaje. Las
+    figuras solo se miran si se pidieron.
+    """
+    citadas = {d.pagina for d in diapositivas if d.pagina and d.tipo != "seccion"}
+    if cfg.pdf is None or not citadas:
+        return []
+    lector = abrir_pdf(cfg.pdf, cfg.contrasena)
+    total = len(lector.pages)
+    primera, ultima = cfg.paginas or (1, total)
+    en_codigo = {x for d in diapositivas for x in _lineas_utiles(d.codigo)}
+    figuras: list[int] = []
+    tablas: list[int] = []
+    listados: list[int] = []
+    paginas: list[int] = []
+    for numero in range(max(1, primera), min(total, ultima) + 1):
+        comprobar_cancelacion(cfg)
+        extractos = extractos_de_pagina(cfg.pdf, numero, cfg.contrasena)
+        for e in extractos:
+            if e.tipo == "codigo":
+                lineas = _lineas_utiles(e.codigo)
+                if sum(x in en_codigo for x in lineas) < len(lineas) / 2:
+                    listados.append(numero)
+            elif not _tabla_ya_puesta(e.filas, diapositivas):
+                tablas.append(numero)
+        if cfg.figuras:
+            for f in figuras_de_pagina(cfg.pdf, numero, cfg.contrasena):
+                if f.caja and any(_solapan(f.caja, e.caja) > 0.6 for e in extractos):
+                    continue
+                if any(_parecidas(f.huella, fuera) for fuera in cfg.figuras_excluidas):
+                    continue
+                miniatura = _miniatura(f.datos)
+                if not any(_identicas(miniatura, previa) for previa in usadas):
+                    figuras.append(numero)
+        if numero not in citadas and len(texto_de_pagina(lector, numero - 1)) >= TEXTO_QUE_CUENTA:
+            paginas.append(numero)
+    lineas = []
+    for nombre, hallados in (("Figuras", figuras), ("Tablas", tablas), ("Listados", listados)):
+        if hallados:
+            lineas.append(f"{nombre}: {len(hallados)} (pág. {_rangos(hallados)})")
+    if paginas:
+        lineas.append(f"Páginas con texto sin ninguna diapositiva: {_rangos(paginas)}")
+    return lineas
+
+
+def informar_de_lo_que_falta(
+    diapositivas: Sequence[Diapositiva], cfg: Config, usadas: set[tuple[int, bytes]]
+) -> list[str]:
+    """Deja el informe en el registro como aviso. Nunca estropea una conversión."""
+    try:
+        lineas = lo_que_queda_fuera(diapositivas, cfg, usadas)
+    except Cancelado:
+        raise
+    except Exception:  # noqa: BLE001 - el informe es un extra
+        log.debug("Se ignora un fallo (informe de lo que queda fuera)", exc_info=True)
+        return []
+    if lineas:
+        log.warning("⚠ Hay contenido del PDF que no está en la presentación:")
+        for linea in lineas:
+            log.warning("   %s", linea)
+    return lineas
+
+
 def _cortes_de_codigo(codigo: str, maximo: int) -> list[str]:
     """Parte un listado largo, a ser posible por una línea en blanco."""
     lineas = codigo.splitlines()
@@ -6173,6 +6318,22 @@ def carpeta_cache() -> Path:
     return carpeta / "cache"
 
 
+def huella_de_instrucciones(cfg: Config) -> str:
+    """
+    Resumen de lo que el programa le pide al modelo, tal como está redactado hoy.
+
+    Entra en la clave de la caché: al mejorar las instrucciones, lo generado con
+    las anteriores deja de reutilizarse sin tener que acordarse de nada.
+    """
+    # Las dos redacciones de «figuras», siempre: marcar la casilla es cosa del
+    # montaje y no debe invalidar lo generado, pero cambiar cualquiera de ellas sí.
+    textos = [prompt_sistema(replace(cfg, figuras=con)) for con in (False, True)]
+    textos.append(prompt_lote(cfg, 1, 2, 2, 10, []))
+    if cfg.planificar:
+        textos.append(prompt_plan(cfg, 1, 2, 2, 10))
+    return hashlib.sha256("\x1f".join(textos).encode("utf-8")).hexdigest()[:16]
+
+
 def clave_de_conversion(cfg: Config, info: InfoPdf, modo: str) -> str:
     """
     Identifica una conversión por todo lo que cambia su resultado.
@@ -6206,6 +6367,7 @@ def clave_de_conversion(cfg: Config, info: InfoPdf, modo: str) -> str:
     ]
     if cfg.planificar:
         partes.append("plan")
+    partes.append(huella_de_instrucciones(cfg))
     return hashlib.sha256("\x1f".join(partes).encode("utf-8")).hexdigest()[:24]
 
 
@@ -6817,6 +6979,7 @@ class ConstructorPptx:
         self.figuras_puestas: int = 0  # figuras que han acabado en una diapositiva
         self.figuras_svg: int = 0  # …y de ellas, las que llevan también su SVG
         self.titulo_presentacion: str = ""  # para el pie; se fija en construir()
+        self.fuera: list[str] = []  # contenido del PDF que no ha entrado; ídem
 
     # ── Primitivas de dibujo ────────────────────────────────────────────────
 
@@ -7698,6 +7861,8 @@ class ConstructorPptx:
 
         if self.cfg.cierre:
             self.cierre(guion.cierre_titulo, guion.cierre_puntos)
+
+        self.fuera = informar_de_lo_que_falta(guion.diapositivas, self.cfg, usadas)
 
         if self.cfg.figuras:
             que = "hueco(s) de figura" if self.cfg.figuras_hueco else "figura(s) del PDF"
@@ -9307,6 +9472,13 @@ def pdfs_de_carpeta(carpeta: Path, recursivo: bool = False) -> list[Path]:
 
 
 def convertir_uno(cfg: Config) -> ResultadoDeFichero:
+    """Un PDF de una cola, con su propio fichero de registro (ver `_convertir_uno`)."""
+    assert cfg.pdf is not None
+    with RegistroEnFichero(cfg.pdf.stem):
+        return _convertir_uno(cfg)
+
+
+def _convertir_uno(cfg: Config) -> ResultadoDeFichero:
     """
     Convierte un PDF y devuelve cómo ha ido, sin escribir en el registro final.
 
@@ -9523,6 +9695,15 @@ def ejecutar_carpeta(cfg: Config, args: argparse.Namespace) -> int:
 
 
 def ejecutar(cfg: Config) -> int:
+    """El flujo principal, dejando además el registro en un fichero."""
+    with RegistroEnFichero(cfg.pdf.stem if cfg.pdf else "conversion") as registro:
+        codigo = _ejecutar(cfg)
+    if registro.ruta:
+        log.info("  Registro: %s", registro.ruta)
+    return codigo
+
+
+def _ejecutar(cfg: Config) -> int:
     """Flujo principal: guion (del PDF o de un JSON) → .pptx."""
     if cfg.pdf is None:
         raise ErrorDeUso("Falta el PDF de entrada.")

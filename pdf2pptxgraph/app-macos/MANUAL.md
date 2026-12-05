@@ -542,7 +542,8 @@ Cada lote se guarda en cuanto el modelo lo devuelve. Eso arregla dos cosas:
 
 Lo que **sí** la invalida: modelo, modo, idioma, público, tono, instrucciones adicionales,
 bloques, páginas, tamaño de lote, tope de diapositivas, preguntas… y el PDF, que
-entra por su **contenido**: renombrarlo no invalida nada, editarlo sí.
+entra por su **contenido**: renombrarlo no invalida nada, editarlo sí. También
+la invalida una versión de la app que le pida las cosas al modelo de otra manera.
 
 **Archivo → Vaciar la caché…** la limpia, diciendo antes cuánto ocupa.
 
@@ -755,6 +756,12 @@ Lista las instaladas para elegir una, y **Editar la plantilla elegida…**
 ### Ayuda
 
 Este manual, la guía del código, **Copiar diagnóstico** y el «Acerca de». *Copiar diagnóstico* pone en el portapapeles las versiones, el sistema, si las notas del orador funcionan en esa instalación y el registro de la sesión (sin claves de API ni tu carpeta personal): lo que hace falta para pedir ayuda.
+
+**Abrir la carpeta de registros** enseña el registro de cada conversión (los 30 últimos),
+con la traza si falló. Contiene nombres de fichero y títulos, no la clave de API.
+
+Al terminar de montar, la app avisa además de lo que **ha quedado fuera**: figuras (si
+las pediste), tablas, listados y páginas con texto sin ninguna diapositiva.
 
 ---
 
