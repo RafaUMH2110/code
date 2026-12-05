@@ -204,31 +204,6 @@ fi
 echo
 echo "Listo: $APP"
 
-# Si ya hay una copia instalada, hay que sustituirla: construir deja la nueva en
-# dist/, y quien abre la app desde el Launchpad sigue ejecutando la vieja. Es
-# fácil creer que un arreglo no ha funcionado cuando lo que pasa es esto.
-INSTALADA="$HOME/Applications/PDF2PPTXGraph.app"
-if [ -d "$INSTALADA" ]; then
-  echo
-  echo "Ya tienes una copia en $INSTALADA."
-  if [ -t 0 ]; then
-    read -r -p "¿La sustituyo por la recién construida? [S/n] " RESPUESTA
-  else
-    RESPUESTA="n"
-  fi
-  case "${RESPUESTA:-S}" in
-    [SsYy]*)
-      rm -rf "$INSTALADA"
-      cp -R "$APP" "$INSTALADA"
-      echo "Sustituida: $INSTALADA"
-      ;;
-    *)
-      echo "No la he tocado. Para hacerlo a mano:"
-      echo "  rm -rf \"$INSTALADA\" && cp -R \"$PWD/$APP\" \"$INSTALADA\""
-      ;;
-  esac
-fi
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Para llevarla a otro Mac
 # ─────────────────────────────────────────────────────────────────────────────
@@ -263,6 +238,30 @@ else
   echo "  · quitarle la cuarentena:  xattr -dr com.apple.quarantine \"/ruta/PDF2PPTXGraph.app\""
   echo "Para que se abra con doble clic hace falta cuenta de desarrollador de"
   echo "Apple: IDENTIDAD_FIRMA=… PERFIL_NOTARIZACION=… ./construir_app.sh"
+fi
+
+# ─────────────────────────────────────────────────────────────────────────────
+# La copia instalada, en ~/Applications
+# ─────────────────────────────────────────────────────────────────────────────
+# Construir deja la app en dist/, pero el Launchpad abre la de ~/Applications. Se
+# copia ahí siempre, sin preguntar, y si ya hay una se sobrescribe. Va después de
+# notarizar, para que la copia lleve la grapa, y antes del .dmg, para que quede
+# instalada aunque el .dmg falle.
+DESTINO="$HOME/Applications"
+INSTALADA="$DESTINO/PDF2PPTXGraph.app"
+PROVISIONAL="$DESTINO/.PDF2PPTXGraph.app.nueva"
+ABIERTA=0
+pgrep -f "$INSTALADA/Contents/MacOS/" >/dev/null 2>&1 && ABIERTA=1
+mkdir -p "$DESTINO"
+# Primero a un nombre provisional: si la copia falla, la anterior sigue entera.
+rm -rf "$PROVISIONAL"
+ditto "$APP" "$PROVISIONAL"
+rm -rf "$INSTALADA"
+mv "$PROVISIONAL" "$INSTALADA"
+echo
+echo "Instalada en: $INSTALADA"
+if [ "$ABIERTA" -eq 1 ]; then
+  echo "La app estaba abierta: ciérrala (Cmd+Q) y vuelve a abrirla para usar la nueva."
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────

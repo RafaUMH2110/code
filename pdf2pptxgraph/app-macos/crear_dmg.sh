@@ -7,11 +7,9 @@
 # ./construir_app.sh lo lanza solo al terminar, así que normalmente no hace falta
 # llamarlo a mano. Sirve para rehacer el .dmg sin reconstruir la app.
 #
-# El .dmg se crea con `diskutil image create from` (macOS reciente), que no da el
-# aviso de obsolescencia de `hdiutil create`. Si esa orden no existe en este Mac
-# se usa `hdiutil`, como siempre. Para forzar una u otra:
-#   CREADOR_DMG=diskutil ./crear_dmg.sh      (falla si no está)
-#   CREADOR_DMG=hdiutil  ./crear_dmg.sh      (la de siempre)
+# El .dmg se crea con `diskutil image create from` (macOS 14 o posterior). No se
+# usa `hdiutil create`, obsoleto: si este Mac no tiene la orden, el script lo dice
+# y termina.
 #
 # Con los mismos datos que construir_app.sh, firma y notariza el .dmg:
 #   IDENTIDAD_FIRMA="Developer ID Application: Nombre (EQUIPO)"
@@ -26,10 +24,9 @@ DMG="dist/$NOMBRE.dmg"
 PREPARADO="dist/.dmg-contenido"
 IDENTIDAD_FIRMA="${IDENTIDAD_FIRMA:-}"
 PERFIL_NOTARIZACION="${PERFIL_NOTARIZACION:-}"
-CREADOR_DMG="${CREADOR_DMG:-auto}"
 
 if [ "$(uname)" != "Darwin" ]; then
-  echo "Un .dmg solo se puede crear en macOS (diskutil / hdiutil)." >&2
+  echo "Un .dmg solo se puede crear en macOS (diskutil)." >&2
   exit 1
 fi
 if [ ! -d "$APP" ]; then
@@ -51,34 +48,18 @@ if [ -f recursos/icono.icns ] && command -v SetFile >/dev/null 2>&1; then
 fi
 
 # ── El .dmg, comprimido y de solo lectura ───────────────────────────────────
-# `diskutil image create from` existe desde macOS 15; basta pedirle su ayuda
-# para saber si este Mac la tiene (no crea nada).
-if [ "$CREADOR_DMG" = "auto" ]; then
-  if diskutil image create from --help >/dev/null 2>&1; then
-    CREADOR_DMG="diskutil"
-  else
-    CREADOR_DMG="hdiutil"
-  fi
+# Pedir la ayuda no crea nada; sirve para saber si este Mac tiene la orden.
+if ! diskutil image create from --help >/dev/null 2>&1; then
+  echo "Este Mac no tiene «diskutil image create from» (hace falta macOS 14 o posterior)." >&2
+  rm -rf "$PREPARADO"
+  exit 1
 fi
 
-echo "Creando ${DMG} (con ${CREADOR_DMG})…"
-case "$CREADOR_DMG" in
-  diskutil)
-    # UDZO: comprimido (zlib) y de solo lectura, el mismo formato de siempre y el
-    # que abre cualquier Mac. El nombre del volumen hay que darlo: si no, se
-    # tomaría el de la carpeta de preparación (.dmg-contenido).
-    diskutil image create from --format UDZO --volumeName "$NOMBRE" \
-             "$PREPARADO" "$DMG" >/dev/null
-    ;;
-  hdiutil)
-    hdiutil create -volname "$NOMBRE" -srcfolder "$PREPARADO" \
-            -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "$DMG" >/dev/null
-    ;;
-  *)
-    echo "CREADOR_DMG debe ser auto, diskutil o hdiutil (no \"${CREADOR_DMG}\")." >&2
-    exit 1
-    ;;
-esac
+echo "Creando ${DMG} con diskutil…"
+# UDZO: comprimido (zlib) y de solo lectura, el que abre cualquier Mac. El nombre
+# del volumen hay que darlo: si no, se tomaría el de la carpeta de preparación.
+diskutil image create from --format UDZO --volumeName "$NOMBRE" \
+         "$PREPARADO" "$DMG" >/dev/null
 rm -rf "$PREPARADO"
 
 # ── Firma ───────────────────────────────────────────────────────────────────
@@ -91,9 +72,15 @@ fi
 # ── Comprobación: se monta y lleva lo que debe ──────────────────────────────
 hdiutil verify "$DMG" >/dev/null
 PUNTO="$(mktemp -d)"
-desmontar() { hdiutil detach "$PUNTO" -quiet >/dev/null 2>&1 || true; rmdir "$PUNTO" 2>/dev/null || true; }
+desmontar() {
+  diskutil eject "$PUNTO" >/dev/null 2>&1 || hdiutil detach "$PUNTO" -quiet >/dev/null 2>&1 || true
+  rmdir "$PUNTO" 2>/dev/null || true
+}
 trap desmontar EXIT
-hdiutil attach "$DMG" -readonly -nobrowse -noverify -mountpoint "$PUNTO" -quiet
+# Para montar también se prefiere diskutil; hdiutil solo si este Mac no admite
+# alguna de las opciones.
+diskutil image attach --readOnly --nobrowse --mountPoint "$PUNTO" "$DMG" >/dev/null 2>&1 \
+  || hdiutil attach "$DMG" -readonly -nobrowse -noverify -mountpoint "$PUNTO" -quiet
 if [ -d "$PUNTO/$NOMBRE.app" ] && [ -L "$PUNTO/Applications" ]; then
   echo "Comprobado: el .dmg se monta y lleva la app y el acceso a Aplicaciones."
 else
