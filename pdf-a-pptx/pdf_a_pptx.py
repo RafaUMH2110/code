@@ -4543,6 +4543,30 @@ def generar_guiones_por_lotes(
     En modo lote NO se repescan las páginas que se queden sin diapositiva: haría
     falta otra ronda por PDF y la espera se dispararía. El aviso sigue saliendo.
     """
+    enCurso = _preparar_trabajos(cfg, rutas)
+    if not enCurso:
+        return {}
+
+    sistema = prompt_sistema(cfg)
+    rondas = max(len(x.lotes) for x in enCurso)
+    extras = ["portadas"] + (["preguntas"] if cfg.preguntas else [])
+    log.info(
+        "Modo lote: %d PDF · %d ronda(s) de contenido más la de %s · a mitad de precio.",
+        len(enCurso),
+        rondas,
+        " y la de ".join(extras),
+    )
+
+    for k in range(rondas):
+        _ronda_de_contenido(cliente, cfg, enCurso, sistema, k, rondas, progreso)
+    _ronda_del_marco(cliente, cfg, enCurso, sistema, progreso)
+    if cfg.preguntas:
+        _ronda_de_preguntas(cliente, cfg, enCurso, sistema, progreso)
+    return _cerrar_guiones(cfg, enCurso)
+
+
+def _preparar_trabajos(cfg: Config, rutas: Sequence[Path]) -> list[_EnCurso]:
+    """Analiza cada PDF y deja listo su trabajo; un PDF ilegible se salta con un aviso."""
     enCurso: list[_EnCurso] = []
     for ruta in rutas:
         suyo = replace(cfg, pdf=ruta)
@@ -4566,71 +4590,76 @@ def generar_guiones_por_lotes(
             )
         except Exception as exc:  # noqa: BLE001 - un PDF ilegible no para el envío
             log.warning("⚠ %s: %s", ruta.name, exc)
+    return enCurso
 
-    if not enCurso:
-        return {}
 
-    sistema = prompt_sistema(cfg)
-    rondas = max(len(x.lotes) for x in enCurso)
-    extras = ["portadas"] + (["preguntas"] if cfg.preguntas else [])
-    log.info(
-        "Modo lote: %d PDF · %d ronda(s) de contenido más la de %s · a mitad de precio.",
-        len(enCurso),
-        rondas,
-        " y la de ".join(extras),
-    )
-
-    # ── Rondas de contenido: la ronda k es el lote k de cada PDF ────────────
-    for k in range(rondas):
-        comprobar_cancelacion(cfg)
-        peticiones: list[dict[str, Any]] = []
-        quienes: dict[str, _EnCurso] = {}
-        for numero, trabajo in enumerate(enCurso):
-            if k >= len(trabajo.lotes) or trabajo.error:
-                continue
-            if len(trabajo.guion.diapositivas) >= cfg.max_diapositivas:
-                continue
-            desde, hasta = trabajo.lotes[k]
-            apartado = f"{desde}-{hasta}"
-            hechos = trabajo.guardado.get("lotes") or {}
-            if apartado in hechos:
-                _aplicar_lote(trabajo, hechos[apartado])
-                continue
-            identificador = f"l{k}p{numero}"
-            instrucciones = prompt_lote(
-                cfg,
-                desde,
-                hasta,
-                trabajo.info.paginas,
-                trabajo.cupo,
-                [d.titulo for d in trabajo.guion.diapositivas],
-                bloques_en_paginas(cfg.bloques, trabajo.indice_bloques, desde, hasta)
-                if cfg.bloques
-                else (),
-            )
-            suyo = replace(cfg, pdf=trabajo.ruta)
-            contenido = construir_contenido(suyo, trabajo.modo, desde, hasta, instrucciones)
-            peticiones.append(
-                _peticion_de_lote(cfg, identificador, sistema, contenido, ESQUEMA_LOTE)
-            )
-            quienes[identificador] = trabajo
-
-        respuestas = enviar_ronda(
-            cliente, cfg, peticiones, f"ronda {k + 1}/{rondas}", progreso
+def _ronda_de_contenido(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    enCurso: list[_EnCurso],
+    sistema: str,
+    k: int,
+    rondas: int,
+    progreso: Callable[[str], None] | None,
+) -> None:
+    """La ronda k: el lote k de cada PDF que todavía lo necesite."""
+    comprobar_cancelacion(cfg)
+    peticiones: list[dict[str, Any]] = []
+    quienes: dict[str, _EnCurso] = {}
+    for numero, trabajo in enumerate(enCurso):
+        if k >= len(trabajo.lotes) or trabajo.error:
+            continue
+        if len(trabajo.guion.diapositivas) >= cfg.max_diapositivas:
+            continue
+        desde, hasta = trabajo.lotes[k]
+        apartado = f"{desde}-{hasta}"
+        hechos = trabajo.guardado.get("lotes") or {}
+        if apartado in hechos:
+            _aplicar_lote(trabajo, hechos[apartado])
+            continue
+        identificador = f"l{k}p{numero}"
+        instrucciones = prompt_lote(
+            cfg,
+            desde,
+            hasta,
+            trabajo.info.paginas,
+            trabajo.cupo,
+            [d.titulo for d in trabajo.guion.diapositivas],
+            bloques_en_paginas(cfg.bloques, trabajo.indice_bloques, desde, hasta)
+            if cfg.bloques
+            else (),
         )
-        for identificador, trabajo in quienes.items():
-            datos = respuestas.get(identificador)
-            if datos is None:
-                continue
-            _aplicar_lote(trabajo, datos)
-            if trabajo.clave:
-                desde, hasta = trabajo.lotes[k]
-                hechos = dict(trabajo.guardado.get("lotes") or {})
-                hechos[f"{desde}-{hasta}"] = datos
-                trabajo.guardado = {**trabajo.guardado, "lotes": hechos, "pdf": trabajo.ruta.name}
-                escribir_cache(trabajo.clave, trabajo.guardado)
+        suyo = replace(cfg, pdf=trabajo.ruta)
+        contenido = construir_contenido(suyo, trabajo.modo, desde, hasta, instrucciones)
+        peticiones.append(
+            _peticion_de_lote(cfg, identificador, sistema, contenido, ESQUEMA_LOTE)
+        )
+        quienes[identificador] = trabajo
 
-    # ── Ronda del marco ─────────────────────────────────────────────────────
+    respuestas = enviar_ronda(
+        cliente, cfg, peticiones, f"ronda {k + 1}/{rondas}", progreso
+    )
+    for identificador, trabajo in quienes.items():
+        datos = respuestas.get(identificador)
+        if datos is None:
+            continue
+        _aplicar_lote(trabajo, datos)
+        if trabajo.clave:
+            desde, hasta = trabajo.lotes[k]
+            hechos = dict(trabajo.guardado.get("lotes") or {})
+            hechos[f"{desde}-{hasta}"] = datos
+            trabajo.guardado = {**trabajo.guardado, "lotes": hechos, "pdf": trabajo.ruta.name}
+            escribir_cache(trabajo.clave, trabajo.guardado)
+
+
+def _ronda_del_marco(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    enCurso: list[_EnCurso],
+    sistema: str,
+    progreso: Callable[[str], None] | None,
+) -> None:
+    """Portadas, índices y cierres: se parte lo largo, se marcan las secciones y se pide el marco."""
     comprobar_cancelacion(cfg)
     for trabajo in enCurso:
         trabajo.guion.diapositivas = dividir_largas(
@@ -4669,43 +4698,52 @@ def generar_guiones_por_lotes(
             trabajo.guardado = {**trabajo.guardado, "marco": datos}
             escribir_cache(trabajo.clave, trabajo.guardado)
 
-    # ── Ronda de preguntas ──────────────────────────────────────────────────
-    if cfg.preguntas:
-        comprobar_cancelacion(cfg)
-        peticiones = []
-        quienes = {}
-        for numero, trabajo in enumerate(enCurso):
-            crudas = trabajo.guardado.get("preguntas") if trabajo.clave else None
-            if crudas:
-                trabajo.guion.preguntas = convertir_preguntas(crudas)
-                continue
-            identificador = f"q{numero}"
-            peticiones.append(
-                _peticion_de_lote(
-                    cfg,
-                    identificador,
-                    sistema,
-                    [
-                        {
-                            "type": "text",
-                            "text": prompt_preguntas(cfg, trabajo.guion, cfg.preguntas),
-                        }
-                    ],
-                    ESQUEMA_PREGUNTAS,
-                )
-            )
-            quienes[identificador] = trabajo
-        respuestas = enviar_ronda(cliente, cfg, peticiones, "preguntas de repaso", progreso)
-        for identificador, trabajo in quienes.items():
-            datos = respuestas.get(identificador)
-            if datos is None:
-                continue
-            trabajo.guion.preguntas = convertir_preguntas(datos.get("preguntas"))
-            if trabajo.clave:
-                trabajo.guardado = {**trabajo.guardado, "preguntas": datos.get("preguntas", [])}
-                escribir_cache(trabajo.clave, trabajo.guardado)
 
-    # ── Cierre por PDF: las preguntas a diapositivas y los avisos ───────────
+def _ronda_de_preguntas(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    enCurso: list[_EnCurso],
+    sistema: str,
+    progreso: Callable[[str], None] | None,
+) -> None:
+    """Las preguntas de repaso de cada PDF, en una sola ronda."""
+    comprobar_cancelacion(cfg)
+    peticiones = []
+    quienes = {}
+    for numero, trabajo in enumerate(enCurso):
+        crudas = trabajo.guardado.get("preguntas") if trabajo.clave else None
+        if crudas:
+            trabajo.guion.preguntas = convertir_preguntas(crudas)
+            continue
+        identificador = f"q{numero}"
+        peticiones.append(
+            _peticion_de_lote(
+                cfg,
+                identificador,
+                sistema,
+                [
+                    {
+                        "type": "text",
+                        "text": prompt_preguntas(cfg, trabajo.guion, cfg.preguntas),
+                    }
+                ],
+                ESQUEMA_PREGUNTAS,
+            )
+        )
+        quienes[identificador] = trabajo
+    respuestas = enviar_ronda(cliente, cfg, peticiones, "preguntas de repaso", progreso)
+    for identificador, trabajo in quienes.items():
+        datos = respuestas.get(identificador)
+        if datos is None:
+            continue
+        trabajo.guion.preguntas = convertir_preguntas(datos.get("preguntas"))
+        if trabajo.clave:
+            trabajo.guardado = {**trabajo.guardado, "preguntas": datos.get("preguntas", [])}
+            escribir_cache(trabajo.clave, trabajo.guardado)
+
+
+def _cerrar_guiones(cfg: Config, enCurso: list[_EnCurso]) -> dict[Path, Guion]:
+    """Las preguntas a diapositivas, si se piden, y los avisos de cada guion."""
     guiones: dict[Path, Guion] = {}
     for trabajo in enCurso:
         if trabajo.guion.preguntas and cfg.preguntas_destino in ("diapositivas", "ambos"):
@@ -4888,36 +4926,7 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     clave = clave_de_conversion(cfg, info, modo) if cfg.cache else ""
     guardado = leer_cache(clave) if clave else {}
     hechos: dict[str, Any] = dict(guardado.get("lotes") or {})
-    if not cfg.cache:
-        log.info("Caché desactivada: todos los lotes se piden a la API.")
-    elif hechos:
-        log.info(
-            "⚡ Caché: %d de %d lote(s) ya estaban hechos y no se vuelven a pedir "
-            "(en %s).",
-            len(hechos),
-            len(lotes),
-            carpeta_cache(),
-        )
-    else:
-        log.info(
-            "Caché activada: cada lote se guarda al terminarlo, así que si esto "
-            "se corta, al repetirlo solo se paga lo que falte."
-        )
-
-    log.info(
-        "Convirtiendo «%s»: %d páginas en %d lote(s), modo «%s», modelo %s.",
-        info.ruta.name,
-        sum(h - d + 1 for d, h in lotes),
-        len(lotes),
-        modo,
-        cfg.modelo,
-    )
-    # Con varias claves a mano conviene dejar por escrito cuál paga esto.
-    if len(claves_disponibles()) > 1:
-        try:
-            log.info("   Clave de API: %s", elegir_clave(cfg.clave).descripcion)
-        except ErrorDeUso:
-            pass
+    _anunciar_conversion(cfg, info, modo, lotes, hechos)
 
     for n, (desde, hasta) in enumerate(lotes, 1):
         comprobar_cancelacion(cfg)
@@ -4971,6 +4980,65 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
             "prueba --modo documento con un modelo más capaz."
         )
 
+    _pulir_guion(cliente, cfg, info, modo, guion, lotes)
+
+    # Marco (portada, índice, cierre) con todo el contenido ya a la vista.
+    comprobar_cancelacion(cfg)
+    guardado = _poner_marco(cliente, cfg, info, guion, sistema, clave, guardado, hechos)
+
+    # Las preguntas se piden al final, con el guion entero escrito: así solo
+    # preguntan por lo que se ha contado, y no por todo lo que había en el PDF.
+    if cfg.preguntas:
+        guardado = _poner_preguntas(cliente, cfg, guion, clave, guardado)
+
+    return guion
+
+
+def _anunciar_conversion(
+    cfg: Config, info: InfoPdf, modo: str, lotes: list[tuple[int, int]], hechos: dict[str, Any]
+) -> None:
+    """Lo que se dice al empezar: estado de la caché, qué se convierte y con qué clave."""
+    if not cfg.cache:
+        log.info("Caché desactivada: todos los lotes se piden a la API.")
+    elif hechos:
+        log.info(
+            "⚡ Caché: %d de %d lote(s) ya estaban hechos y no se vuelven a pedir "
+            "(en %s).",
+            len(hechos),
+            len(lotes),
+            carpeta_cache(),
+        )
+    else:
+        log.info(
+            "Caché activada: cada lote se guarda al terminarlo, así que si esto "
+            "se corta, al repetirlo solo se paga lo que falte."
+        )
+
+    log.info(
+        "Convirtiendo «%s»: %d páginas en %d lote(s), modo «%s», modelo %s.",
+        info.ruta.name,
+        sum(h - d + 1 for d, h in lotes),
+        len(lotes),
+        modo,
+        cfg.modelo,
+    )
+    # Con varias claves a mano conviene dejar por escrito cuál paga esto.
+    if len(claves_disponibles()) > 1:
+        try:
+            log.info("   Clave de API: %s", elegir_clave(cfg.clave).descripcion)
+        except ErrorDeUso:
+            pass
+
+
+def _pulir_guion(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    info: InfoPdf,
+    modo: str,
+    guion: Guion,
+    lotes: list[tuple[int, int]],
+) -> None:
+    """Repesca las páginas sueltas, parte lo largo, marca secciones, recorta y avisa."""
     # Antes de dar el guion por bueno: ¿se ha quedado alguna página fuera? Se
     # avisa igual más abajo, pero avisar no es arreglar.
     sueltas = paginas_sin_cubrir(guion, lotes)
@@ -4987,8 +5055,18 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
 
     revisar_guion(guion, cfg, info, lotes)
 
-    # Marco (portada, índice, cierre) con todo el contenido ya a la vista.
-    comprobar_cancelacion(cfg)
+
+def _poner_marco(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    info: InfoPdf,
+    guion: Guion,
+    sistema: str,
+    clave: str,
+    guardado: dict[str, Any],
+    hechos: dict[str, Any],
+) -> dict[str, Any]:
+    """Portada, índice y cierre, de la caché o del modelo. Devuelve lo guardado, puesto al día."""
     marco = guardado.get("marco") if clave else None
     if marco:
         log.info("→ portada, índice y cierre · ya estaban hechos")
@@ -5012,28 +5090,34 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     guion.cierre_puntos = [
         normalizar_texto(x) for x in marco.get("cierre_puntos") or [] if normalizar_texto(x)
     ]
+    return guardado
 
-    # Las preguntas se piden al final, con el guion entero escrito: así solo
-    # preguntan por lo que se ha contado, y no por todo lo que había en el PDF.
-    if cfg.preguntas:
-        comprobar_cancelacion(cfg)
-        crudas = guardado.get("preguntas") if clave else None
-        if crudas:
-            log.info("→ preguntas de repaso · ya estaban hechas")
-            guion.preguntas = convertir_preguntas(crudas)
-        else:
-            log.info("→ preguntas de repaso")
-            guion.preguntas = generar_preguntas(cliente, cfg, guion)
-            if clave and guion.preguntas:
-                guardado = {
-                    **guardado,
-                    "preguntas": guion_a_json(guion).get("preguntas", []),
-                }
-                escribir_cache(clave, guardado)
-        if guion.preguntas and cfg.preguntas_destino in ("diapositivas", "ambos"):
-            guion.diapositivas.extend(preguntas_a_diapositivas(guion.preguntas))
 
-    return guion
+def _poner_preguntas(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    guion: Guion,
+    clave: str,
+    guardado: dict[str, Any],
+) -> dict[str, Any]:
+    """Las preguntas de repaso, de la caché o del modelo. Devuelve lo guardado, puesto al día."""
+    comprobar_cancelacion(cfg)
+    crudas = guardado.get("preguntas") if clave else None
+    if crudas:
+        log.info("→ preguntas de repaso · ya estaban hechas")
+        guion.preguntas = convertir_preguntas(crudas)
+    else:
+        log.info("→ preguntas de repaso")
+        guion.preguntas = generar_preguntas(cliente, cfg, guion)
+        if clave and guion.preguntas:
+            guardado = {
+                **guardado,
+                "preguntas": guion_a_json(guion).get("preguntas", []),
+            }
+            escribir_cache(clave, guardado)
+    if guion.preguntas and cfg.preguntas_destino in ("diapositivas", "ambos"):
+        guion.diapositivas.extend(preguntas_a_diapositivas(guion.preguntas))
+    return guardado
 
 
 def construir_contenido(
@@ -6425,29 +6509,8 @@ def menu_interactivo(cfg: Config) -> Config:
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
 
-def construir_parser() -> argparse.ArgumentParser:
-    """Define la interfaz de línea de órdenes, agrupada por temas."""
-    parser = argparse.ArgumentParser(
-        prog="pdf_a_pptx.py",
-        description="Convierte un PDF en una presentación .pptx con la API de Anthropic.",
-        epilog=(
-            "Ejemplos:\n"
-            "  python pdf_a_pptx.py                              (modo interactivo)\n"
-            "  python pdf_a_pptx.py apunte.pdf\n"
-            "  python pdf_a_pptx.py apunte.pdf -o tema3.pptx --max-diapositivas 18\n"
-            "  python pdf_a_pptx.py apunte.pdf --modelo claude-opus-5-5 --effort xhigh\n"
-            "  python pdf_a_pptx.py apunte.pdf --paginas 10-25 --modo documento --figuras\n"
-            "  python pdf_a_pptx.py apunte.pdf --plantilla umh-azul\n"
-            "  python pdf_a_pptx.py --listar-plantillas\n"
-            "  python pdf_a_pptx.py --crear-plantilla mi_presentacion.pptx\n"
-            "  python pdf_a_pptx.py apunte.pdf --guion-salida guion.json\n"
-            "  python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx\n"
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    parser.add_argument("pdf", nargs="?", type=Path, help="PDF de entrada")
-    parser.add_argument("-o", "--salida", type=Path, help="fichero .pptx de salida")
-
+def _opciones_de_modelo(parser: argparse.ArgumentParser) -> None:
+    """Modelo, esfuerzo, tope de salida y claves de API."""
     g = parser.add_argument_group("modelo")
     g.add_argument("--modelo", default=MODELO, help=f"identificador del modelo (por defecto {MODELO})")
     g.add_argument(
@@ -6471,6 +6534,9 @@ def construir_parser() -> argparse.ArgumentParser:
         help="pregunta a la API si la clave elegida sirve (no gasta tokens) y termina",
     )
 
+
+def _opciones_de_lectura(parser: argparse.ArgumentParser) -> None:
+    """Cómo se lee el PDF: modo, páginas, lotes y contraseña."""
     g = parser.add_argument_group("lectura del PDF")
     g.add_argument("--modo", choices=["auto", "documento", "texto"], default=MODO_LECTURA, help="cómo leer el PDF")
     g.add_argument("--paginas", help="rango de páginas a convertir, p. ej. 5-30")
@@ -6479,7 +6545,9 @@ def construir_parser() -> argparse.ArgumentParser:
     )
     g.add_argument("--contrasena", help="contraseña del PDF, si está protegido")
 
-    g = parser.add_argument_group("contenido")
+
+def _opciones_de_contenido(g: argparse._ArgumentGroup) -> None:
+    """Qué lleva la presentación: idioma, público, tono, partes y figuras."""
     g.add_argument(
         "--max-diapositivas", type=int, default=MAX_DIAPOSITIVAS, help=f"sin portada ni cierre ({MAX_DIAPOSITIVAS})"
     )
@@ -6511,6 +6579,10 @@ def construir_parser() -> argparse.ArgumentParser:
         help="las figuras que son dibujos vectoriales (GRAFCET, diagramas, gráficas) van además "
         "como SVG editable en PowerPoint, con el PNG como alternativa; implica --figuras",
     )
+
+
+def _opciones_de_lote_y_cache(g: argparse._ArgumentGroup) -> None:
+    """Batch API, carpetas enteras y caché de lo ya generado."""
     g.add_argument(
         "--modo-lote",
         action="store_true",
@@ -6531,6 +6603,10 @@ def construir_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="vacía la caché de conversiones y termina",
     )
+
+
+def _opciones_de_extras(g: argparse._ArgumentGroup) -> None:
+    """Guion de clase, resumen, figura elegida y preguntas de repaso."""
     g.add_argument(
         "--guion-de-clase",
         action="store_true",
@@ -6561,6 +6637,10 @@ def construir_parser() -> argparse.ArgumentParser:
         default="diapositivas",
         help="dónde van las preguntas: al final del .pptx, en un .md aparte, o las dos cosas",
     )
+
+
+def _opciones_de_historial(g: argparse._ArgumentGroup) -> None:
+    """Historial de conversiones."""
     g.add_argument(
         "--historial",
         action="store_true",
@@ -6576,6 +6656,10 @@ def construir_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="no anota esta conversión en el historial",
     )
+
+
+def _opciones_de_encargo(g: argparse._ArgumentGroup) -> None:
+    """Bloques, rehacer, estimar, figuras sueltas, perfiles e instrucciones."""
     g.add_argument(
         "--bloques",
         default="",
@@ -6626,6 +6710,9 @@ def construir_parser() -> argparse.ArgumentParser:
     )
     g.add_argument("--instrucciones", default="", help="encargo libre que se añade al prompt")
 
+
+def _opciones_de_diseno_y_salida(parser: argparse.ArgumentParser) -> None:
+    """Plantillas, color, guion JSON y registro."""
     g = parser.add_argument_group("diseño y salida")
     g.add_argument(
         "--plantilla",
@@ -6644,8 +6731,41 @@ def construir_parser() -> argparse.ArgumentParser:
     g.add_argument("--guion-salida", type=Path, help="guarda además el guion en JSON")
     g.add_argument("--desde-guion", type=Path, help="construye el .pptx desde un guion JSON (sin llamar a la API)")
     g.add_argument("-v", "--verbose", action="store_true", help="registro detallado")
-    return parser
 
+
+def construir_parser() -> argparse.ArgumentParser:
+    """Define la interfaz de línea de órdenes, agrupada por temas."""
+    parser = argparse.ArgumentParser(
+        prog="pdf_a_pptx.py",
+        description="Convierte un PDF en una presentación .pptx con la API de Anthropic.",
+        epilog=(
+            "Ejemplos:\n"
+            "  python pdf_a_pptx.py                              (modo interactivo)\n"
+            "  python pdf_a_pptx.py apunte.pdf\n"
+            "  python pdf_a_pptx.py apunte.pdf -o tema3.pptx --max-diapositivas 18\n"
+            "  python pdf_a_pptx.py apunte.pdf --modelo claude-opus-5-5 --effort xhigh\n"
+            "  python pdf_a_pptx.py apunte.pdf --paginas 10-25 --modo documento --figuras\n"
+            "  python pdf_a_pptx.py apunte.pdf --plantilla umh-azul\n"
+            "  python pdf_a_pptx.py --listar-plantillas\n"
+            "  python pdf_a_pptx.py --crear-plantilla mi_presentacion.pptx\n"
+            "  python pdf_a_pptx.py apunte.pdf --guion-salida guion.json\n"
+            "  python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("pdf", nargs="?", type=Path, help="PDF de entrada")
+    parser.add_argument("-o", "--salida", type=Path, help="fichero .pptx de salida")
+
+    _opciones_de_modelo(parser)
+    _opciones_de_lectura(parser)
+    g = parser.add_argument_group("contenido")
+    _opciones_de_contenido(g)
+    _opciones_de_lote_y_cache(g)
+    _opciones_de_extras(g)
+    _opciones_de_historial(g)
+    _opciones_de_encargo(g)
+    _opciones_de_diseno_y_salida(parser)
+    return parser
 
 def configurar(args: argparse.Namespace) -> Config:
     """Traduce los argumentos a una Config validada."""
