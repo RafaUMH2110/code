@@ -225,6 +225,14 @@ class VistaPlantilla(QWidget):
             )
             y += alto_linea
 
+        if d is not None and (d.codigo or d.tabla):
+            fondo = QRectF(izquierda, y + 4, ancho_util, marco.bottom() - margen * 1.4 - y)
+            if d.codigo:
+                self._pintar_codigo(pintor, fondo, p, d, escala)
+            else:
+                self._pintar_tabla(pintor, fondo, p, d, escala)
+            y = fondo.bottom()
+
         # El pie marca el suelo; la banda, si la hay, se apoya justo encima.
         # (Se calcula en este orden a propósito: al revés se solapaban.)
         pintor.setFont(letra(p.fuente("cuerpo"), p.tam("pie")))
@@ -263,3 +271,45 @@ class VistaPlantilla(QWidget):
         pintor.setPen(QPen(estilo.borde(self), 1))
         pintor.setBrush(Qt.BrushStyle.NoBrush)
         pintor.drawRoundedRect(marco, 5, 5)
+
+    def _pintar_codigo(
+        self, pintor: QPainter, hueco: QRectF, p: Plantilla, d: Diapositiva, escala: float
+    ) -> None:
+        lineas = d.codigo.split("\n")
+        fuente = QFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family())
+        alto = min(14 * escala * 1.2, (hueco.height() - 6) / max(1, len(lineas)))
+        fuente.setPointSizeF(max(3.0, alto / 1.3))
+        pintor.fillRect(hueco, QColor(f"#{p.color('tarjeta')}"))
+        pintor.fillRect(QRectF(hueco.left(), hueco.top(), 2, hueco.height()), QColor(f"#{p.color('acento')}"))
+        pintor.setFont(fuente)
+        pintor.setPen(QColor(f"#{p.color('texto')}"))
+        y = hueco.top() + 3
+        for linea in lineas:
+            if y + alto > hueco.bottom():
+                break
+            pintor.drawText(
+                QRectF(hueco.left() + 7, y, hueco.width() - 9, alto), Qt.AlignmentFlag.AlignLeft, linea
+            )
+            y += alto
+
+    def _pintar_tabla(
+        self, pintor: QPainter, hueco: QRectF, p: Plantilla, d: Diapositiva, escala: float
+    ) -> None:
+        alto = min(30 * escala, hueco.height() / len(d.tabla))
+        ancho = hueco.width() / len(d.tabla[0])
+        fuente = QFont(familia_para_dibujar(p.fuente("cuerpo")))
+        fuente.setPointSizeF(max(3.0, alto * 0.5))
+        pintor.setFont(fuente)
+        for f, fila in enumerate(d.tabla):
+            y = hueco.top() + f * alto
+            cabecera = f == 0
+            fondo = p.color("principal") if cabecera else p.color("tarjeta" if f % 2 == 0 else "fondo")
+            pintor.fillRect(QRectF(hueco.left(), y, hueco.width(), alto), QColor(f"#{fondo}"))
+            pintor.setPen(QColor("#FFFFFF" if cabecera else f"#{p.color('texto')}"))
+            for c, texto in enumerate(fila):
+                celda = QRectF(hueco.left() + c * ancho + 3, y, ancho - 6, alto)
+                pintor.drawText(
+                    celda,
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    pintor.fontMetrics().elidedText(texto, Qt.TextElideMode.ElideRight, int(celda.width())),
+                )

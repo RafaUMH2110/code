@@ -767,8 +767,10 @@ def _revisar_galeria_y_prevision() -> None:
     comprobar(v.prevision.text() == "", "sin PDF no hay previsión que enseñar")
     comprobar(not v.boton_galeria.isEnabled(), "ni galería que abrir")
 
-    v.casilla_figuras.setChecked(True)
     v.cargar_pdf(RAIZ_PRUEBAS / "entradas" / "apunte.pdf")
+    comprobar(v.boton_galeria.isEnabled() and not v.casilla_figuras.isChecked(),
+              "con PDF la galería se abre sin tener que marcar las figuras")
+    v.casilla_figuras.setChecked(True)
     comprobar("Previsión" in v.prevision.text(), f"con PDF aparece la previsión ({v.prevision.text()[:60]!r})")
     comprobar("$" in v.prevision.text(), "con su coste")
     comprobar(v.boton_galeria.isEnabled(), "y la galería se puede abrir")
@@ -2722,6 +2724,37 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     v.close()
 
 
+def _revisar_desde_pptx() -> None:
+    """La casilla «El PDF viene de un PowerPoint»."""
+    print("\n38. PDF que viene de un PowerPoint")
+    import ajustes as aj_
+    from PySide6.QtWidgets import QApplication
+    from ventana import Ventana
+
+    QApplication.instance() or QApplication([])
+    ventana = Ventana(aj_.Ajustes(), APP)
+    ventana.casilla_desde_pptx.setChecked(True)
+    comprobar(not ventana.boton_guion.isEnabled() and not ventana.grupos_de_redaccion[0].isEnabled(),
+              "se apaga lo que solo vale con el modelo")
+    comprobar("sin coste" in ventana.prevision.text(), "y la previsión dice que no cuesta")
+    ventana.casilla_desde_pptx.setChecked(False)
+    comprobar(ventana.boton_guion.isEnabled() and ventana.casilla_repaso.isEnabled(), "al desmarcar, vuelve")
+
+    ventana.casilla_planificar.setChecked(True)
+    comprobar(ventana._peticion_base().planificar and "--planificar" in ventana._orden_equivalente(),
+              "«Planificar antes de redactar» llega a la petición y a la orden")
+    ventana.casilla_planificar.setChecked(False)
+
+    recibido: list = []
+    trabajador = Trabajador(peticion_base(tarea="copiar", salida=SALIDAS / "copiada.pptx", clave_api=""))
+    trabajador.terminado.connect(recibido.append)
+    trabajador.fallo.connect(recibido.append)
+    trabajador.ejecutar()
+    bien = bool(recibido) and isinstance(recibido[0], dict)
+    comprobar(bien and recibido[0]["salida"].exists() and recibido[0]["diapositivas"] == 5,
+              f"copia las cinco páginas sin clave de API ({recibido})")
+
+
 _revisar_diagnostico()
 _revisar_interfaz()
 _revisar_dependencias_e_idioma()
@@ -2739,6 +2772,7 @@ _revisar_visor_de_diapositivas()
 _revisar_diapositivas_con_libreoffice()
 _revisar_regenerar()
 _revisar_prevision_diapositivas()
+_revisar_desde_pptx()
 _revisar_sello_de_modificacion()
 
 

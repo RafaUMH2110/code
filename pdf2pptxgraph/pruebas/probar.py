@@ -161,6 +161,11 @@ class MensajesFalsos:
             return RespuestaFalsa(json.dumps(preguntas_falsas(), ensure_ascii=False))
         if "diapositiva" in esquema["properties"]:
             return RespuestaFalsa(json.dumps(una_diapositiva(), ensure_ascii=False))
+        if "plan" in esquema["properties"]:
+            return RespuestaFalsa(json.dumps({"plan": [
+                {"pagina": 1, "bloque": "Control", "titulo": "Idea del plan", "contenido": "la figura 1"},
+                {"pagina": 3, "bloque": "Control", "titulo": "Otra del plan", "contenido": "la tabla"},
+            ]}, ensure_ascii=False))
         es_marco = "titulo" in esquema["properties"]
         self.padre.llamadas_marco += int(es_marco)
         if es_marco:
@@ -1029,7 +1034,7 @@ def prueba_coste_limites_y_perfiles() -> None:
             comprobar(cfg3.publico == perfil.publico, "aplicar() vuelca el perfil en la configuración")
             comprobar("Define cada término" in app.prompt_sistema(cfg3), "el encargo llega al prompt del modelo")
             vacio = app.Config()
-            comprobar("12." not in app.prompt_sistema(vacio), "sin encargo, el prompt no añade la regla 12")
+            comprobar("14." not in app.prompt_sistema(vacio), "sin encargo, el prompt no añade la regla 14")
 
             comprobar(app.cargar_perfil("Primero de carrera").tono == perfil.tono,
                       "y se carga también por el nombre de la lista")
@@ -3003,6 +3008,156 @@ def prueba_scripts_de_construccion() -> None:
         comprobar(sintaxis.returncode == 0, f"{ruta.name}: la sintaxis es válida ({sintaxis.stderr.strip()})")
 
 
+def prueba_desde_pptx() -> None:
+    """PDF que viene de un PowerPoint: una diapositiva por página, sin API."""
+    print("\n33) PDF que viene de un PowerPoint")
+    from pptx import Presentation
+
+    destino = SALIDAS / "copia.pptx"
+    destino.unlink(missing_ok=True)
+    cfg = app.Config(pdf=ENTRADAS / "codigo.pdf", salida=destino)
+    hecho = app.convertir_desde_pptx(cfg)
+    diapositivas = list(Presentation(str(hecho.salida)).slides)
+    comprobar(hecho.diapositivas == len(diapositivas) == 3, "una diapositiva por página")
+    textos = ["\n".join(f.text_frame.text for f in d.shapes if f.has_text_frame) for d in diapositivas]
+    comprobar("La función acumula el error y satura la integral:" in textos[0], "el texto se conserva")
+    comprobar("            integral = 10  # anti-windup" in textos[0], "el código, con su sangría")
+    titulo = diapositivas[0].shapes.title
+    comprobar(titulo is not None and titulo.text_frame.text == "1. Control PID en Python",
+              "el título va como título")
+    tablas = [f.table for f in diapositivas[2].shapes if f.has_table]
+    comprobar(len(tablas) == 1 and tablas[0].cell(3, 1).text == "1,2 T/L", "la tabla sigue siendo tabla")
+    una = app.convertir_desde_pptx(app.Config(pdf=ENTRADAS / "figuras.pdf", salida=destino, paginas=(2, 2)))
+    comprobar(una.diapositivas == 1 and una.imagenes >= 1, "las imágenes pasan y se respeta el rango")
+    comprobar(una.salida != hecho.salida, "sin sobrescribir")
+    codigo = ejecutar([str(ENTRADAS / "apunte.pdf"), "--desde-pptx", "-o", str(SALIDAS / "copia-cli.pptx")])
+    comprobar(codigo == 0, "y --desde-pptx funciona en la línea de órdenes")
+
+
+def prueba_planificar() -> None:
+    """Una llamada previa reparte el contenido y cada lote recibe su parte."""
+    print("\n34) Planificar antes de redactar")
+    argv = [str(ENTRADAS / "apunte.pdf"), "-o", str(SALIDAS / "plan.pptx"), "--planificar",
+            "--paginas-por-lote", "2", "--sin-cache", "--sin-historial", "--sin-repesca"]
+    comprobar(ejecutar(argv) == 0, "convierte con plan")
+    llamadas = ClienteFalso.ultimo.llamadas
+    esquemas = [ll["output_config"]["format"]["schema"]["properties"] for ll in llamadas]
+    comprobar("plan" in esquemas[0] and sum("plan" in e for e in esquemas) == 1, "primero, y una vez, el plan")
+    primero = json.dumps(llamadas[1]["messages"], ensure_ascii=False)
+    comprobar("Idea del plan: la figura 1" in primero and "Ya cubierto en otras partes" in primero,
+              "el lote recibe lo suyo y lo que cubren otros")
+    comprobar(ejecutar([a for a in argv if a != "--planificar"]) == 0
+              and "PLAN DE LA" not in json.dumps(ClienteFalso.ultimo.llamadas[0]["messages"], ensure_ascii=False),
+              "sin la opción, nada cambia")
+    comprobar(ejecutar(argv, libreto=["rechazo"]) == 0, "si el plan falla, se redacta sin él")
+    espera, app.ESPERA_LOTE = app.ESPERA_LOTE, 0.0
+    try:
+        cliente = ClienteFalso()
+        cfg = app.Config(planificar=True, modo_lote=True, cache=False, historial=False, paginas_por_lote=2)
+        app.generar_guiones_por_lotes(cliente, cfg, [ENTRADAS / "apunte.pdf"])
+    finally:
+        app.ESPERA_LOTE = espera
+    comprobar(len(cliente.envios[0]) == 1 and "Idea del plan" in json.dumps(cliente.envios[1], ensure_ascii=False),
+              "en modo lote va una ronda previa para el plan")
+
+    info = app.analizar_pdf(ENTRADAS / "apunte.pdf")
+    sin = app.estimar_tokens(app.Config(), info, "texto")
+    con = app.estimar_tokens(app.Config(planificar=True), info, "texto")
+    comprobar(con.entrada > sin.entrada and con.salida > sin.salida, "la previsión cuenta el plan")
+
+
+def prueba_codigo_y_tablas() -> None:
+    """Código y tablas del PDF: detectar, cotejar, repartir y escribir."""
+    print("\n32) Código, tablas y reparto del contenido")
+    pdf = ENTRADAS / "codigo.pdf"
+    primera = app.extractos_de_pagina(pdf, 1)
+    comprobar([e.lenguaje for e in primera] == ["python"], "detecta el listado de Python")
+    comprobar("            integral = 10  # anti-windup" in primera[0].codigo, "con su sangría")
+    comprobar([e.lenguaje for e in app.extractos_de_pagina(pdf, 2)] == ["c", "matlab"], "y C y MATLAB")
+    tabla = app.extractos_de_pagina(pdf, 3)
+    comprobar(len(tabla) == 1 and tabla[0].filas[3] == ["PID", "1,2 T/L", "2L", "0,5 L"], "lee la tabla")
+    comprobar(not app.extractos_de_pagina(ENTRADAS / "apunte.pdf", 1), "un texto normal no es código ni tabla")
+    comprobar("def control_pid" in app.resumen_de_extractos(pdf, 1, 3, None), "y se le pasa al modelo")
+
+    cfg = app.Config(pdf=pdf, plantilla=app.cargar_plantilla(""))
+    sin_sangria = "\n".join(x.strip() for x in primera[0].codigo.splitlines() if x)
+    diapos = app.convertir_diapositivas(
+        [{"tipo": "contenido", "titulo": "PID", "pagina": 1, "codigo": sin_sangria,
+          "lenguaje": "python", "puntos": [], "tabla": []}]
+    )
+    app.ajustar_a_origen(diapos, cfg)
+    comprobar("        integral += e" in diapos[0].codigo, "el código sin sangría recupera la del PDF")
+    diapos.append(app.Diapositiva(titulo="Final", pagina=3, puntos=[app.Punto("a"), app.Punto("b")]))
+    puestas = app.anadir_lo_que_falta(diapos, cfg, [(1, 3)])
+    comprobar(puestas == 3, f"lo que el modelo omite se añade ({puestas})")
+    comprobar(app.anadir_lo_que_falta(diapos, cfg, [(1, 3)]) == 0, "y no se repite")
+
+    # Cajas con sombra (organigrama): PyMuPDF < 2 las da como tablas de un solo texto.
+    def falsa(filas):
+        return SimpleNamespace(bbox=(0, 0, 100, 40), rows=[], extract=lambda: filas)
+
+    sombra = falsa([[None, "Orígenes"], ["Orígenes", "Orígenes"]])
+    buena = falsa([["A", "B"], ["0", "0"], ["0", "1"]])
+    pagina = SimpleNamespace(find_tables=lambda: SimpleNamespace(tables=[sombra, buena]))
+    halladas = app._tablas(pagina, 1, [])
+    comprobar([e.filas[0] for e in halladas] == [["A", "B"]], "una caja con sombra no es una tabla")
+    base = [app.Diapositiva(titulo="Resumen (tabla)", pagina=3)]
+    app.anadir_lo_que_falta(base, cfg, [(3, 3)])
+    comprobar(base[-1].titulo == "Resumen (tabla)", f"«(tabla)» no se acumula en el título ({base[-1].titulo})")
+
+    # Dos tablas con muchas celdas comunes y ninguna fila igual (rangos públicos y privados).
+    publica = [["Clase", "Máscara", "Comienzo"], ["A", "255.0.0.0", "0.0.0.0"], ["B", "255.255.0.0", "128.0.0.0"]]
+    privada = [["Clase", "Máscara", "Comienzo"], ["A", "255.0.0.0", "10.0.0.0"], ["B", "255.255.0.0", "172.16.0.0"]]
+    puesta = [app.Diapositiva(titulo="Rangos", tabla=[f[:] for f in publica])]
+    comprobar(app._tabla_ya_puesta(publica, puesta), "una tabla que ya está no se repite")
+    comprobar(
+        not app._tabla_ya_puesta([f + [f"x{i}"] for i, f in enumerate(privada)], puesta),
+        "dos tablas parecidas no se confunden",
+    )
+
+    # Dos diapositivas de una misma página: las figuras, de arriba abajo.
+    def figura(y, puntuacion):
+        return app.Figura(1, b"", 1, 1, "mixta", puntuacion, 0, caja=(0, y, 10, y + 5))
+
+    por_puntos = [figura(600, 30.1), figura(290, 29.8), figura(400, 7.0)]
+    comprobar(
+        [f.caja[1] for f in app.ordenar_para_repartir(por_puntos, 2)] == [290, 600, 400],
+        "las figuras repartidas siguen el orden de la página",
+    )
+    comprobar(app.ordenar_para_repartir(por_puntos, 1) == por_puntos, "y con una sola, la mejor")
+
+    largo = "\n".join(f"x{i} = {i};" for i in range(50))
+    trozos = app.partir_codigo_y_tablas([app.Diapositiva(titulo="Largo", codigo=largo)])
+    comprobar(len(trozos) == 3 and "\n".join(d.codigo for d in trozos) == largo, "un listado largo se reparte entero")
+    filas = [["n", "v"]] + [[str(i), str(i)] for i in range(25)]
+    partes = app.partir_codigo_y_tablas([app.Diapositiva(titulo="T", tabla=filas)])
+    comprobar(len(partes) == 3 and all(d.tabla[0] == ["n", "v"] for d in partes), "y una tabla repite la cabecera")
+
+    pobres = [app.Diapositiva(titulo=f"D{i}", pagina=1, puntos=[app.Punto("x")]) for i in range(2)]
+    unidas = app.fusionar_pobres(pobres, 6, False)
+    comprobar(len(unidas) == 1 and len(unidas[0].puntos) == 3, "dos diapositivas casi vacías se unen")
+    siete = app.Diapositiva(titulo="S", puntos=[app.Punto(str(i)) for i in range(7)])
+    comprobar([len(d.puntos) for d in app.dividir_largas([siete], 6)] == [4, 3], "el reparto es equilibrado")
+
+    guion = app.Guion(titulo="Prueba", diapositivas=diapos)
+    salida = SALIDAS / "codigo.pptx"
+    constructor = app.ConstructorPptx(cfg)
+    constructor.construir(guion)
+    constructor.guardar(salida)
+    from pptx import Presentation
+
+    formas = [f for d in Presentation(str(salida)).slides for f in d.shapes]
+    textos = "\n".join(f.text_frame.text for f in formas if f.has_text_frame)
+    comprobar("        integral += e" in textos, "el .pptx lleva el código tal cual")
+    tablas = [f.table for f in formas if f.has_table]
+    comprobar(len(tablas) == 1 and tablas[0].cell(3, 0).text == "PID", "y una tabla de PowerPoint")
+    vuelta = app.json_a_guion(app.guion_a_json(guion))
+    comprobar([(d.codigo, d.tabla) for d in vuelta.diapositivas] == [(d.codigo, d.tabla) for d in diapos],
+              "el guion en JSON conserva código y tablas")
+    markdown = app.guion_a_markdown(guion)
+    comprobar("```python" in markdown and "| PID |" in markdown, "y el Markdown también")
+
+
 if __name__ == "__main__":
     # Partimos de cero: si quedan ficheros de una ejecución anterior, el script
     # no los sobrescribe (escribe nombre-1.pptx) y las comprobaciones fallarían.
@@ -3049,6 +3204,9 @@ if __name__ == "__main__":
     prueba_fallos_ignorados_dejan_rastro()
     prueba_imagenes_originales()
     prueba_ecuaciones_de_word()
+    prueba_codigo_y_tablas()
+    prueba_desde_pptx()
+    prueba_planificar()
 
     print("\n" + "═" * 70)
     if FALLOS:

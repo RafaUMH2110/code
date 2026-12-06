@@ -51,6 +51,19 @@ class AccionesMixin:
         self._poner_ruta(self.campo_pdf, str(ruta))
         self._al_cambiar_pdf()
 
+    def _al_cambiar_desde_pptx(self, copiar: bool) -> None:
+        """Copiando un PowerPoint no hay modelo, guion ni plantilla: se apaga lo suyo."""
+        for control in (*self.grupos_de_redaccion, self.casilla_guion, self.casilla_planificar,
+                        self.casilla_repaso):
+            control.setEnabled(not copiar)
+        ocupado = self.hilo is not None and self.hilo.isRunning()
+        self.boton_guion.setEnabled(not copiar and not ocupado)
+        self.boton_regenerar.setEnabled(not copiar and not ocupado)
+        if self._info_pdf is not None:
+            self._al_cambiar_pdf()  # repinta el aviso y la previsión
+        else:
+            self._actualizar_prevision()
+
     def _al_cambiar_pdf(self) -> None:
         texto = self.campo_pdf.text().strip()
         if texto != getattr(self, "_pdf_anterior", None):
@@ -87,7 +100,7 @@ class AccionesMixin:
             f"{info.paginas} páginas · {info.megabytes:.1f} MB · "
             f"~{info.caracteres_por_pagina:.0f} caracteres por página"
         )
-        if info.parece_escaneado:
+        if info.parece_escaneado and not self.casilla_desde_pptx.isChecked():
             self._pintar_info_pdf(resumen + " · parece escaneado, se leerá como imagen", "aviso")
         else:
             self._pintar_info_pdf(resumen, "exito")
@@ -96,9 +109,9 @@ class AccionesMixin:
         self._actualizar_boton_galeria()
 
     def _actualizar_boton_galeria(self, *_) -> None:
-        self.boton_galeria.setEnabled(
-            self._info_pdf is not None and self.casilla_figuras.isChecked()
-        )
+        # Basta con tener un PDF: mirar las figuras no exige haber marcado antes
+        # que se lleven a las diapositivas.
+        self.boton_galeria.setEnabled(self._info_pdf is not None)
 
     def _mostrar_avanzado(self, abierto: bool) -> None:
         """Pliega o despliega esfuerzo, tokens, lote y máximo de diapositivas."""
@@ -148,10 +161,20 @@ class AccionesMixin:
             return
         self.figuras_excluidas = dialogo.excluidas()
         self.figuras_elegidas = dialogo.elegidas()
+        # Quien acepta una selección de figuras las quiere en la presentación.
+        self.casilla_figuras.setChecked(True)
         self._contar_figuras_elegidas()
 
     def convertir_carpeta(self) -> None:
         """Convierte todos los PDF de una carpeta con los parámetros de ahora."""
+        if self.casilla_desde_pptx.isChecked():
+            QMessageBox.information(
+                self,
+                "Convertir una carpeta",
+                "«El PDF viene de un PowerPoint» solo vale para un PDF cada vez.\n"
+                "Desmárcala para convertir una carpeta.",
+            )
+            return
         if self._ocupado():
             return
         carpeta = QFileDialog.getExistingDirectory(

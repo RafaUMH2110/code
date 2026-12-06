@@ -25,12 +25,15 @@ MANTENEDOR="${MANTENEDOR:-Rafael Puerto <r.puerto@umh.es>}"
 
 RAIZ="build/deb"
 rm -rf "$RAIZ"
-install -d -m755 "$RAIZ/DEBIAN" "$RAIZ/opt" "$RAIZ/usr/bin" "$RAIZ/usr/share/applications" \
-        "$RAIZ/usr/share/icons/hicolor/256x256/apps"
+install -d -m755 "$RAIZ/DEBIAN" "$RAIZ/opt" "$RAIZ/usr/bin" "$RAIZ/usr/share/applications"
 cp -a "$APP" "$RAIZ/opt/PDF2PPTXGraph"
 ln -s /opt/PDF2PPTXGraph/PDF2PPTXGraph "$RAIZ/usr/bin/pdf2pptxgraph-app"
 install -m644 "$ID.desktop" "$RAIZ/usr/share/applications/$ID.desktop"
-[ -f dist/icono_256.png ] && install -m644 dist/icono_256.png "$RAIZ/usr/share/icons/hicolor/256x256/apps/$ID.png"
+ICONOS="$RAIZ/usr/share/icons/hicolor"
+for T in 16 24 32 48 64 128 256 512; do
+  install -D -m644 "iconos/$T.png" "$ICONOS/${T}x${T}/apps/$ID.png"
+done
+install -D -m644 "iconos/$ID.svg" "$ICONOS/scalable/apps/$ID.svg"
 chmod -R u+rwX,go+rX,go-w "$RAIZ/opt"
 
 cat > "$RAIZ/DEBIAN/control" <<CONTROL

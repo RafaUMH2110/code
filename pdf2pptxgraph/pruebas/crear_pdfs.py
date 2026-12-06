@@ -292,8 +292,89 @@ def crear_escaneado(ruta: Path) -> None:
     c.save()
 
 
+PYTHON_DE_PRUEBA = [
+    "import numpy as np",
+    "",
+    "def control_pid(error, kp=1.2, ki=0.5):",
+    "    integral = 0.0",
+    "    salida = []",
+    "    for e in error:",
+    "        integral += e",
+    "        if integral > 10:",
+    "            integral = 10  # anti-windup",
+    "        salida.append(kp * e + ki * integral)",
+    "    return np.array(salida)",
+]
+C_DE_PRUEBA = [
+    "#include <stdio.h>",
+    "int main(void) {",
+    "    int i;",
+    "    for (i = 0; i < 10; i++) {",
+    '        printf("%d\\n", i);',
+    "    }",
+    "    return 0;",
+    "}",
+]
+MATLAB_DE_PRUEBA = [
+    "% Respuesta ante escalon",
+    "G = tf(1, [1 2 1]);",
+    "t = linspace(0, 10, 100);",
+    "y = step(G, t);",
+    "plot(t, y); xlabel('t (s)')",
+]
+TABLA_DE_PRUEBA = [
+    ["Controlador", "Kp", "Ti", "Td"],
+    ["P", "T/L", "-", "-"],
+    ["PI", "0,9 T/L", "L/0,3", "-"],
+    ["PID", "1,2 T/L", "2L", "0,5 L"],
+]
+
+
+def crear_codigo(ruta: Path) -> None:
+    """Páginas con listados en Courier (sangrados) y una tabla con rejilla."""
+    c = canvas.Canvas(str(ruta), pagesize=A4)
+
+    def listado(y: float, lineas: list[str]) -> float:
+        c.setFont("Courier", 9.5)
+        for linea in lineas:
+            if linea:
+                c.drawString(3 * cm, y, linea)
+            y -= 0.45 * cm
+        return y
+
+    _cabecera(c, "1. Control PID en Python")
+    y = _parrafos(c, ALTO - 4.2 * cm, ["La función acumula el error y satura la integral:"])
+    y = listado(y - 0.4 * cm, PYTHON_DE_PRUEBA)
+    _parrafos(c, y - 0.6 * cm, ["La saturación evita que la acción integral se dispare."])
+    c.showPage()
+
+    _cabecera(c, "2. C y MATLAB")
+    y = _parrafos(c, ALTO - 4.2 * cm, ["Un bucle en C:"])
+    y = listado(y - 0.4 * cm, C_DE_PRUEBA)
+    y = _parrafos(c, y - 0.6 * cm, ["La misma planta en MATLAB:"])
+    listado(y - 0.4 * cm, MATLAB_DE_PRUEBA)
+    c.showPage()
+
+    _cabecera(c, "3. Reglas de Ziegler-Nichols")
+    y = _parrafos(c, ALTO - 4.2 * cm, ["Parámetros según el tipo de controlador:"]) - 0.4 * cm
+    columnas = [3 * cm, 7 * cm, 10 * cm, 13 * cm, 16 * cm]
+    alto_fila = 0.7 * cm
+    for f, fila in enumerate(TABLA_DE_PRUEBA):
+        c.setFont("Helvetica-Bold" if f == 0 else "Helvetica", 10)
+        for x, celda in zip(columnas, fila, strict=False):
+            c.drawString(x + 0.15 * cm, y - (f + 1) * alto_fila + 0.22 * cm, celda)
+    c.setLineWidth(0.8)
+    for f in range(len(TABLA_DE_PRUEBA) + 1):
+        c.line(columnas[0], y - f * alto_fila, columnas[-1], y - f * alto_fila)
+    for x in columnas:
+        c.line(x, y, x, y - len(TABLA_DE_PRUEBA) * alto_fila)
+    c.showPage()
+    c.save()
+
+
 if __name__ == "__main__":
     crear_normal(SALIDA / "apunte.pdf")
+    crear_codigo(SALIDA / "codigo.pdf")
     crear_escaneado(SALIDA / "escaneado.pdf")
     crear_figuras(SALIDA / "figuras.pdf")
     crear_con_indice(SALIDA / "con-indice.pdf")

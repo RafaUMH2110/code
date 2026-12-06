@@ -19,6 +19,8 @@ El [README](README.md) es la referencia breve; este manual explica el día a dí
 9. Ajustar el contenido de la presentación
 9 bis. Llevar las figuras del PDF, verlas y elegirlas
 9 ter. Decidir los bloques temáticos antes de generar
+9 quater. Código, tablas y reparto del contenido
+9 quinquies. PDF que viene de un PowerPoint (`--desde-pptx`)
 10. Los cinco tipos de diapositiva
 11. Editar el guion a mano
 11 bis. Rehacer una diapositiva que no convence
@@ -302,7 +304,7 @@ pasa, sube `--paginas-por-lote` para que haya menos lotes y cada uno vea más co
 ## 9 bis. Llevar las figuras del PDF (`--figuras`)
 
 Con `--figuras`, cada diapositiva busca una figura en **su** página de origen y la coloca
-a la derecha del texto. Lo difícil no es extraerla, sino acertar con cuál: en unos
+al lado del texto o debajo, según como salga más grande. Lo difícil no es extraerla, sino acertar con cuál: en unos
 apuntes técnicos los esquemas (GRAFCET, diagramas de bloques, gráficas) son **dibujo
 vectorial**, sin ninguna imagen dentro del PDF, y las imágenes que sí hay suelen ser el
 logotipo de la cabecera o un trozo de una figura partida en mosaico.
@@ -317,6 +319,8 @@ Por eso no se buscan imágenes, sino regiones con contenido gráfico:
    una figura).
 3. **Se puntúa** lo que queda —tamaño, si es dibujo o foto, si lleva rótulo «Figura 3: …»,
    dónde está en la página— y se elige la mejor.
+   Si **varias diapositivas salen de la misma página**, se reparten las mejores de arriba abajo,
+   en el orden en que las cuenta el texto (clase A antes que clase B).
 4. **Se obtiene la imagen.** Si la figura es una sola imagen incrustada, sin nada dibujado ni
    escrito encima o al lado, se llevan **sus píxeles originales** (el JPEG tal cual, o PNG con su
    transparencia); en ese caso el rótulo «Figura N» no va dentro de la imagen. En los demás casos
@@ -418,6 +422,63 @@ Los bloques son de ese documento: al cargar otro PDF, la app los olvida.
 
 ---
 
+## 9 ter bis. Planificar antes de redactar (`--planificar`)
+
+Cada lote ve solo sus páginas y los últimos títulos. Con `--planificar`, una primera
+llamada lee el documento entero y devuelve un plan: qué diapositivas hay, en qué bloque
+van y qué no puede faltar. Cada lote redacta después su parte.
+
+- Cuesta más (el documento se lee una vez más). La previsión de coste lo incluye.
+- El plan se guarda en la caché; si falla, se redacta sin él.
+- En modo lote añade una ronda de espera.
+- No garantiza un resultado mejor: compara el mismo PDF con y sin la opción. Las figuras
+  las sigue eligiendo el programa según la página de cada diapositiva.
+
+## 9 quater. Código, tablas y reparto del contenido
+
+No hay que pedir nada: se hace en todas las conversiones.
+
+**Código (Python, C, MATLAB u otro).** El script localiza los listados del PDF por su
+letra monoespaciada (Courier, Consolas, la de `listings` en LaTeX…) y reconstruye la
+sangría a partir de la posición de cada línea. La diapositiva lleva el código tal cual, en
+Consolas, coloreado, con unas pocas líneas de explicación. Un listado de más de 20 líneas
+se reparte en varias diapositivas («(cont.)»).
+
+**Tablas.** Se leen del PDF y salen como tablas de PowerPoint, editables, con la cabecera
+destacada. Las de más de 11 filas se reparten repitiendo la cabecera.
+
+Lo que el modelo copie se contrasta con lo leído del PDF, y si se deja un listado o una
+tabla, se añade una diapositiva con ello, **aunque se pase del máximo pedido**.
+
+**Reparto.** Dos diapositivas casi vacías seguidas se unen; las demasiado largas se parten
+en mitades parecidas; con poco texto la letra crece y los puntos se separan; y la figura
+va al lado o debajo del texto, según como salga más grande.
+
+Límites:
+
+- Hace falta PyMuPDF.
+- Un código que en el PDF es una **imagen** (captura de pantalla), o escrito con una letra
+  que no es monoespaciada, no se detecta en el PDF: depende de que el modelo lo vea (modo
+  `documento`), y conviene repasar su sangría.
+- Las tablas **sin líneas verticales** (estilo `booktabs`) pueden no detectarse en el PDF;
+  en ese caso también depende del modelo.
+- Una diapositiva con código o tabla no lleva figura.
+
+---
+
+## 9 quinquies. PDF que viene de un PowerPoint (`--desde-pptx`)
+
+```bash
+python3 pdf_a_pptx.py clase.pdf --desde-pptx
+```
+
+Copia cada página como una diapositiva: texto editable en su sitio, tablas, código, y el
+resto (fotos, esquemas, fondos, fórmulas) como imágenes. No usa la API ni la plantilla.
+Admite `-o`, `--paginas` y `--contrasena`. No recupera animaciones, notas, vídeos ni
+gráficos o SmartArt editables. Hace falta PyMuPDF.
+
+---
+
 ## 10. Los cinco tipos de diapositiva
 
 El modelo elige el tipo según el contenido; no hay que pedirlo.
@@ -471,6 +532,8 @@ El JSON de `--guion-salida` tiene esta forma:
 | `nivel` | Sangría del punto: 0 principal, 1 detalle, 2 matiz |
 | `columna` | Solo en `dos_columnas`: 0 izquierda, 1 derecha |
 | `remate` | Frase de cierre; las plantillas que lo pidan la dibujan en una banda al pie |
+| `codigo`, `lenguaje` | Listado que se enseña tal cual (`\n` entre líneas) y `python`, `c`, `matlab` u `otro` |
+| `tabla` | Lista de filas, cada una una lista de celdas; la primera es la cabecera |
 | `notas` | Notas del ponente (no se ven en la proyección) |
 | `pagina` | Página del PDF de origen; la usa `--figuras` para buscar la imagen |
 | `seccion` | Bloque temático al que pertenece; se usa como etiqueta sobre el título |
@@ -1057,7 +1120,8 @@ Con `-v` se ve el detalle de cada llamada, útil para saber dónde falla.
 - **Figuras vectoriales sin PyMuPDF**: si no está instalado, `--figuras` solo recupera
   imágenes de mapa de bits. Con PyMuPDF (`pip install pymupdf`) también se llevan los
   esquemas dibujados con líneas.
-- **Tablas**: se resumen como texto, no se reconstruyen como tablas de PowerPoint.
+- **Tablas y código**: ver los límites en el apartado 9 quater. Las celdas combinadas no se
+  reconstruyen como tales.
 - **Sin plantilla corporativa**: las diapositivas se dibujan desde cero sobre el diseño en
   blanco. Eso garantiza que se vean igual en cualquier equipo, pero no aplica una plantilla
   `.potx` existente.

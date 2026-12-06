@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import hashlib
 import io
 import json
@@ -55,6 +56,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Final, Iterable, Sequence, cast
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -68,7 +70,7 @@ try:
     from pptx.dml.color import RGBColor
     from pptx.enum.dml import MSO_LINE
     from pptx.enum.shapes import MSO_SHAPE
-    from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+    from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
     from lxml import etree
     from pptx.opc.constants import RELATIONSHIP_TYPE as RT
     from pptx.opc.package import Part
@@ -211,6 +213,14 @@ FIGURA_TINTA_MINIMA: float = 0.006  # fracción de píxeles no-fondo: menos es p
 FIGURA_ZONA_TITULO: float = 0.21  # en una página apaisada (diapositiva), lo de aquí arriba es el título
 FIGURA_PAGINAS_MUESTRA: int = 14  # páginas que se miran para detectar logotipos
 FIGURA_REPETICIONES_LOGOTIPO: int = 3  # apariciones a partir de las cuales es un logotipo
+
+# ── 1.4 ter Código y tablas ─────────────────────────────────────────────────
+CODIGO_LINEAS_MINIMAS: int = 3  # menos que esto no se considera un listado
+CODIGO_LINEAS_POR_DIAPOSITIVA: int = 20  # un listado más largo se reparte
+TABLA_FILAS_POR_DIAPOSITIVA: int = 11  # contando la cabecera, que se repite
+TABLA_COLUMNAS_MAXIMAS: int = 10
+LENGUAJES: Final[tuple[str, ...]] = ("", "python", "c", "matlab", "otro")
+FUENTE_CODIGO: str = "Consolas"  # la plantilla puede cambiarla en tipografia.codigo
 
 # ── 1.5 Autoría del pie (convención de documentos académicos) ────────────────
 AUTORIA: Final[dict[str, str]] = {
@@ -448,6 +458,9 @@ class Diapositiva:
     figura: int = 0  # huella de la figura elegida a mano (0 = la que mejor puntúe)
     figura_propia: str = ""  # ruta de una imagen del disco que sustituye a la del PDF
     recorte: list[float] = field(default_factory=list)  # (x0, y0, x1, y1) de 0 a 1
+    codigo: str = ""  # listado que se enseña tal cual, con su sangría
+    lenguaje: str = ""  # «python», «c», «matlab», «otro» o vacío
+    tabla: list[list[str]] = field(default_factory=list)  # filas; la primera, la cabecera
     # Resultado de la verificación contra el PDF. No se guarda en el JSON del
     # guion: se recalcula, porque depende del documento y no de la diapositiva.
     avisos: list[str] = field(default_factory=list)
@@ -455,6 +468,7 @@ class Diapositiva:
     def texto_completo(self) -> str:
         """Todo lo que se va a leer en la diapositiva, para revisarlo de una vez."""
         partes = [self.titulo, self.subtitulo, *(p.texto for p in self.puntos), self.remate]
+        partes += [" ".join(fila) for fila in self.tabla]
         return "\n".join(p for p in partes if p)
 
 
@@ -593,6 +607,7 @@ class Config:
     # Imagen propia que sustituye a la de una página: {página: ruta}.
     figuras_propias: dict[int, str] = field(default_factory=dict)
     repesca: bool = REPESCAR_PAGINAS  # reintentar las páginas sin diapositiva
+    planificar: bool = False  # una llamada previa que reparte el contenido
     verificar: bool = True  # contrastar cifras y siglas con el PDF de origen
     instrucciones: str = ""  # instrucciones adicionales libres, que se añaden al prompt
     # Bloques temáticos decididos de antemano. Si están, el modelo reparte el
@@ -2230,6 +2245,7 @@ def liberar_documentos() -> None:
     _huellas_repetidas.clear()
     _lectores.clear()
     _SVG_DE_PNG.clear()
+    _EXTRACTOS.clear()
 
 
 # ── Geometría de regiones ───────────────────────────────────────────────────
@@ -3184,6 +3200,34 @@ def figuras_de_pagina(ruta: Path, pagina: int, contrasena: str | None = None) ->
     return _figuras_pagina[clave]
 
 
+def pide_figura(diapositiva: Any) -> bool:
+    """¿Le tocará a esta diapositiva una figura elegida por el programa?"""
+    d = diapositiva
+    return bool(
+        d.tipo == "contenido"
+        and d.pagina
+        and not (d.sin_figura or d.codigo or d.tabla or d.figura or d.figura_propia)
+    )
+
+
+def ordenar_para_repartir(figuras: Sequence[Figura], cuantas: int) -> list[Figura]:
+    """
+    Pone en orden de lectura las `cuantas` mejores figuras de una página.
+
+    `figuras` llega de la que más promete a la que menos. Cuando varias
+    diapositivas salen de la misma página («clase A», «clase B»), se llevan las
+    mejores de arriba abajo, que es el orden en que las cuenta el texto, y no el
+    de la puntuación, que las podía intercambiar.
+    """
+    if cuantas < 2:
+        return list(figuras)
+    primeras = sorted(
+        figuras[:cuantas],
+        key=lambda f: (f.tipo == "ecuación", f.caja[1] if f.caja else 0.0, f.caja[0] if f.caja else 0.0),
+    )
+    return primeras + list(figuras[cuantas:])
+
+
 def misma_figura(una: int, otra: int) -> bool:
     """
     ¿Son la misma figura estas dos huellas?
@@ -3394,9 +3438,13 @@ def imagen_de_pagina(
     propia: str = "",
     recorte: Sequence[float] = (),
     vectorial: bool = False,
+    reparto: int = 1,
 ) -> bytes | None:
     """
     Mejor figura de una página (PNG o JPEG), o None si no hay ninguna aprovechable.
+
+    `reparto` es cuántas diapositivas se reparten las figuras de la página: con
+    más de una se dan por orden de lectura (ver `ordenar_para_repartir`).
 
     `usadas` lleva las miniaturas de las figuras ya colocadas, para que dos
     diapositivas de la misma página no acaben con el mismo dibujo; la figura
@@ -3418,13 +3466,23 @@ def imagen_de_pagina(
         return recortar_imagen(datos, recorte) if recorte else datos
 
     candidatas = figuras_de_pagina(ruta, pagina, contrasena)
+    if not preferida:
+        # La foto de un listado o de una tabla sobra: ya van escritos.
+        escritos = [e.caja for e in extractos_de_pagina(ruta, pagina, contrasena)]
+        candidatas = [
+            f for f in candidatas
+            if not (f.caja and any(_solapan(f.caja, caja) > 0.6 for caja in escritos))
+        ]
+    if excluidas:
+        candidatas = [
+            f for f in candidatas if not any(_parecidas(f.huella, fuera) for fuera in excluidas)
+        ]
+    candidatas = ordenar_para_repartir(candidatas, reparto)
     if preferida:
         candidatas = sorted(
             candidatas, key=lambda f: (f.huella != preferida, not _parecidas(f.huella, preferida))
         )
     for figura in candidatas:
-        if excluidas and any(_parecidas(figura.huella, fuera) for fuera in excluidas):
-            continue
         if usadas is not None:
             miniatura = _miniatura(figura.datos)
             if any(_identicas(miniatura, previa) for previa in usadas):
@@ -3444,6 +3502,511 @@ def imagen_de_pagina(
                 _SVG_DE_PNG[_clave_png(figura.datos)] = svg
         return recortar_imagen(figura.datos, recorte) if recorte else figura.datos
     return None
+
+
+# ╔═══════════════════════════════════════════════════════════════════════════╗
+# ║ 4 ter. CÓDIGO Y TABLAS DEL PDF                                           ║
+# ╚═══════════════════════════════════════════════════════════════════════════╝
+#
+# El modelo lee bien el código y las tablas, pero al copiarlos puede perder la
+# sangría (en Python lo es todo) o bailar una celda; y en modo «texto» solo le
+# llega el texto plano. Por eso se extraen aquí con PyMuPDF: el código, por la
+# letra monoespaciada y la posición de cada trozo; las tablas, con su detector.
+# Se le pasan al modelo y, al terminar, lo suyo se contrasta con esto.
+
+
+@dataclass(slots=True)
+class Extracto:
+    """Un listado o una tabla tal como están en una página."""
+
+    pagina: int
+    tipo: str  # «codigo» o «tabla»
+    caja: Caja
+    codigo: str = ""
+    lenguaje: str = ""
+    filas: list[list[str]] = field(default_factory=list)
+
+
+_EXTRACTOS: dict[tuple[str, str | None, float, int], list[Extracto]] = {}
+
+_FUENTE_MONO: Final[re.Pattern[str]] = re.compile(
+    r"courier|mono|consol|menlo|cmtt|lmtt|sftt|inconsolata|typewriter|sourcecode|nimbusmon|andale",
+    re.IGNORECASE,
+)
+
+_SENALES: Final[dict[str, tuple[str, ...]]] = {
+    "python": (
+        r"^\s*(def|class)\s+\w+.*:\s*(#.*)?$",
+        r"^\s*(from\s+[\w.]+\s+)?import\s+[\w.*]+",
+        r"^\s*(if|elif|else|for|while|try|except|with)\b[^{;]*:\s*(#.*)?$",
+        r"\bprint\(|\bself\.|\brange\(|\bNone\b|\bTrue\b",
+        r"^\s*#(?!\s*(include|define|if|endif|pragma))",
+    ),
+    "c": (
+        r"^\s*#\s*(include|define|ifdef|ifndef|endif|pragma)\b",
+        r";\s*(//.*|/\*.*)?$",
+        r"^\s*[{}]|[{]\s*$",
+        r"\b(int|void|float|char|double|long|unsigned|static|struct|uint\d+_t)\b\s+\*?\w+",
+        r"//|/\*|\bprintf\(|->",
+    ),
+    "matlab": (
+        r"^\s*%",
+        r"^\s*end\s*;?\s*(%.*)?$",
+        r"^\s*function\b",
+        r"\b(plot|zeros|ones|disp|linspace|figure|xlabel|ylabel|subplot|clc|clear|tf|step|size|length)\b\s*(\(|all|;|$)",
+        r"\.\*|\.\^|\./|\[[^\]]*;[^\]]*\]",
+    ),
+}
+
+
+def detectar_lenguaje(codigo: str) -> str:
+    """«python», «c», «matlab» o cadena vacía, por las señales de cada uno."""
+    lineas = codigo.splitlines()
+    puntos = {
+        lenguaje: sum(1 for patron in patrones for linea in lineas if re.search(patron, linea))
+        for lenguaje, patrones in _SENALES.items()
+    }
+    mejor = max(puntos, key=lambda k: puntos[k])
+    return mejor if puntos[mejor] >= 2 else ""
+
+
+def _lineas_visuales(pagina: Any) -> list[tuple[float, list[dict[str, Any]]]]:
+    """Los trozos de texto de la página, juntados por renglón (línea base)."""
+    trozos: list[dict[str, Any]] = []
+    for bloque in pagina.get_text("dict").get("blocks", []):
+        for linea in bloque.get("lines", []):
+            trozos.extend(s for s in linea.get("spans", []) if s.get("text", "").strip())
+    trozos.sort(key=lambda s: (s["origin"][1], s["origin"][0]))
+    renglones: list[tuple[float, list[dict[str, Any]]]] = []
+    for trozo in trozos:
+        base = float(trozo["origin"][1])
+        if renglones and abs(base - renglones[-1][0]) <= 2.0:
+            renglones[-1][1].append(trozo)
+        else:
+            renglones.append((base, [trozo]))
+    return [(base, sorted(grupo, key=lambda s: s["origin"][0])) for base, grupo in renglones]
+
+
+def _es_mono(trozo: dict[str, Any]) -> bool:
+    return bool(int(trozo.get("flags", 0)) & 8) or bool(_FUENTE_MONO.search(str(trozo.get("font", ""))))
+
+
+def _renglon_de_codigo(grupo: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """Los trozos monoespaciados del renglón, si el renglón es código."""
+    # El número de línea de un listado suele ir en otra letra: se quita.
+    if len(grupo) > 1 and not _es_mono(grupo[0]) and grupo[0]["text"].strip().isdigit():
+        grupo = grupo[1:]
+    total = sum(len(s["text"].replace(" ", "")) for s in grupo)
+    mono = sum(len(s["text"].replace(" ", "")) for s in grupo if _es_mono(s))
+    return grupo if total and mono / total >= 0.85 else None
+
+
+def _componer_listado(renglones: list[tuple[float, list[dict[str, Any]]]]) -> tuple[str, Caja]:
+    """El texto de un listado, con la sangría deducida de la posición."""
+    anchos = sorted(
+        (s["bbox"][2] - s["bbox"][0]) / len(s["text"]) for _, g in renglones for s in g if len(s["text"]) > 1
+    )
+    ancho = anchos[len(anchos) // 2] if anchos else 6.0
+
+    def inicio(trozo: dict[str, Any]) -> float:
+        texto = trozo["text"]
+        return float(trozo["bbox"][0]) + (len(texto) - len(texto.lstrip())) * ancho
+
+    izquierda = min(inicio(g[0]) for _, g in renglones)
+    saltos = sorted(b2 - b1 for (b1, _), (b2, _) in zip(renglones, renglones[1:], strict=False))
+    paso = saltos[len(saltos) // 4] if saltos else 12.0
+    lineas: list[str] = []
+    previa: float | None = None
+    for base, grupo in renglones:
+        if previa is not None and paso > 0:
+            lineas += [""] * min(2, max(0, round((base - previa) / paso) - 1))
+        previa = base
+        linea = ""
+        for trozo in grupo:
+            columna = max(0, round((inicio(trozo) - izquierda) / ancho))
+            linea += " " * max(0, columna - len(linea)) + trozo["text"].strip()
+            if trozo["text"].endswith(" "):
+                linea += " "
+        lineas.append(linea.rstrip())
+    # Números de línea escritos en la misma letra monoespaciada.
+    con_texto = [x for x in lineas if x.strip()]
+    numeros = [re.match(r"\s*(\d{1,4})(\s|$)", x) for x in con_texto]
+    if len(con_texto) > 2 and all(numeros):
+        valores = [int(m.group(1)) for m in numeros if m]
+        if valores == list(range(valores[0], valores[0] + len(valores))):
+            lineas = [re.sub(r"^\s*\d{1,4} ?", "", x) for x in lineas]
+            sobra = min(len(x) - len(x.lstrip()) for x in lineas if x.strip())
+            lineas = [x[sobra:] for x in lineas]
+    cajas = [s["bbox"] for _, g in renglones for s in g]
+    caja = (
+        min(c[0] for c in cajas), min(c[1] for c in cajas),
+        max(c[2] for c in cajas), max(c[3] for c in cajas),
+    )
+    return "\n".join(lineas).strip("\n"), caja
+
+
+def _bloques_de_codigo(pagina: Any, numero: int) -> list[Extracto]:
+    grupos: list[list[tuple[float, list[dict[str, Any]]]]] = [[]]
+    for base, grupo in _lineas_visuales(pagina):
+        mono = _renglon_de_codigo(grupo)
+        if mono is None:
+            grupos.append([])
+            continue
+        actual = grupos[-1]
+        if actual and base - actual[-1][0] > 3.5 * float(mono[0].get("size", 10)):
+            grupos.append([])
+        grupos[-1].append((base, mono))
+    bloques: list[Extracto] = []
+    for renglones in grupos:
+        if len(renglones) < CODIGO_LINEAS_MINIMAS:
+            continue
+        codigo, caja = _componer_listado(renglones)
+        lineas = [x for x in codigo.splitlines() if x.strip()]
+        lenguaje = detectar_lenguaje(codigo)
+        simbolos = sum(1 for x in lineas if re.search(r"[=(){};\[\]]", x))
+        if len(lineas) >= CODIGO_LINEAS_MINIMAS and (lenguaje or simbolos >= len(lineas) / 2):
+            bloques.append(Extracto(numero, "codigo", caja, codigo=codigo, lenguaje=lenguaje))
+    return bloques
+
+
+def limpiar_tabla(crudas: Any) -> list[list[str]]:
+    """Filas rectangulares de texto, sin filas ni columnas vacías; [] si no es tabla."""
+    if not isinstance(crudas, (list, tuple)):
+        return []
+    filas = [
+        [normalizar_texto(str(c).replace("\n", " ")) if c is not None else "" for c in fila]
+        for fila in crudas
+        if isinstance(fila, (list, tuple))
+    ]
+    columnas = max((len(f) for f in filas), default=0)
+    filas = [f + [""] * (columnas - len(f)) for f in filas if any(f)]
+    utiles = [i for i in range(columnas) if any(f[i] for f in filas)]
+    filas = [[f[i] for i in utiles[:TABLA_COLUMNAS_MAXIMAS]] for f in filas]
+    return filas if len(filas) >= 2 and len(utiles) >= 2 else []
+
+
+def _sin_anadidos(pagina: Any, tabla: Any) -> Any:
+    """
+    La tabla sin lo que el detector le haya pegado alrededor.
+
+    Unas cajas o flechas junto a una tabla pueden contarse como parte de ella
+    (filas vacías y columnas de más): se vuelve a buscar en una copia de la página
+    sin los trazos que quedan fuera del primer tramo de filas con texto.
+    """
+    con_texto = [any(str(c or "").strip() for c in fila) for fila in tabla.extract()]
+    modulo = _pymupdf()
+    if True not in con_texto or modulo is None:
+        return tabla
+    inicio = con_texto.index(True)
+    fin = next((i for i in range(inicio, len(con_texto)) if not con_texto[i]), len(con_texto))
+    if True not in con_texto[fin:]:
+        return tabla
+    arriba, abajo = tabla.rows[inicio].bbox[1], tabla.rows[fin - 1].bbox[3]
+    copia = modulo.open()
+    try:
+        copia.insert_pdf(pagina.parent, from_page=pagina.number, to_page=pagina.number)
+        sola = copia[0]
+        marco = sola.rect
+        for fuera in ((0, 0, marco.width, arriba - 10), (0, abajo + 10, marco.width, marco.height)):
+            if fuera[3] > fuera[1]:
+                sola.add_redact_annot(modulo.Rect(fuera), fill=False)
+        sola.apply_redactions(
+            images=modulo.PDF_REDACT_IMAGE_NONE,
+            graphics=modulo.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED,
+        )
+        otras = sola.find_tables().tables
+        if not otras:
+            return tabla
+        mejor = max(otras, key=lambda x: x.row_count * x.col_count)
+        celdas = mejor.extract()
+        filas = [SimpleNamespace(bbox=tuple(f.bbox), cells=list(f.cells)) for f in mejor.rows]
+        return SimpleNamespace(bbox=tuple(mejor.bbox), rows=filas, extract=lambda: celdas)
+    finally:
+        copia.close()
+
+
+def _tablas(pagina: Any, numero: int, ocupado: Sequence[Caja]) -> list[Extracto]:
+    buscar = getattr(pagina, "find_tables", None)
+    if buscar is None:
+        return []
+    # PyMuPDF puede escribir recomendaciones por la salida estándar.
+    with contextlib.redirect_stdout(io.StringIO()):
+        encontradas = [_sin_anadidos(pagina, t) for t in buscar().tables]
+    tablas: list[Extracto] = []
+    for tabla in encontradas:
+        caja: Caja = tuple(float(v) for v in tabla.bbox)  # type: ignore[assignment]
+        filas = limpiar_tabla(tabla.extract())
+        if not filas or any(_solapan(caja, otra) > 0.5 for otra in ocupado):
+            continue
+        celdas = [c for f in filas for c in f]
+        llenas = [c for c in celdas if c]
+        # Un diagrama con cajas parece una tabla medio vacía; un párrafo
+        # enmarcado, una tabla de celdas larguísimas.
+        if len(llenas) / len(celdas) < 0.7 or sum(map(len, llenas)) / len(llenas) > 90:
+            continue
+        # Una caja con sombra (un organigrama) parece una rejilla de 2×2 y, según
+        # la versión de PyMuPDF, sale como tabla con el mismo texto repetido.
+        if len(set(llenas)) < 2:
+            continue
+        tablas.append(Extracto(numero, "tabla", caja, filas=filas))
+    return tablas
+
+
+def extractos_de_pagina(ruta: Path, numero: int, contrasena: str | None = None) -> list[Extracto]:
+    """Listados y tablas de una página; lista vacía sin PyMuPDF."""
+    try:
+        marca = ruta.stat().st_mtime
+    except OSError:
+        return []
+    clave = (str(ruta), contrasena, marca, numero)
+    if clave not in _EXTRACTOS:
+        encontrados: list[Extracto] = []
+        doc = _documento(ruta, contrasena)
+        if doc is not None and 1 <= numero <= doc.page_count:
+            try:
+                pagina = doc.load_page(numero - 1)
+                codigo = _bloques_de_codigo(pagina, numero)
+                encontrados = codigo + _tablas(pagina, numero, [e.caja for e in codigo])
+            except Exception as exc:  # noqa: BLE001 - la página se queda sin extractos
+                log.debug("No he podido buscar código y tablas (pág. %d): %s", numero, exc, exc_info=True)
+        _EXTRACTOS[clave] = encontrados
+    return _EXTRACTOS[clave]
+
+
+def tabla_a_markdown(filas: Sequence[Sequence[str]]) -> str:
+    if not filas:
+        return ""
+
+    def linea(fila: Sequence[str]) -> str:
+        return "| " + " | ".join(c.replace("|", "\\|") for c in fila) + " |"
+
+    return "\n".join([linea(filas[0]), linea(["---"] * len(filas[0])), *map(linea, filas[1:])])
+
+
+def resumen_de_extractos(ruta: Path, desde: int, hasta: int, contrasena: str | None) -> str:
+    """Lo detectado en esas páginas, para añadirlo al encargo del lote."""
+    trozos: list[str] = []
+    largo = 0
+    for numero in range(desde, hasta + 1):
+        for e in extractos_de_pagina(ruta, numero, contrasena):
+            if e.tipo == "codigo":
+                trozo = f"[página {numero} · código {e.lenguaje}]\n```\n{e.codigo}\n```"
+            else:
+                trozo = f"[página {numero} · tabla]\n{tabla_a_markdown(e.filas)}"
+            if largo + len(trozo) <= 24_000:
+                trozos.append(trozo)
+                largo += len(trozo)
+    if not trozos:
+        return ""
+    return (
+        "\n\nCÓDIGO Y TABLAS DETECTADOS EN ESTAS PÁGINAS (cópialos en «codigo» o «tabla» "
+        "tal como están aquí; si alguno no es lo que parece, ignóralo):\n\n" + "\n\n".join(trozos)
+    )
+
+
+def _sin_espacios(linea: str) -> str:
+    return "".join(linea.split())
+
+
+def _lineas_utiles(codigo: str) -> list[str]:
+    return [_sin_espacios(x) for x in codigo.splitlines() if x.strip()]
+
+
+def _como_en_el_pdf(codigo: str, original: str) -> str | None:
+    """El tramo del original que coincide con «codigo», con su sangría; None si no está."""
+    busca = _lineas_utiles(codigo)
+    lineas = original.splitlines()
+    con_texto = [i for i, x in enumerate(lineas) if x.strip()]
+    for a in range(len(con_texto) - len(busca) + 1):
+        if busca and [_sin_espacios(lineas[i]) for i in con_texto[a : a + len(busca)]] == busca:
+            return "\n".join(lineas[con_texto[a] : con_texto[a + len(busca) - 1] + 1])
+    return None
+
+
+def _parecido_de_tablas(una: Sequence[Sequence[str]], otra: Sequence[Sequence[str]]) -> float:
+    celdas = {_sin_espacios(c).lower() for f in una for c in f if c.strip()}
+    otras = {_sin_espacios(c).lower() for f in otra for c in f if c.strip()}
+    return len(celdas & otras) / len(celdas) if celdas else 0.0
+
+
+def _tabla_ya_puesta(
+    tabla: Sequence[Sequence[str]], diapositivas: Sequence[Diapositiva]
+) -> bool:
+    """
+    ¿Están ya en alguna diapositiva las filas de datos de esta tabla del PDF?
+
+    Se compara fila con fila, no celdas sueltas: dos tablas distintas del mismo
+    asunto (los rangos públicos y los privados) comparten muchas celdas, pero
+    ninguna fila. Una fila está puesta si otra lleva más de la mitad de sus
+    celdas, y la tabla, si lo están al menos la mitad de sus filas.
+    """
+
+    def celdas(fila: Sequence[str]) -> set[str]:
+        return {_sin_espacios(c).lower() for c in fila if c.strip()}
+
+    puestas = [celdas(f) for d in diapositivas for f in d.tabla]
+    datos = [c for f in tabla[1:] or tabla if (c := celdas(f))]
+    halladas = sum(any(len(f & otra) > len(f) / 2 for otra in puestas) for f in datos)
+    return bool(datos) and halladas >= len(datos) / 2
+
+
+def ajustar_a_origen(diapositivas: Sequence[Diapositiva], cfg: Config) -> None:
+    """Sustituye el código y las tablas del modelo por los del PDF cuando coinciden."""
+    if cfg.pdf is None:
+        return
+    for d in diapositivas:
+        if not d.pagina or not (d.codigo or d.tabla):
+            continue
+        for e in extractos_de_pagina(cfg.pdf, d.pagina, cfg.contrasena):
+            if d.codigo and e.tipo == "codigo":
+                exacto = _como_en_el_pdf(d.codigo, e.codigo)
+                if exacto is not None:
+                    d.codigo, d.lenguaje = exacto, d.lenguaje or e.lenguaje
+                    break
+            elif d.tabla and e.tipo == "tabla":
+                misma_forma = len(d.tabla) == len(e.filas) and len(d.tabla[0]) == len(e.filas[0])
+                if misma_forma and _parecido_de_tablas(d.tabla, e.filas) >= 0.7:
+                    d.tabla = [list(f) for f in e.filas]
+                    break
+
+
+def anadir_lo_que_falta(
+    diapositivas: list[Diapositiva], cfg: Config, lotes: Sequence[tuple[int, int]]
+) -> int:
+    """
+    Añade una diapositiva por cada listado o tabla detectados que no esté en ninguna.
+
+    Solo hasta la última página que el guion ha llegado a tratar: si se cortó por
+    el máximo de diapositivas, lo de detrás tampoco se pidió.
+    """
+    if cfg.pdf is None:
+        return 0
+    ultima = max((d.pagina for d in diapositivas), default=0)
+    en_codigo = {x for d in diapositivas for x in _lineas_utiles(d.codigo)}
+    anadidas = 0
+    for desde, hasta in lotes:
+        for numero in range(desde, min(hasta, ultima) + 1):
+            for e in extractos_de_pagina(cfg.pdf, numero, cfg.contrasena):
+                if e.tipo == "codigo":
+                    lineas = _lineas_utiles(e.codigo)
+                    if sum(x in en_codigo for x in lineas) >= len(lineas) / 2:
+                        continue
+                elif _tabla_ya_puesta(e.filas, diapositivas):
+                    continue
+                anteriores = [i for i, d in enumerate(diapositivas) if 0 < d.pagina <= numero]
+                sitio = anteriores[-1] + 1 if anteriores else len(diapositivas)
+                vecina = diapositivas[sitio - 1] if sitio else None
+                que = "código" if e.tipo == "codigo" else "tabla"
+                # Con varias en la misma página, la vecina es la recién añadida.
+                base = re.sub(r"( \((código|tabla)\))+$", "", vecina.titulo) if vecina else ""
+                titulo = (
+                    f"{base} ({que})"
+                    if vecina and vecina.pagina == numero and vecina.tipo != "seccion"
+                    else f"{que.capitalize()} de la página {numero}"
+                )
+                diapositivas.insert(
+                    sitio,
+                    Diapositiva(
+                        titulo=titulo,
+                        pagina=numero,
+                        codigo=e.codigo,
+                        lenguaje=e.lenguaje,
+                        tabla=[list(f) for f in e.filas],
+                    ),
+                )
+                anadidas += 1
+    return anadidas
+
+
+def _cortes_de_codigo(codigo: str, maximo: int) -> list[str]:
+    """Parte un listado largo, a ser posible por una línea en blanco."""
+    lineas = codigo.splitlines()
+    trozos: list[str] = []
+    while len(lineas) > maximo:
+        corte = next((i for i in range(maximo, maximo // 2, -1) if not lineas[i].strip()), maximo)
+        trozos.append("\n".join(lineas[:corte]).rstrip())
+        lineas = lineas[corte:]
+        while lineas and not lineas[0].strip():
+            lineas = lineas[1:]
+    if lineas:
+        trozos.append("\n".join(lineas))
+    return trozos
+
+
+def partir_codigo_y_tablas(diapositivas: Sequence[Diapositiva]) -> list[Diapositiva]:
+    """Reparte en varias diapositivas los listados y las tablas que no caben en una."""
+    resultado: list[Diapositiva] = []
+    for d in diapositivas:
+        codigos = _cortes_de_codigo(d.codigo, CODIGO_LINEAS_POR_DIAPOSITIVA) if d.codigo else []
+        tablas: list[list[list[str]]] = []
+        if d.tabla:
+            paso = TABLA_FILAS_POR_DIAPOSITIVA - 1
+            tablas = [[d.tabla[0], *d.tabla[i : i + paso]] for i in range(1, len(d.tabla), paso)]
+        # Código y tabla juntos no caben: cada cosa en la suya.
+        piezas: list[tuple[str, list[list[str]]]] = [(c, []) for c in codigos] + [("", x) for x in tablas]
+        if len(piezas) <= 1:
+            resultado.append(d)
+            continue
+        for i, (codigo, tabla) in enumerate(piezas):
+            resultado.append(
+                replace(
+                    d,
+                    titulo=d.titulo if i == 0 else f"{d.titulo} (cont.)",
+                    subtitulo=d.subtitulo if i == 0 else "",
+                    puntos=list(d.puntos) if i == 0 else [],
+                    remate=d.remate if i == len(piezas) - 1 else "",
+                    notas=d.notas if i == 0 else "",
+                    codigo=codigo,
+                    tabla=tabla,
+                    avisos=[],
+                )
+            )
+    return resultado
+
+
+def fusionar_pobres(
+    diapositivas: Sequence[Diapositiva], maximo: int, con_figuras: bool
+) -> list[Diapositiva]:
+    """
+    Une una diapositiva casi vacía con la contigua del mismo bloque.
+
+    «Casi vacía» es de contenido, sin código ni tabla y con dos puntos o menos.
+    El título de la segunda pasa a ser un punto, con los suyos sangrados debajo.
+    Con figuras, solo se unen las de la misma página, para no perder la de otra.
+    """
+
+    def sencilla(d: Diapositiva) -> bool:
+        return (
+            d.tipo == "contenido"
+            and not (d.codigo or d.tabla or d.figura or d.figura_propia or d.subtitulo)
+            and bool(d.puntos)
+        )
+
+    resultado: list[Diapositiva] = []
+    for d in diapositivas:
+        previa = resultado[-1] if resultado else None
+        if (
+            previa is not None
+            and sencilla(previa)
+            and sencilla(d)
+            and min(len(previa.puntos), len(d.puntos)) <= 2
+            and len(previa.puntos) + len(d.puntos) + 1 <= maximo
+            and (not con_figuras or previa.pagina == d.pagina)
+        ):
+            resultado[-1] = replace(
+                previa,
+                puntos=[
+                    *previa.puntos,
+                    Punto(texto=d.titulo.removesuffix(" (cont.)")),
+                    *(replace(p, nivel=min(2, p.nivel + 1)) for p in d.puntos),
+                ],
+                remate=d.remate or previa.remate,
+                notas="\n\n".join(x for x in (previa.notas, d.notas) if x),
+            )
+            log.debug("Diapositiva «%s» unida a «%s».", d.titulo, previa.titulo)
+            continue
+        resultado.append(d)
+    return resultado
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
@@ -3488,8 +4051,9 @@ ESQUEMA_LOTE: Final[dict[str, Any]] = {
                     "puntos": {
                         "type": "array",
                         "description": (
-                            "Cuerpo de la diapositiva: de 2 a 6 puntos en contenido y "
-                            "dos_columnas, 1 en cita, ninguno en seccion."
+                            "Cuerpo de la diapositiva: de 3 a 6 puntos en contenido y "
+                            "dos_columnas (de 0 a 3 si lleva código o tabla), 1 en cita, "
+                            "ninguno en seccion."
                         ),
                         "items": {
                             "type": "object",
@@ -3513,6 +4077,26 @@ ESQUEMA_LOTE: Final[dict[str, Any]] = {
                             "additionalProperties": False,
                         },
                     },
+                    "codigo": {
+                        "type": "string",
+                        "description": (
+                            "Listado de código del documento, copiado literalmente con su "
+                            "sangría y sus saltos de línea. Cadena vacía si no hay."
+                        ),
+                    },
+                    "lenguaje": {
+                        "type": "string",
+                        "enum": list(LENGUAJES),
+                        "description": "Lenguaje de «codigo»; cadena vacía si no hay código.",
+                    },
+                    "tabla": {
+                        "type": "array",
+                        "description": (
+                            "Tabla del documento: una lista por fila, la primera es la "
+                            "cabecera, todas con las mismas columnas. Lista vacía si no hay."
+                        ),
+                        "items": {"type": "array", "items": {"type": "string"}},
+                    },
                     "remate": {
                         "type": "string",
                         "description": (
@@ -3530,7 +4114,10 @@ ESQUEMA_LOTE: Final[dict[str, Any]] = {
                         "description": "Página del PDF de la que sale el contenido; 0 si no se puede precisar.",
                     },
                 },
-                "required": ["tipo", "titulo", "subtitulo", "puntos", "remate", "notas", "pagina"],
+                "required": [
+                    "tipo", "titulo", "subtitulo", "puntos", "codigo", "lenguaje", "tabla",
+                    "remate", "notas", "pagina",
+                ],
                 "additionalProperties": False,
             },
         }
@@ -3592,7 +4179,7 @@ def prompt_sistema(cfg: Config) -> str:
     encargo = ""
     if cfg.instrucciones.strip():
         encargo = (
-            "\n12. Encargo concreto para esta presentación, por encima de lo anterior "
+            "\n14. Encargo concreto para esta presentación, por encima de lo anterior "
             f"si algo se contradice:\n    {cfg.instrucciones.strip()}"
         )
     return f"""Eres un especialista en convertir documentación técnica y académica en
@@ -3607,7 +4194,10 @@ REGLAS
 3. Los títulos afirman algo: «La realimentación reduce el error en régimen
    permanente», no «Realimentación». Máximo 70 caracteres.
 4. Cada punto es una idea autónoma de como mucho 140 caracteres, sin punto final.
-   Entre 2 y 6 puntos por diapositiva: si necesitas más, haz dos diapositivas.
+   Entre 3 y 6 puntos por diapositiva: si necesitas más, haz dos diapositivas.
+   Aprovecha el espacio: no hagas una diapositiva para una o dos ideas sueltas;
+   júntalas con las afines o desarróllalas con puntos de nivel 1 (ejemplos,
+   condiciones, cifras) sacados del documento. No rellenes con generalidades.
 5. Usa el nivel 1 solo para detallar el punto de nivel 0 inmediatamente anterior
    (ejemplos, cifras, condiciones). El nivel 2, con mucha moderación.
 6. Conserva literales los datos que importan: fórmulas, unidades, valores
@@ -3619,11 +4209,163 @@ REGLAS
 7 bis. {bloques}
 8. {"Rellena SIEMPRE «notas» en las diapositivas de contenido, dos_columnas y cita: 2-4 frases con lo que el ponente dice en voz alta y no está escrito en la diapositiva (el porqué, un ejemplo, el error típico, con qué enlaza). No repitas los puntos. Déjalo vacío solo en las de tipo «seccion»." if cfg.notas else "Deja «notas» como cadena vacía."}
 9. Indica en «pagina» la página del PDF de la que procede cada diapositiva.
-10. {"Las figuras del PDF se recortarán y se pondrán en la diapositiva, así que NO las describas («el esquema muestra tres capas», «en la figura se ve…»): escribe directamente lo que enseñan, como afirmaciones que se sostengan solas." if cfg.figuras else "Si el PDF trae figuras, tablas o esquemas relevantes, cuenta lo que enseñan y lo que se concluye de ellos («el kernel es el único que accede al hardware»), no que existen («el esquema muestra tres capas»): quien lea la diapositiva no verá la imagen."}
+10. {"Las figuras del PDF se recortarán y se pondrán en la diapositiva, así que NO las describas («el esquema muestra tres capas», «en la figura se ve…»): escribe directamente lo que enseñan, como afirmaciones que se sostengan solas." if cfg.figuras else "Si el PDF trae figuras o esquemas relevantes, cuenta lo que enseñan y lo que se concluye de ellos («el kernel es el único que accede al hardware»), no que existen («el esquema muestra tres capas»): quien lea la diapositiva no verá la imagen."}
 11. En «remate», una frase que cierre la diapositiva: la conclusión, el criterio
     o la advertencia que debe quedar. No repitas el título ni resumas los puntos;
     di lo que se sigue de ellos. Déjalo vacío en «seccion» y en «cita».
+12. Código (Python, C, MATLAB u otro): si las páginas traen listados, llévalos a
+    «codigo» COPIADOS LITERALMENTE, sin traducir, corregir ni abreviar con «…», e
+    indica «lenguaje». La diapositiva es de tipo «contenido», con 0 a 3 puntos
+    cortos que expliquen qué hace. Como mucho {CODIGO_LINEAS_POR_DIAPOSITIVA} líneas por diapositiva: un listado
+    más largo se reparte en diapositivas consecutivas. Nunca pongas código en
+    los puntos.
+13. Tablas: léelas y llévalas a «tabla», fila a fila, con la cabecera primero y
+    las celdas tal como están. No las conviertas en una lista de puntos; usa de
+    0 a 3 puntos para decir qué hay que leer en ellas.
+    No cites los números del documento («tabla 2.1», «figura 3», «listado 4»):
+    en la presentación no existen. Di lo que enseñan.
 {encargo}"""
+
+
+# ── Planificar antes de redactar ─────────────────────────────────────────────
+#
+# Cada lote ve solo sus páginas y los últimos títulos. Con «planificar», una
+# primera llamada lee el documento entero y decide qué diapositivas hay, en qué
+# bloque van y qué no puede faltar; cada lote redacta después su parte del plan.
+
+# Páginas que se planifican en una sola llamada.
+MAX_PAGINAS_PLAN: Final[int] = 100
+
+ESQUEMA_PLAN: Final[dict[str, Any]] = {
+    "type": "object",
+    "properties": {
+        "plan": {
+            "type": "array",
+            "description": "Las diapositivas previstas, en orden de exposición.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "pagina": {"type": "integer", "description": "Página del PDF de la que sale."},
+                    "bloque": {"type": "string", "description": "Bloque temático al que pertenece."},
+                    "titulo": {"type": "string", "description": "Título provisional."},
+                    "contenido": {
+                        "type": "string",
+                        "description": (
+                            "En una o dos frases, qué cuenta y qué no puede faltar: figura, "
+                            "tabla, listado, fórmula, ejemplo o cifra."
+                        ),
+                    },
+                },
+                "required": ["pagina", "bloque", "titulo", "contenido"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["plan"],
+    "additionalProperties": False,
+}
+
+
+def prompt_plan(cfg: Config, desde: int, hasta: int, total_paginas: int, cupo: int) -> str:
+    return f"""Páginas {desde}-{hasta} de {total_paginas} del documento.
+TODAVÍA NO redactes las diapositivas: prepara solo el plan de la presentación.
+- Como máximo {cupo} diapositivas, sin contar portada, índice ni cierre.
+- Reparte el contenido de forma equilibrada: ninguna con una o dos ideas sueltas
+  y ninguna idea repetida en dos.
+- Agrúpalas en pocos bloques temáticos y repite el nombre del bloque tal cual.
+- No dejes fuera figuras, esquemas, tablas, listados ni ejemplos que enseñen
+  algo, y di en «contenido» cuál es.
+- En «pagina» pon la página donde ESTÁ la figura o la tabla, si la diapositiva
+  depende de una: de esa página se tomará."""
+
+
+def limpiar_plan(crudo: Any, desde: int, hasta: int) -> list[dict[str, Any]]:
+    """Las entradas aprovechables del plan, con la página dentro del tramo."""
+    entradas: list[dict[str, Any]] = []
+    for fila in crudo if isinstance(crudo, list) else []:
+        if not isinstance(fila, dict) or not str(fila.get("titulo") or "").strip():
+            continue
+        try:
+            pagina = int(fila.get("pagina") or desde)
+        except (TypeError, ValueError):
+            pagina = desde
+        entradas.append(
+            {
+                "pagina": min(max(pagina, desde), hasta),
+                **{k: normalizar_texto(fila.get(k)) for k in ("bloque", "titulo", "contenido")},
+            }
+        )
+    return entradas
+
+
+def tramos_del_plan(lotes: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+    primera, ultima = lotes[0][0], lotes[-1][1]
+    return [
+        (a, min(a + MAX_PAGINAS_PLAN - 1, ultima)) for a in range(primera, ultima + 1, MAX_PAGINAS_PLAN)
+    ]
+
+
+def _cupo_del_tramo(cfg: Config, desde: int, hasta: int, lotes: Sequence[tuple[int, int]]) -> int:
+    total = lotes[-1][1] - lotes[0][0] + 1
+    return max(2, round(cfg.max_diapositivas * (hasta - desde + 1) / total))
+
+
+def pedir_plan(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    info: InfoPdf,
+    modo: str,
+    lotes: Sequence[tuple[int, int]],
+    sistema: str,
+) -> list[dict[str, Any]]:
+    """El plan del documento; lista vacía si no sale, y se redacta como siempre."""
+    plan: list[dict[str, Any]] = []
+    for desde, hasta in tramos_del_plan(lotes):
+        comprobar_cancelacion(cfg)
+        encargo = prompt_plan(cfg, desde, hasta, info.paginas, _cupo_del_tramo(cfg, desde, hasta, lotes))
+        log.info("→ plan de la presentación (págs. %d-%d)", desde, hasta)
+        try:
+            datos = llamar_modelo(
+                cliente,
+                cfg,
+                sistema=sistema,
+                contenido=construir_contenido(cfg, modo, desde, hasta, encargo),
+                esquema=ESQUEMA_PLAN,
+                etiqueta=f"plan (págs. {desde}-{hasta})",
+            )
+        except Cancelado:
+            raise
+        except ErrorDeUso as exc:
+            log.warning("⚠ No he podido planificar (%s); redacto sin plan.", exc)
+            return []
+        plan += limpiar_plan(datos.get("plan"), desde, hasta)
+    return plan
+
+
+def anunciar_plan(plan: Sequence[dict[str, Any]]) -> None:
+    if plan:
+        bloques = list(dict.fromkeys(e["bloque"] for e in plan if e["bloque"]))
+        log.info("   Plan: %d diapositiva(s) · bloques: %s", len(plan), " · ".join(bloques) or "—")
+
+
+def plan_del_lote(plan: Sequence[dict[str, Any]], desde: int, hasta: int) -> str:
+    """Lo que se le dice a un lote: su parte del plan y los títulos de las demás."""
+    if not plan:
+        return ""
+    suyas = [e for e in plan if desde <= e["pagina"] <= hasta]
+    otras = [e["titulo"] for e in plan if not desde <= e["pagina"] <= hasta]
+    texto = "\n\nPLAN DE LA PRESENTACIÓN (decidido tras leer el documento entero)\n"
+    if suyas:
+        texto += "Redacta estas diapositivas, en este orden y sin dejarte lo que indican:\n"
+        texto += "\n".join(
+            f"  · [pág. {e['pagina']} · bloque «{e['bloque']}»] {e['titulo']}: {e['contenido']}" for e in suyas
+        )
+        texto += "\nUsa el nombre del bloque, tal cual, al abrir una diapositiva «seccion»."
+    else:
+        texto += "No hay ninguna prevista para estas páginas: devuelve una lista vacía salvo olvido claro."
+    if otras:
+        texto += "\nYa cubierto en otras partes (no lo repitas): " + " · ".join(otras)
+    return texto
 
 
 def prompt_lote(
@@ -3634,8 +4376,11 @@ def prompt_lote(
     cupo: int,
     titulos_previos: Sequence[str],
     bloques: Sequence[str] = (),
+    plan: Sequence[dict[str, Any]] = (),
 ) -> str:
     """Instrucciones del lote concreto, con el contexto de lo ya generado."""
+    previstas = sum(desde <= e["pagina"] <= hasta for e in plan)
+    cupo = previstas or cupo
     contexto = ""
     if titulos_previos:
         ultimos = "\n".join(f"  · {t}" for t in titulos_previos[-8:])
@@ -3652,7 +4397,7 @@ def prompt_lote(
         )
     return f"""Páginas {desde}-{hasta} de {total_paginas} del documento.{contexto}{aviso_bloques}
 Genera como máximo {cupo} diapositivas para esta parte. Si estas páginas no
-contienen materia aprovechable, devuelve una lista vacía."""
+contienen materia aprovechable, devuelve una lista vacía.{plan_del_lote(plan, desde, hasta)}"""
 
 
 def prompt_repesca(
@@ -3717,6 +4462,10 @@ def prompt_rehacer(
         actual.append(f"subtítulo: {diapositiva.subtitulo}")
     for punto in diapositiva.puntos:
         actual.append(f"{'  ' * punto.nivel}· {punto.texto}")
+    if diapositiva.codigo:
+        actual.append(f"código ({diapositiva.lenguaje or 'otro'}):\n{diapositiva.codigo}")
+    if diapositiva.tabla:
+        actual.append("tabla:\n" + tabla_a_markdown(diapositiva.tabla))
     if diapositiva.remate:
         actual.append(f"remate: {diapositiva.remate}")
     if diapositiva.notas:
@@ -3788,6 +4537,7 @@ def rehacer_diapositiva(
     rehecha.seccion = diapositiva.seccion
     rehecha.sin_figura = diapositiva.sin_figura
     rehecha.figura = diapositiva.figura
+    ajustar_a_origen([rehecha], cfg)
     return rehecha
 
 
@@ -4029,6 +4779,7 @@ def guion_de_clase(guion: Guion) -> str:
             for punto in d.puntos:
                 lineas.append(f"{'  ' * punto.nivel}- {punto.texto}")
             lineas.append("")
+        lineas += _bloques_markdown(d)
         if d.remate:
             lineas += [f"**{d.remate}**", ""]
 
@@ -4037,6 +4788,16 @@ def guion_de_clase(guion: Guion) -> str:
         lineas += [f"- {p}" for p in guion.cierre_puntos]
         lineas.append("")
     return "\n".join(lineas).rstrip() + "\n"
+
+
+def _bloques_markdown(d: Diapositiva) -> list[str]:
+    """El código y la tabla de una diapositiva, en Markdown."""
+    lineas: list[str] = []
+    if d.codigo:
+        lineas += [f"```{'' if d.lenguaje == 'otro' else d.lenguaje}", d.codigo, "```", ""]
+    if d.tabla:
+        lineas += [tabla_a_markdown(d.tabla), ""]
+    return lineas
 
 
 def guion_a_markdown(guion: Guion) -> str:
@@ -4067,6 +4828,7 @@ def guion_a_markdown(guion: Guion) -> str:
             lineas.append(f"{'  ' * punto.nivel}- {punto.texto}")
         if d.puntos:
             lineas.append("")
+        lineas += _bloques_markdown(d)
         if d.remate:
             lineas += [f"**{d.remate}**", ""]
 
@@ -4420,6 +5182,8 @@ TOKENS_IMAGEN_PAGINA: Final[int] = 1_600
 # Lo que ocupa una diapositiva en el JSON de respuesta: título, subtítulo,
 # cuatro puntos, remate y notas, con sus comillas y sus llaves.
 TOKENS_POR_DIAPOSITIVA: Final[int] = 260
+# Lo que ocupa cada línea del plan, cuando se pide.
+TOKENS_POR_LINEA_DE_PLAN: Final[int] = 80
 # La estimación se enseña como horquilla: esto de menos y esto de más.
 HORQUILLA: Final[tuple[float, float]] = (0.70, 1.40)
 
@@ -4485,6 +5249,12 @@ def estimar_tokens(cfg: Config, info: InfoPdf, modo: str) -> Estimacion:
     cupo = max(2, math.ceil(cfg.max_diapositivas / len(lotes)))
     diapositivas = min(cfg.max_diapositivas, cupo * len(lotes))
     salida = min(diapositivas * TOKENS_POR_DIAPOSITIVA, cfg.max_tokens * len(lotes))
+
+    if cfg.planificar:
+        # Una lectura más del documento, y el plan viaja después en cada lote.
+        plan = diapositivas * TOKENS_POR_LINEA_DE_PLAN
+        entrada += paginas * por_pagina + TOKENS_ANDAMIAJE + len(lotes) * plan // 2
+        salida += plan
 
     return Estimacion(
         paginas=paginas, lotes=len(lotes), entrada=entrada, salida=salida, modo=modo
@@ -4618,7 +5388,12 @@ def convertir_diapositivas(bruto: Any) -> list[Diapositiva]:
                         columna=1 if int(columna or 0) else 0,
                     )
                 )
-        if not titulo and not puntos:
+        codigo = _codigo_limpio(item.get("codigo"))
+        tabla = limpiar_tabla(item.get("tabla"))
+        lenguaje = normalizar_texto(item.get("lenguaje")).lower()
+        if codigo or tabla:
+            tipo = "contenido"
+        if not titulo and not puntos and not codigo and not tabla:
             continue
         diapositivas.append(
             Diapositiva(
@@ -4634,9 +5409,20 @@ def convertir_diapositivas(bruto: Any) -> list[Diapositiva]:
                 figura=int(item.get("figura") or 0),
                 figura_propia=str(item.get("figura_propia") or ""),
                 recorte=_recorte_valido(item.get("recorte")),
+                codigo=codigo,
+                lenguaje=(lenguaje if lenguaje in LENGUAJES else "otro") if codigo else "",
+                tabla=tabla,
             )
         )
     return diapositivas
+
+
+def _codigo_limpio(crudo: Any) -> str:
+    """El listado sin vallas de Markdown, tabuladores ni caracteres que rompan el XML."""
+    texto = str(crudo or "").replace("\r\n", "\n").replace("\r", "\n").expandtabs(4)
+    texto = re.sub(r"[\x00-\x08\x0b-\x1f]", "", texto)
+    texto = re.sub(r"\A\s*```[\w+-]*\n|\n```\s*\Z", "", texto)
+    return "\n".join(x.rstrip() for x in texto.split("\n")).strip("\n")
 
 
 def marcar_secciones(diapositivas: Sequence[Diapositiva]) -> None:
@@ -4661,10 +5447,12 @@ def dividir_largas(diapositivas: Iterable[Diapositiva], maximo: int) -> list[Dia
         if d.tipo != "contenido" or len(d.puntos) <= maximo:
             resultado.append(d)
             continue
-        # Cortamos por puntos de nivel 0 para no separar un detalle de su idea.
+        # Cortamos por puntos de nivel 0 para no separar un detalle de su idea, y
+        # en partes parecidas: mejor 4 y 3 que 6 y una continuación casi vacía.
+        reparto = math.ceil(len(d.puntos) / math.ceil(len(d.puntos) / maximo))
         trozos: list[list[Punto]] = [[]]
         for punto in d.puntos:
-            if len(trozos[-1]) >= maximo and punto.nivel == 0:
+            if len(trozos[-1]) >= reparto and punto.nivel == 0:
                 trozos.append([])
             trozos[-1].append(punto)
         for i, trozo in enumerate(trozos):
@@ -4678,6 +5466,9 @@ def dividir_largas(diapositivas: Iterable[Diapositiva], maximo: int) -> list[Dia
                     notas=d.notas if i == 0 else "",
                     pagina=d.pagina,
                     seccion=d.seccion,
+                    codigo=d.codigo if i == 0 else "",
+                    lenguaje=d.lenguaje if i == 0 else "",
+                    tabla=d.tabla if i == 0 else [],
                 )
             )
         log.debug("Diapositiva «%s» partida en %d.", d.titulo, len(trozos))
@@ -4823,6 +5614,15 @@ def verificar_contra_origen(guion: Guion, cfg: Config) -> int:
         for sigla in sorted(_siglas_comprobables(texto)):
             if sigla.lower() not in siglas_documento:
                 diapositiva.avisos.append(f"«{sigla}» no aparece en el PDF")
+        if diapositiva.codigo and cfg.pdf is not None:
+            listados = [
+                e.codigo
+                for e in extractos_de_pagina(cfg.pdf, diapositiva.pagina, cfg.contrasena)
+                if e.tipo == "codigo"
+            ]
+            en_pdf = {x for c in listados for x in _lineas_utiles(c)}
+            if listados and any(x not in en_pdf for x in _lineas_utiles(diapositiva.codigo)):
+                diapositiva.avisos.append("el código no coincide línea a línea con el del PDF")
         if diapositiva.avisos:
             señaladas += 1
     return señaladas
@@ -5062,6 +5862,7 @@ class _EnCurso:
     clave: str
     guardado: dict[str, Any]
     error: str = ""
+    plan: list[dict[str, Any]] = field(default_factory=list)
 
 
 def generar_guiones_por_lotes(
@@ -5095,6 +5896,8 @@ def generar_guiones_por_lotes(
         " y la de ".join(extras),
     )
 
+    if cfg.planificar:
+        _ronda_del_plan(cliente, cfg, enCurso, sistema, progreso)
     for k in range(rondas):
         _ronda_de_contenido(cliente, cfg, enCurso, sistema, k, rondas, progreso)
     _ronda_del_marco(cliente, cfg, enCurso, sistema, progreso)
@@ -5129,6 +5932,41 @@ def _preparar_trabajos(cfg: Config, rutas: Sequence[Path]) -> list[_EnCurso]:
         except Exception as exc:  # noqa: BLE001 - un PDF ilegible no para el envío
             log.warning("⚠ %s: %s", ruta.name, exc)
     return enCurso
+
+
+def _ronda_del_plan(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    enCurso: list[_EnCurso],
+    sistema: str,
+    progreso: Callable[[str], None] | None,
+) -> None:
+    """El plan de cada PDF, antes de la primera ronda de contenido."""
+    comprobar_cancelacion(cfg)
+    peticiones: list[dict[str, Any]] = []
+    quienes: dict[str, tuple[_EnCurso, int, int]] = {}
+    for numero, trabajo in enumerate(enCurso):
+        if trabajo.guardado.get("plan"):
+            trabajo.plan = trabajo.guardado["plan"]
+            continue
+        suyo = replace(cfg, pdf=trabajo.ruta)
+        for t, (desde, hasta) in enumerate(tramos_del_plan(trabajo.lotes)):
+            identificador = f"a{t}p{numero}"
+            encargo = prompt_plan(
+                cfg, desde, hasta, trabajo.info.paginas, _cupo_del_tramo(cfg, desde, hasta, trabajo.lotes)
+            )
+            contenido = construir_contenido(suyo, trabajo.modo, desde, hasta, encargo)
+            peticiones.append(_peticion_de_lote(cfg, identificador, sistema, contenido, ESQUEMA_PLAN))
+            quienes[identificador] = (trabajo, desde, hasta)
+    respuestas = enviar_ronda(cliente, cfg, peticiones, "planes", progreso)
+    for identificador, (trabajo, desde, hasta) in quienes.items():
+        datos = respuestas.get(identificador)
+        if datos is not None:
+            trabajo.plan += limpiar_plan(datos.get("plan"), desde, hasta)
+    for trabajo in enCurso:
+        if trabajo.clave and trabajo.plan:
+            trabajo.guardado = {**trabajo.guardado, "plan": trabajo.plan, "pdf": trabajo.ruta.name}
+            escribir_cache(trabajo.clave, trabajo.guardado)
 
 
 def _ronda_de_contenido(
@@ -5166,6 +6004,7 @@ def _ronda_de_contenido(
             bloques_en_paginas(cfg.bloques, trabajo.indice_bloques, desde, hasta)
             if cfg.bloques
             else (),
+            trabajo.plan,
         )
         suyo = replace(cfg, pdf=trabajo.ruta)
         contenido = construir_contenido(suyo, trabajo.modo, desde, hasta, instrucciones)
@@ -5200,12 +6039,7 @@ def _ronda_del_marco(
     """Portadas, índices y cierres: se parte lo largo, se marcan las secciones y se pide el marco."""
     comprobar_cancelacion(cfg)
     for trabajo in enCurso:
-        trabajo.guion.diapositivas = dividir_largas(
-            trabajo.guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA
-        )
-        marcar_secciones(trabajo.guion.diapositivas)
-        if len(trabajo.guion.diapositivas) > cfg.max_diapositivas:
-            trabajo.guion.diapositivas = trabajo.guion.diapositivas[: cfg.max_diapositivas]
+        _repartir_contenido(replace(cfg, pdf=trabajo.ruta), trabajo.guion, trabajo.lotes)
 
     peticiones = []
     quienes = {}
@@ -5326,7 +6160,7 @@ def _aplicar_marco(trabajo: _EnCurso, marco: dict[str, Any]) -> None:
 
 # Si cambia la forma de los prompts o del esquema, lo guardado deja de valer.
 # Subir este número invalida la caché anterior sin tener que borrar nada.
-VERSION_CACHE: Final[int] = 1
+VERSION_CACHE: Final[int] = 2
 # Conversiones que se guardan. Al pasarse se borran las más antiguas.
 MAX_CONVERSIONES_CACHE: Final[int] = 60
 
@@ -5370,6 +6204,8 @@ def clave_de_conversion(cfg: Config, info: InfoPdf, modo: str) -> str:
         f"{cfg.preguntas}",
         f"{int(cfg.repesca)}",
     ]
+    if cfg.planificar:
+        partes.append("plan")
     return hashlib.sha256("\x1f".join(partes).encode("utf-8")).hexdigest()[:24]
 
 
@@ -5478,6 +6314,14 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     hechos: dict[str, Any] = dict(guardado.get("lotes") or {})
     _anunciar_conversion(cfg, info, modo, lotes, hechos)
 
+    plan: list[dict[str, Any]] = []
+    if cfg.planificar:
+        plan = guardado.get("plan") or pedir_plan(cliente, cfg, info, modo, lotes, sistema)
+        anunciar_plan(plan)
+        if clave and plan:
+            guardado = {**guardado, "plan": plan, "pdf": info.ruta.name}
+            escribir_cache(clave, guardado)
+
     for n, (desde, hasta) in enumerate(lotes, 1):
         comprobar_cancelacion(cfg)
         etiqueta = f"lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
@@ -5500,6 +6344,7 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
                 bloques_en_paginas(cfg.bloques, indice_bloques, desde, hasta)
                 if cfg.bloques
                 else (),
+                plan,
             )
             contenido = construir_contenido(cfg, modo, desde, hasta, instrucciones)
 
@@ -5597,13 +6442,24 @@ def _pulir_guion(
         log.info("%d página(s) sin diapositiva (%s): las miro otra vez.", len(sueltas), rangos(sueltas))
         repescar_paginas(cliente, cfg, info, modo, guion, sueltas)
 
+    _repartir_contenido(cfg, guion, lotes)
+    revisar_guion(guion, cfg, info, lotes)
+
+
+def _repartir_contenido(cfg: Config, guion: Guion, lotes: Sequence[tuple[int, int]]) -> None:
+    """Coteja código y tablas, une lo pobre, parte lo que no cabe y marca secciones."""
+    ajustar_a_origen(guion.diapositivas, cfg)
+    guion.diapositivas = fusionar_pobres(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA, cfg.figuras)
     guion.diapositivas = dividir_largas(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA)
-    marcar_secciones(guion.diapositivas)
     if len(guion.diapositivas) > cfg.max_diapositivas:
         log.info("Recorto de %d a %d diapositivas.", len(guion.diapositivas), cfg.max_diapositivas)
         guion.diapositivas = guion.diapositivas[: cfg.max_diapositivas]
-
-    revisar_guion(guion, cfg, info, lotes)
+    # El código y las tablas del PDF no se pierden, aunque se pase del máximo.
+    anadidas = anadir_lo_que_falta(guion.diapositivas, cfg, lotes)
+    if anadidas:
+        log.info("Añado %d diapositiva(s) con código o tablas que no estaban en el guion.", anadidas)
+    guion.diapositivas = partir_codigo_y_tablas(guion.diapositivas)
+    marcar_secciones(guion.diapositivas)
 
 
 def _poner_marco(
@@ -5675,6 +6531,7 @@ def construir_contenido(
 ) -> list[dict[str, Any]]:
     """Prepara el mensaje del lote: el PDF recortado o su texto, más instrucciones."""
     assert cfg.pdf is not None
+    instrucciones += resumen_de_extractos(cfg.pdf, desde, hasta, cfg.contrasena)
     if modo == "documento":
         datos = recortar_pdf(cfg.pdf, desde, hasta, cfg.contrasena)
         megas = len(datos) * 4 / 3 / 1_048_576  # el base64 crece un tercio
@@ -5867,6 +6724,49 @@ def etiqueta_de_idioma(idioma: str) -> str:
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
 
+_CLAVES_DE: Final[dict[str, str]] = {
+    "python": "False None True and as assert async await break class continue def del elif else except "
+    "finally for from global if import in is lambda nonlocal not or pass raise return try while with yield self",
+    "c": "auto bool break case char const continue default do double else enum extern false float for "
+    "goto if inline int long return short signed sizeof static struct switch true typedef union unsigned "
+    "void volatile while uint8_t uint16_t uint32_t int8_t int16_t int32_t size_t include define",
+    "matlab": "break case catch classdef continue else elseif end for function global if otherwise "
+    "parfor persistent return spmd switch try while",
+}
+_COMENTARIO_DE: Final[dict[str, str]] = {"python": r"#.*", "c": r"//.*|/\*.*?(\*/|$)", "matlab": r"%.*"}
+
+
+def colorear(linea: str, lenguaje: str) -> list[tuple[str, str]]:
+    """Parte una línea de código en tramos (texto, clase) para colorearla."""
+    if lenguaje not in _CLAVES_DE:
+        return [(linea, "")] if linea else []
+    # En MATLAB un apóstrofo tras un nombre es la traspuesta, no una cadena.
+    comilla = r"(?<![\w\)\]\.])'(?:[^'])*'" if lenguaje == "matlab" else r"'(?:\\.|[^'\\])*'"
+    patron = (
+        rf'(?P<cadena>"(?:\\.|[^"\\])*"|{comilla})|(?P<comentario>{_COMENTARIO_DE[lenguaje]})'
+        r"|(?P<numero>\b\d+(?:\.\d+)?\b)|(?P<palabra>[A-Za-z_]\w*)"
+    )
+    claves = set(_CLAVES_DE[lenguaje].split())
+    tramos: list[tuple[str, str]] = []
+
+    def anadir(texto: str, clase: str) -> None:
+        if tramos and tramos[-1][1] == clase:
+            tramos[-1] = (tramos[-1][0] + texto, clase)
+        elif texto:
+            tramos.append((texto, clase))
+
+    hecho = 0
+    for m in re.finditer(patron, linea):
+        anadir(linea[hecho : m.start()], "")
+        clase = str(m.lastgroup)
+        if clase == "palabra":
+            clase = "clave" if m.group() in claves else ""
+        anadir(m.group(), clase)
+        hecho = m.end()
+    anadir(linea[hecho:], "")
+    return tramos
+
+
 class ConstructorPptx:
     """
     Convierte un Guion en un fichero .pptx siguiendo una plantilla.
@@ -6006,25 +6906,28 @@ class ConstructorPptx:
         pPr.set("marL", str(int(Emu(Inches(pulgadas + colgante)))))
         pPr.set("indent", str(-int(Emu(Inches(colgante)))) if colgante else "0")
 
-    def _tamano_cuerpo(self, puntos: Sequence[Punto], ancho_caja: float) -> int:
-        """
-        Elige el tamaño de letra del cuerpo para que el texto no se desborde.
+    def _alto_texto(self, puntos: Sequence[Punto], ancho: float, tamano: int) -> float:
+        """Pulgadas que ocuparán los puntos a ese tamaño (estimación prudente)."""
+        alto = 0.0
+        for i, punto in enumerate(puntos):
+            cuerpo = max(self.p.tam("cuerpo_minimo"), tamano - punto.nivel * 2)
+            util = max(1.0, ancho - 0.32 * punto.nivel - 0.26)
+            por_linea = max(8, int(util * 72 / (cuerpo * 0.52)))
+            lineas = max(1, math.ceil((len(punto.texto) + 2) / por_linea))
+            alto += lineas * cuerpo * 1.26 / 72 + (0 if i == 0 else (10 if punto.nivel == 0 else 4) / 72)
+        return alto
 
-        Estima las líneas que ocupará cada punto y baja de tamaño por tramos,
-        entre el tamaño de cuerpo de la plantilla y su mínimo.
+    def _tamano_cuerpo(self, puntos: Sequence[Punto], ancho: float, alto: float) -> int:
+        """
+        El mayor tamaño de letra con el que el texto cabe en el hueco.
+
+        Crece por encima del de la plantilla (hasta 6 puntos más) cuando hay poco
+        texto, y baja hasta su mínimo cuando hay mucho.
         """
         maximo, minimo = self.p.tam("cuerpo"), self.p.tam("cuerpo_minimo")
-        if not puntos:
-            return maximo
-        caracteres_por_linea = max(20, int(ancho_caja * 8.6))
-        lineas = sum(
-            max(1, math.ceil(len(p.texto) / max(10, caracteres_por_linea - p.nivel * 6)))
-            for p in puntos
-        )
-        escalones = (6, 8, 10, 13)
-        for n, limite in enumerate(escalones):
-            if lineas <= limite:
-                return max(minimo, maximo - n * 2)
+        for tamano in range(maximo + 6, minimo, -1):
+            if self._alto_texto(puntos, ancho, tamano) <= alto * 0.94:
+                return tamano
         return minimo
 
     # ── Elementos comunes ───────────────────────────────────────────────────
@@ -6152,9 +7055,15 @@ class ConstructorPptx:
                     miradas,
                 )
 
-    def _cuerpo(self, marco, puntos: Sequence[Punto], ancho_caja: float, *, oscuro: bool = False) -> None:
-        """Escribe los puntos con viñeta, sangría y tamaño adaptado."""
-        tamano = self._tamano_cuerpo(puntos, ancho_caja)
+    def _cuerpo(
+        self, marco, puntos: Sequence[Punto], ancho_caja: float, alto_caja: float, *,
+        oscuro: bool = False, tamano: int = 0,
+    ) -> None:
+        """Escribe los puntos con viñeta, sangría y tamaño adaptado al hueco."""
+        tamano = tamano or self._tamano_cuerpo(puntos, ancho_caja, alto_caja)
+        # Con sitio de sobra se separan los puntos, para que no se apelotonen arriba.
+        libre = alto_caja * 0.85 - self._alto_texto(puntos, ancho_caja, tamano)
+        extra = int(min(22.0, max(0.0, libre * 72 / max(1, len(puntos)))))
         vinetas = list(self.p.estilo("vinetas")) or ["▪", "–", "·"]
         principal = self.p.color("texto_sobre_oscuro") if oscuro else self.p.color("texto")
         secundario = self.p.color("sobre_oscuro") if oscuro else self.p.color("texto_suave")
@@ -6166,7 +7075,7 @@ class ConstructorPptx:
                 tamano=max(self.p.tam("cuerpo_minimo"), tamano - punto.nivel * 2),
                 color=principal if punto.nivel == 0 else secundario,
                 fuente=self.p.fuente("cuerpo"),
-                espacio_antes=0 if i == 0 else (10 if punto.nivel == 0 else 4),
+                espacio_antes=0 if i == 0 else (10 + extra if punto.nivel == 0 else 4 + extra // 3),
                 interlineado=1.05,
             )
             self._sangrar(parrafo, 0.32 * punto.nivel, colgante=0.26)
@@ -6314,43 +7223,182 @@ class ConstructorPptx:
         self._notas(slide, diapositiva.notas)
 
     def contenido(self, diapositiva: Diapositiva, figura: bytes | None = None) -> None:
-        """Diapositiva estándar: título, puntos y, si hay, una figura a la derecha."""
+        """Título y, según lo que lleve, puntos, figura, código o tabla."""
         self.numero += 1
         slide = self._lienzo()
         y = self._titulo(slide, diapositiva.titulo, diapositiva.subtitulo, diapositiva.seccion)
         alto_banda = self._banda(slide, diapositiva.remate)
-        alto_cuerpo = self.alto - y - 0.75 - alto_banda
-        ancho_total = self.ancho - 2 * self.margen
-        # El hueco de la figura se reparte según su forma: una figura vertical
-        # la limita el alto, así que una columna ancha solo le dejaría aire a
-        # los lados; ese ancho se lo queda el texto. Una apaisada, al revés.
-        if figura:
-            proporcion = _proporcion(figura)
-            if proporcion >= 1.30:  # vertical (un GRAFCET, un organigrama)
-                ancho_cuerpo = ancho_total * 0.64
-            elif proporcion <= 0.70:  # apaisada (una gráfica, una foto)
-                ancho_cuerpo = ancho_total * 0.50
-            else:
-                ancho_cuerpo = ancho_total * 0.56
-        else:
-            ancho_cuerpo = ancho_total
-
-        if diapositiva.puntos:
-            marco = self._caja(slide, self.margen, y, ancho_cuerpo, alto_cuerpo)
-            self._cuerpo(marco, diapositiva.puntos, ancho_cuerpo)
-
-        if figura:
-            self._insertar_figura(
-                slide,
-                figura,
-                self.margen + ancho_cuerpo + 0.35,
-                y,
-                ancho_total - ancho_cuerpo - 0.35,
-                alto_cuerpo,
-                diapositiva.pagina,
-            )
+        alto = self.alto - y - 0.75 - alto_banda
+        if diapositiva.codigo:
+            self._con_codigo(slide, diapositiva, y, alto)
+        elif diapositiva.tabla:
+            self._con_tabla(slide, diapositiva, y, alto)
+        elif figura:
+            self._con_figura(slide, diapositiva, figura, y, alto)
+        elif diapositiva.puntos:
+            ancho = self.ancho - 2 * self.margen
+            marco = self._caja(slide, self.margen, y, ancho, alto)
+            self._cuerpo(marco, diapositiva.puntos, ancho, alto)
         self._pie(slide)
         self._notas(slide, diapositiva.notas)
+
+    def _con_figura(
+        self, slide, diapositiva: Diapositiva, figura: bytes, y: float, alto: float
+    ) -> None:
+        """
+        Texto y figura repartidos de modo que la figura salga lo más grande posible.
+
+        Se prueban dos disposiciones —texto a la izquierda con varias anchuras, o
+        texto arriba y figura debajo— sin dejar que la letra baje de 16 puntos.
+        """
+        ancho = self.ancho - 2 * self.margen
+        puntos = diapositiva.puntos
+        if not puntos:
+            self._insertar_figura(slide, figura, self.margen, y, ancho, alto, diapositiva.pagina)
+            return
+        proporcion = _proporcion(figura) or 1.0
+        legible = min(16, self.p.tam("cuerpo"))
+
+        def area(w: float, h: float) -> float:
+            lado = min(w, h / proporcion)
+            return lado * lado * proporcion
+
+        opciones: list[tuple[float, float, float]] = []  # (área, ancho texto, alto texto)
+        for parte in (0.36, 0.44, 0.52, 0.60):
+            ancho_texto = ancho * parte
+            if self._alto_texto(puntos, ancho_texto, legible) <= alto:
+                opciones.append((area(ancho - ancho_texto - 0.35, alto), ancho_texto, alto))
+        alto_texto = self._alto_texto(puntos, ancho, legible) + 0.15
+        if alto_texto <= alto * 0.55:
+            opciones.append((area(ancho, alto - alto_texto - 0.15), ancho, alto_texto))
+        _, ancho_texto, alto_texto = max(opciones, default=(0.0, ancho * 0.6, alto))
+
+        marco = self._caja(slide, self.margen, y, ancho_texto, alto_texto)
+        self._cuerpo(marco, puntos, ancho_texto, alto_texto)
+        if ancho_texto >= ancho:
+            self._insertar_figura(
+                slide, figura, self.margen, y + alto_texto + 0.15, ancho,
+                alto - alto_texto - 0.15, diapositiva.pagina,
+            )
+        else:
+            self._insertar_figura(
+                slide, figura, self.margen + ancho_texto + 0.35, y, ancho - ancho_texto - 0.35,
+                alto, diapositiva.pagina,
+            )
+
+    def _texto_sobre(self, slide, puntos: Sequence[Punto], y: float, alto: float) -> tuple[float, float]:
+        """Puntos breves encima de un bloque. Devuelve dónde empieza este y su alto."""
+        if not puntos:
+            return y, alto
+        ancho = self.ancho - 2 * self.margen
+        tamano = min(18, self.p.tam("cuerpo"))
+        alto_texto = min(alto * 0.4, self._alto_texto(puntos, ancho, tamano) + 0.05)
+        marco = self._caja(slide, self.margen, y, ancho, alto_texto)
+        tamano = min(tamano, self._tamano_cuerpo(puntos, ancho, alto_texto / 0.94))
+        self._cuerpo(marco, puntos, ancho, alto_texto, tamano=tamano)
+        return y + alto_texto + 0.15, alto - alto_texto - 0.15
+
+    def _con_codigo(self, slide, diapositiva: Diapositiva, y: float, alto: float) -> None:
+        """Panel con el listado; los puntos, al lado si el código es estrecho."""
+        ancho = self.ancho - 2 * self.margen
+        lineas = diapositiva.codigo.split("\n")
+        largo = max(map(len, lineas))
+        x = self.margen
+        if len(diapositiva.puntos) >= 2 and largo <= 52 and len(lineas) >= 7:
+            ancho_texto = ancho * 0.36
+            marco = self._caja(slide, x, y, ancho_texto, alto)
+            self._cuerpo(
+                marco, diapositiva.puntos, ancho_texto, alto,
+                tamano=min(self.p.tam("cuerpo"), self._tamano_cuerpo(diapositiva.puntos, ancho_texto, alto)),
+            )
+            x, ancho = x + ancho_texto + 0.3, ancho - ancho_texto - 0.3
+        else:
+            y, alto = self._texto_sobre(slide, diapositiva.puntos, y, alto)
+
+        # Una letra monoespaciada mide unos 0,6 de ancho y 1,2 de alto por punto.
+        cabe_ancho = (ancho - 0.4) * 72 / (max(1, largo) * 0.6)
+        cabe_alto = (alto - 0.3) * 72 / (len(lineas) * 1.2)
+        tamano = int(max(9.0, min(22.0, cabe_ancho, cabe_alto)))
+        alto = min(alto, len(lineas) * tamano * 1.2 / 72 + 0.4)
+
+        fondo = self.p.color("tarjeta")
+        self._rectangulo(slide, x, y, ancho, alto, fondo)
+        self._rectangulo(slide, x, y, 0.06, alto, self.p.color("acento"))
+        marco = self._caja(slide, x + 0.22, y + 0.15, ancho - 0.34, alto - 0.3)
+        claro = luminancia(fondo) >= 0.5
+        colores = {
+            "": self.p.color("texto"),
+            "clave": "0B5CAD" if claro else "7CC0FF",
+            "cadena": "9A3412" if claro else "F4B183",
+            "comentario": "2F7D32" if claro else "93C98E",
+            "numero": "6D28D9" if claro else "C4A7FF",
+        }
+        fuente = str(self.p.datos.get("tipografia", {}).get("codigo") or FUENTE_CODIGO)
+        for i, linea in enumerate(lineas):
+            parrafo = marco.paragraphs[0] if i == 0 else marco.add_paragraph()
+            parrafo.line_spacing = 1.0
+            for texto, clase in colorear(linea, diapositiva.lenguaje):
+                tramo = parrafo.add_run()
+                tramo.text = texto
+                tramo.font.size = Pt(tamano)
+                tramo.font.name = fuente
+                tramo.font.color.rgb = rgb(colores[clase])
+                tramo.font._rPr.set("noProof", "1")  # sin subrayados del corrector
+            if not linea:
+                parrafo.font.size = Pt(tamano)
+
+    def _con_tabla(self, slide, diapositiva: Diapositiva, y: float, alto: float) -> None:
+        """Tabla de PowerPoint, editable, con la cabecera destacada."""
+        y, alto = self._texto_sobre(slide, diapositiva.puntos, y, alto)
+        filas = diapositiva.tabla
+        columnas = len(filas[0])
+        ancho = self.ancho - 2 * self.margen
+        pesos = [min(40, max(5, max(len(f[c]) for f in filas))) for c in range(columnas)]
+        anchos = [ancho * p / sum(pesos) for p in pesos]
+
+        def altos(tamano: int) -> list[float]:
+            return [
+                max(
+                    math.ceil(max(1, len(c)) / max(3, int((w - 0.16) * 72 / (tamano * 0.52))))
+                    for c, w in zip(fila, anchos, strict=True)
+                )
+                * tamano * 1.2 / 72 + 0.14
+                for fila in filas
+            ]
+
+        tamano = next((s for s in range(20, 10, -1) if sum(altos(s)) <= alto), 10)
+        por_fila = altos(tamano)
+        # Una tabla corta gana altura de fila para no quedar como una tira.
+        sobra = max(0.0, min(0.22, (alto * 0.8 - sum(por_fila)) / len(filas)))
+        por_fila = [h + sobra for h in por_fila]
+        forma = slide.shapes.add_table(
+            len(filas), columnas, Inches(self.margen), Inches(y), Inches(ancho),
+            Inches(min(alto, sum(por_fila))),
+        )
+        tabla = forma.table
+        for c, w in enumerate(anchos):
+            tabla.columns[c].width = Inches(w)
+        for f, fila in enumerate(filas):
+            tabla.rows[f].height = Inches(por_fila[f])
+            fondo = (
+                self.p.color("principal") if f == 0
+                else self.p.color("tarjeta") if f % 2 == 0 else self.p.color("fondo")
+            )
+            tinta = (
+                ("FFFFFF" if luminancia(fondo) < 0.55 else "1A1A1A") if f == 0 else self.p.color("texto")
+            )
+            for c, texto in enumerate(fila):
+                celda = tabla.cell(f, c)
+                celda.fill.solid()
+                celda.fill.fore_color.rgb = rgb(fondo)
+                celda.vertical_anchor = MSO_ANCHOR.MIDDLE
+                celda.margin_left = celda.margin_right = Inches(0.08)
+                celda.margin_top = celda.margin_bottom = Inches(0.04)
+                celda.text_frame.word_wrap = True
+                self._escribir(
+                    celda.text_frame.paragraphs[0], texto, tamano=tamano, color=tinta,
+                    fuente=self.p.fuente("cuerpo"), negrita=f == 0,
+                )
 
     def dos_columnas(self, diapositiva: Diapositiva) -> None:
         """Comparación en dos columnas (encabezados en «subtitulo», separados por |)."""
@@ -6408,7 +7456,7 @@ class ConstructorPptx:
                 ancho - 2 * relleno,
                 alto_cuerpo - desplazamiento - relleno,
             )
-            self._cuerpo(marco, puntos, ancho - 2 * relleno)
+            self._cuerpo(marco, puntos, ancho - 2 * relleno, alto_cuerpo - desplazamiento - relleno)
         self._pie(slide)
         self._notas(slide, diapositiva.notas)
 
@@ -6481,7 +7529,10 @@ class ConstructorPptx:
             y = self._titulo(slide, titulo)
 
         marco = self._caja(slide, self.margen, y, self.ancho - 2 * self.margen, self.alto - y - 1.3)
-        self._cuerpo(marco, [Punto(texto=p) for p in puntos], self.ancho - 2 * self.margen, oscuro=oscuro)
+        self._cuerpo(
+            marco, [Punto(texto=p) for p in puntos], self.ancho - 2 * self.margen,
+            self.alto - y - 1.3, oscuro=oscuro,
+        )
 
         marco_pie = self._caja(slide, self.margen, self.alto - 1.15, self.ancho - 2 * self.margen, 0.5)
         self._escribir(
@@ -6611,9 +7662,17 @@ class ConstructorPptx:
         # Miniaturas de las figuras ya colocadas: si dos diapositivas salen de la
         # misma página, la segunda recibe la siguiente figura, no la misma.
         usadas: set[tuple[int, bytes]] = set()
+        repartos = Counter(d.pagina for d in guion.diapositivas if pide_figura(d))
         for diapositiva in guion.diapositivas:
             figura = None
-            if self.cfg.figuras and self.cfg.pdf and diapositiva.pagina and not diapositiva.sin_figura:
+            if (
+                self.cfg.figuras
+                and self.cfg.pdf
+                and diapositiva.pagina
+                and not diapositiva.sin_figura
+                and diapositiva.tipo == "contenido"
+                and not (diapositiva.codigo or diapositiva.tabla)
+            ):
                 figura = imagen_de_pagina(
                     self.cfg.pdf,
                     diapositiva.pagina,
@@ -6625,6 +7684,7 @@ class ConstructorPptx:
                     or self.cfg.figuras_propias.get(diapositiva.pagina, ""),
                     diapositiva.recorte,
                     vectorial=self.cfg.figuras_vectoriales and not self.cfg.figuras_hueco,
+                    reparto=repartos[diapositiva.pagina],
                 )
             if diapositiva.tipo == "seccion":
                 orden_seccion += 1
@@ -6718,6 +7778,603 @@ class ConstructorPptx:
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
+# ║ 7 bis. PDF QUE VIENE DE UN POWERPOINT: COPIA DIAPOSITIVA A DIAPOSITIVA    ║
+# ╚═══════════════════════════════════════════════════════════════════════════╝
+#
+# Si el PDF ya es una presentación exportada, no hay nada que resumir: cada
+# página se rehace como una diapositiva, sin llamar a la API. El texto va en
+# cuadros editables en su sitio; las tablas, como tablas; y todo lo dibujado
+# (fotos, esquemas, fondos, fórmulas) como imágenes, renderizadas de una copia
+# de la página a la que antes se le ha quitado el texto ya convertido.
+
+_VINETAS: Final[str] = "•◦▪▫‣–—-●○■□◆◇➢➤➔→⚫✓✔·"
+_FUENTE_FORMULA: Final[re.Pattern[str]] = re.compile(
+    r"math|mtextra|cmmi|cmsy|cmex|msam|msbm|euclid", re.IGNORECASE
+)
+_FUENTES_CONOCIDAS: Final[dict[str, str]] = {
+    "arial": "Arial", "arialnarrow": "Arial Narrow", "calibri": "Calibri",
+    "calibrilight": "Calibri Light", "timesnewroman": "Times New Roman", "times": "Times New Roman",
+    "couriernew": "Courier New", "courier": "Courier New", "segoeui": "Segoe UI",
+    "centurygothic": "Century Gothic", "trebuchet": "Trebuchet MS", "trebuchetms": "Trebuchet MS",
+    "gillsans": "Gill Sans MT", "helvetica": "Arial", "aptos": "Aptos",
+}
+
+
+@dataclass(slots=True)
+class ResultadoCopia:
+    """Lo que ha salido de copiar un PDF que venía de un PowerPoint."""
+
+    salida: Path
+    diapositivas: int
+    imagenes: int
+
+
+@dataclass(slots=True)
+class _Fila:
+    """Un renglón: sus trozos de izquierda a derecha."""
+
+    trozos: list[dict[str, Any]]
+    x0: float
+    x1: float
+    y0: float
+    y1: float
+    base: float
+    tamano: float
+
+
+def _familia(fuente: str) -> str:
+    """«ABCDEF+TimesNewRomanPS-BoldMT» → «Times New Roman»."""
+    nombre = re.split(r"[-,]", fuente.split("+")[-1])[0]
+    nombre = re.sub(r"(PSMT|MT|PS)$", "", nombre) or "Calibri"
+    return _FUENTES_CONOCIDAS.get(nombre.lower(), re.sub(r"(?<=[a-z])(?=[A-Z])", " ", nombre))
+
+
+def _es_vineta(trozo: dict[str, Any]) -> bool:
+    texto = trozo["text"].strip()
+    simbolo = bool(re.search(r"wingdings|symbol", str(trozo["font"]), re.IGNORECASE))
+    return len(texto) == 1 and (texto in _VINETAS or simbolo)
+
+
+def _sin_control(texto: str) -> str:
+    return re.sub(r"[\x00-\x08\x0b-\x1f￾￿]", "", texto.replace("\t", " "))
+
+
+def _dentro(caja: Sequence[float], zona: Sequence[float]) -> bool:
+    x, y = (caja[0] + caja[2]) / 2, (caja[1] + caja[3]) / 2
+    return zona[0] <= x <= zona[2] and zona[1] <= y <= zona[3]
+
+
+def _renglones(pagina: Any, excluidas: Sequence[Caja]) -> tuple[list[_Fila], list[Caja]]:
+    """Renglones que pasan a texto, y cajas de lo escrito que se queda en imagen."""
+    convertibles: list[dict[str, Any]] = []
+    como_imagen: list[Caja] = []
+    for bloque in pagina.get_text("dict").get("blocks", []):
+        for linea in bloque.get("lines", []):
+            trozos = [s for s in linea.get("spans", []) if s.get("text", "").strip()]
+            if not trozos:
+                continue
+            girada = abs(linea.get("dir", (1, 0))[1]) > 0.02
+            formula = any(_FUENTE_FORMULA.search(str(s["font"])) for s in trozos)
+            ilegible = any("�" in s["text"] for s in trozos)
+            if girada or formula or ilegible:
+                como_imagen.append(tuple(linea["bbox"]))
+                continue
+            convertibles.extend(s for s in trozos if not any(_dentro(s["bbox"], z) for z in excluidas))
+
+    convertibles.sort(key=lambda s: (s["origin"][1], s["origin"][0]))
+    grupos: list[list[dict[str, Any]]] = []
+    for trozo in convertibles:
+        if grupos and abs(trozo["origin"][1] - grupos[-1][0]["origin"][1]) <= 0.3 * trozo["size"]:
+            grupos[-1].append(trozo)
+        else:
+            grupos.append([trozo])
+
+    filas: list[_Fila] = []
+    for grupo in grupos:
+        grupo.sort(key=lambda s: s["bbox"][0])
+        tramos = [[grupo[0]]]
+        for trozo in grupo[1:]:
+            previo = tramos[-1][-1]
+            hueco = trozo["bbox"][0] - previo["bbox"][2]
+            # Un hueco grande separa columnas; tras una viñeta es la sangría.
+            if hueco > 2.5 * trozo["size"] and not (len(tramos[-1]) == 1 and _es_vineta(previo)):
+                tramos.append([trozo])
+            else:
+                tramos[-1].append(trozo)
+        for tramo in tramos:
+            principal = max(tramo, key=lambda s: len(s["text"]))
+            filas.append(
+                _Fila(
+                    tramo,
+                    min(s["bbox"][0] for s in tramo),
+                    max(s["bbox"][2] for s in tramo),
+                    min(s["bbox"][1] for s in tramo),
+                    max(s["bbox"][3] for s in tramo),
+                    float(principal["origin"][1]),
+                    float(principal["size"]),
+                )
+            )
+    return filas, como_imagen
+
+
+def _cuadros(filas: Sequence[_Fila]) -> list[list[_Fila]]:
+    """Reúne en un mismo cuadro los renglones seguidos y alineados."""
+    cuadros: list[list[_Fila]] = []
+    for fila in sorted(filas, key=lambda f: (f.base, f.x0)):
+        for cuadro in cuadros:
+            ultima, izquierda = cuadro[-1], min(f.x0 for f in cuadro)
+            salto = fila.base - ultima.base
+            alineada = -2 <= fila.x0 - izquierda <= 5 * fila.tamano or abs(
+                (fila.x0 + fila.x1) - (ultima.x0 + ultima.x1)
+            ) < 4
+            if (
+                0 < salto <= 2.1 * max(fila.tamano, ultima.tamano)
+                and 0.74 <= fila.tamano / ultima.tamano <= 1.35
+                and alineada
+                and fila.x0 < max(f.x1 for f in cuadro)
+            ):
+                cuadro.append(fila)
+                break
+        else:
+            cuadros.append([fila])
+    return cuadros
+
+
+def _sangria_de(fila: _Fila) -> tuple[str, float, list[dict[str, Any]]]:
+    """(viñeta o número, dónde empieza el texto, trozos sin la viñeta)."""
+    primero = fila.trozos[0]
+    texto = primero["text"].strip()
+    if len(fila.trozos) > 1 and (_es_vineta(primero) or re.fullmatch(r"\d{1,2}[.)]", texto)):
+        resto = fila.trozos[1:]
+        return texto, float(resto[0]["bbox"][0]), resto
+    unida = re.match(r"(\s*)([•◦▪▫‣–●■➢✓])\s+", primero["text"])
+    if unida:
+        corto = {**primero, "text": primero["text"][unida.end() :]}
+        # Los espacios de delante son la sangría del nivel.
+        marca_x = fila.x0 + len(unida.group(1)) * fila.tamano * 0.25
+        fila.x0 = marca_x
+        return unida.group(2), marca_x + fila.tamano * 0.8, [corto, *fila.trozos[1:]]
+    return "", fila.x0, fila.trozos
+
+
+def _parrafos_de(cuadro: Sequence[_Fila]) -> list[dict[str, Any]]:
+    """Une los renglones cortados por el ancho; cada viñeta abre un párrafo."""
+    derecha = max(f.x1 for f in cuadro)
+    parrafos: list[dict[str, Any]] = []
+    for fila in cuadro:
+        marca, x_texto, trozos = _sangria_de(fila)
+        previo = parrafos[-1] if parrafos else None
+        if previo is not None and not marca:
+            ultima: _Fila = previo["filas"][-1]
+            palabra = trozos[0]["text"].split()[0] if trozos[0]["text"].split() else ""
+            ancho_palabra = len(palabra) * fila.tamano * 0.5
+            # La continuación empieza bajo el texto o, sin sangría francesa, bajo la viñeta.
+            encaja = abs(x_texto - previo["x_texto"]) < 3 or (
+                bool(previo["marca"]) and previo["x"] - 3 <= x_texto <= previo["x_texto"] + fila.tamano
+            )
+            seguida = (
+                encaja
+                and abs(fila.tamano - ultima.tamano) < 1
+                and ultima.x1 + ancho_palabra >= derecha - fila.tamano
+            )
+            if seguida:
+                previo["filas"].append(fila)
+                previo["lineas"].append(trozos)
+                continue
+        parrafos.append(
+            {"marca": marca, "x": fila.x0, "x_texto": x_texto, "filas": [fila], "lineas": [trozos]}
+        )
+    return parrafos
+
+
+def _vineta_xml(parrafo: Any, marca: str, sangria: float, retroceso: float, fuente: str) -> None:
+    """Viñeta o numeración de PowerPoint, con su sangría francesa."""
+    ppr = parrafo._p.get_or_add_pPr()
+    ppr.set("marL", str(int(Pt(sangria))))
+    ppr.set("indent", str(int(-Pt(retroceso))))
+    if not marca:
+        return
+    numero = re.fullmatch(r"(\d{1,2})([.)])", marca)
+    if numero:
+        auto = etree.SubElement(ppr, qn("a:buAutoNum"))
+        auto.set("type", "arabicPeriod" if numero.group(2) == "." else "arabicParenR")
+        auto.set("startAt", numero.group(1))
+        return
+    # Las viñetas de Wingdings llegan como códigos privados que otra letra no tiene.
+    etree.SubElement(ppr, qn("a:buFont")).set("typeface", "Arial")
+    etree.SubElement(ppr, qn("a:buChar")).set("char", "•" if marca >= "" or marca < "·" else marca)
+
+
+def _escribir_tramo(
+    parrafo: Any, trozo: dict[str, Any], texto: str, escala: float, enlaces: Sequence[tuple[Caja, str]]
+) -> None:
+    if not texto:
+        return
+    tramo = parrafo.add_run()
+    tramo.text = texto
+    letra = tramo.font
+    letra.size = Pt(max(1.0, round(float(trozo["size"]) * escala * 2) / 2))
+    fuente, marcas = str(trozo["font"]), int(trozo.get("flags", 0))
+    letra.name = _familia(fuente)
+    letra.bold = bool(marcas & 16) or "bold" in fuente.lower()
+    letra.italic = bool(marcas & 2) or bool(re.search(r"italic|oblique", fuente, re.IGNORECASE))
+    letra.color.rgb = rgb(f"{int(trozo.get('color', 0)) & 0xFFFFFF:06X}")
+    if marcas & 1:
+        letra._rPr.set("baseline", "30000")
+    for caja, destino in enlaces:
+        if _dentro(trozo["bbox"], caja):
+            tramo.hyperlink.address = destino
+            break
+
+
+class _Copia:
+    """Rehace las páginas de un PDF como diapositivas del mismo tamaño."""
+
+    def __init__(self, cfg: Config, ancho: float, alto: float) -> None:
+        self.cfg = cfg
+        # El tamaño de la página, salvo que no sirva para una presentación.
+        self.base = 1.0 if 360 <= ancho <= 1440 and 270 <= alto <= 1440 else 960.0 / ancho
+        self.ancho, self.alto = ancho * self.base, alto * self.base
+        self.presentacion = Presentation()
+        self.presentacion.slide_width = Pt(self.ancho)
+        self.presentacion.slide_height = Pt(self.alto)
+        self.imagenes = 0
+        self.con_texto = False
+        # Letra original del código y las tablas, leída antes de borrar el texto.
+        self._originales: dict[Caja, list[dict[str, Any]]] = {}
+        self.escala, self.dx, self.dy = self.base, 0.0, 0.0
+
+    def _caja(self, x0: float, y0: float, x1: float, y1: float) -> tuple[Any, Any, Any, Any]:
+        e = self.escala
+        return (
+            Pt(self.dx + x0 * e), Pt(self.dy + y0 * e),
+            Pt(max(1.0, (x1 - x0) * e)), Pt(max(1.0, (y1 - y0) * e)),
+        )
+
+    def pagina(self, modulo: Any, documento: Any, indice: int) -> None:
+        copia = modulo.open()
+        try:
+            copia.insert_pdf(documento, from_page=indice, to_page=indice)
+            self._montar(modulo, copia[0], indice + 1, bool(documento[indice].rotation))
+        finally:
+            copia.close()
+
+    def _montar(self, modulo: Any, pagina: Any, numero: int, girada: bool) -> None:
+        enlaces = [(tuple(x["from"]), str(x["uri"])) for x in pagina.get_links() if x.get("uri")]
+        if girada:
+            pagina.remove_rotation()
+        ancho, alto = float(pagina.rect.width), float(pagina.rect.height)
+        self.escala = min(self.ancho / ancho, self.alto / alto)
+        self.dx = (self.ancho - ancho * self.escala) / 2
+        self.dy = (self.alto - alto * self.escala) / 2
+
+        assert self.cfg.pdf is not None
+        extractos = [] if girada else extractos_de_pagina(self.cfg.pdf, numero, self.cfg.contrasena)
+        tablas = [e for e in extractos if e.tipo == "tabla"]
+        codigos = [e for e in extractos if e.tipo == "codigo"]
+        filas, como_imagen = _renglones(pagina, [e.caja for e in extractos])
+
+        self.con_texto = self.con_texto or bool(filas or extractos)
+
+        # Rectángulos del texto que se va a escribir: se borra de la copia.
+        escritos = [s["bbox"] for f in filas for s in f.trozos]
+        for bloque in pagina.get_text("dict").get("blocks", []):
+            for linea in bloque.get("lines", []):
+                escritos += [
+                    s["bbox"] for s in linea.get("spans", [])
+                    if any(_dentro(s["bbox"], e.caja) for e in extractos)
+                ]
+        celdas = self._celdas(pagina, tablas)
+        self._originales = {e.caja: self._trozos_en(pagina, e.caja) for e in extractos}
+        for x0, y0, x1, y1 in escritos:
+            margen = (y1 - y0) * 0.35
+            pagina.add_redact_annot(
+                modulo.Rect(x0 + 0.5, y0 + margen, max(x0 + 1, x1 - 0.5), y1 - margen), fill=False
+            )
+        if escritos:
+            pagina.apply_redactions(
+                images=modulo.PDF_REDACT_IMAGE_NONE, graphics=modulo.PDF_REDACT_LINE_ART_NONE
+            )
+
+        tiene_titulo = self._elegir_titulo(filas, alto)
+        diseno = self.presentacion.slide_layouts[5 if tiene_titulo else 6]
+        slide = self.presentacion.slides.add_slide(diseno)
+        self._graficos(modulo, pagina, slide, como_imagen, [e.caja for e in tablas])
+        for extracto in tablas:
+            self._tabla(slide, extracto, celdas.get(extracto.caja), pagina)
+        for extracto in codigos:
+            self._codigo(slide, extracto, pagina)
+
+        if tiene_titulo:  # encima de las imágenes, no debajo
+            slide.shapes._spTree.append(slide.shapes.title._element)
+
+        cuadros = _cuadros(filas)
+        titulo = None
+        if tiene_titulo:
+            mayor = max(f.tamano for f in filas)
+            titulo = next(
+                (c for c in cuadros if c[0].y0 < alto * 0.35 and c[0].tamano >= mayor * 0.95), None
+            )
+        if tiene_titulo and titulo is not None:
+            marcador = slide.shapes.title
+            self._texto(marcador.text_frame, titulo, ancho, enlaces)
+            self._colocar(marcador, titulo, ancho)
+        elif tiene_titulo:
+            hueco = slide.shapes.title._element
+            hueco.getparent().remove(hueco)
+        for cuadro in cuadros:
+            if cuadro is titulo:
+                continue
+            forma = slide.shapes.add_textbox(0, 0, Pt(10), Pt(10))
+            self._texto(forma.text_frame, cuadro, ancho, enlaces)
+            self._colocar(forma, cuadro, ancho)
+
+    @staticmethod
+    def _elegir_titulo(filas: Sequence[_Fila], alto: float) -> bool:
+        if not filas:
+            return False
+        mayor = max(f.tamano for f in filas)
+        return any(f.y0 < alto * 0.35 and f.tamano >= mayor * 0.95 for f in filas)
+
+    @staticmethod
+    def _centrado(cuadro: Sequence[_Fila], ancho: float) -> bool:
+        if any(abs((f.x0 + f.x1) / 2 - ancho / 2) > ancho * 0.012 for f in cuadro):
+            return False
+        return min(f.x0 for f in cuadro) > ancho * 0.08
+
+    def _colocar(self, forma: Any, cuadro: Sequence[_Fila], ancho: float) -> None:
+        x0, x1 = min(f.x0 for f in cuadro), max(f.x1 for f in cuadro)
+        # Algo de holgura: la letra del equipo puede ser un poco más ancha.
+        holgura = (x1 - x0) * 0.05 + 4
+        if self._centrado(cuadro, ancho):
+            x0, x1 = max(0.0, x0 - holgura), min(ancho, x1 + holgura)
+        else:
+            x1 = max(x1, min(ancho, x1 + holgura))
+        forma.left, forma.top, forma.width, forma.height = self._caja(
+            x0, cuadro[0].y0, x1, cuadro[-1].y1
+        )
+
+    def _texto(
+        self, marco: Any, cuadro: Sequence[_Fila], ancho: float, enlaces: Sequence[tuple[Any, str]]
+    ) -> None:
+        parrafos = _parrafos_de(cuadro)
+        marco.word_wrap = any(len(p["filas"]) > 1 for p in parrafos)
+        marco.auto_size = MSO_AUTO_SIZE.NONE
+        marco.vertical_anchor = MSO_ANCHOR.TOP
+        marco.margin_left = marco.margin_right = marco.margin_top = marco.margin_bottom = 0
+        centrado = self._centrado(cuadro, ancho)
+        izquierda = min(f.x0 for f in cuadro)
+        previa: _Fila | None = None
+        for i, datos in enumerate(parrafos):
+            parrafo = marco.paragraphs[0] if i == 0 else marco.add_paragraph()
+            parrafo.alignment = PP_ALIGN.CENTER if centrado else PP_ALIGN.LEFT
+            filas: list[_Fila] = datos["filas"]
+            sangria = 0.0 if centrado else (datos["x_texto"] - izquierda) * self.escala
+            retroceso = (datos["x_texto"] - datos["x"]) * self.escala if datos["marca"] else 0.0
+            _vineta_xml(parrafo, datos["marca"], sangria, retroceso, str(filas[0].trozos[0]["font"]))
+            paso = filas[1].base - filas[0].base if len(filas) > 1 else filas[0].tamano * 1.2
+            parrafo.line_spacing = Pt(paso * self.escala)
+            parrafo.space_before = Pt(
+                max(0.0, filas[0].base - previa.base - paso) * self.escala if previa else 0.0
+            )
+            parrafo.space_after = Pt(0)
+            previa = filas[-1]
+            for n, trozos in enumerate(datos["lineas"]):
+                borde: float | None = None
+                for j, trozo in enumerate(trozos):
+                    texto = _sin_control(trozo["text"])
+                    if borde is not None and trozo["bbox"][0] - borde > 0.15 * trozo["size"]:
+                        texto = " " + texto.lstrip()
+                    if j == len(trozos) - 1 and n < len(datos["lineas"]) - 1:
+                        texto = texto.rstrip() + " "
+                    borde = trozo["bbox"][2]
+                    _escribir_tramo(parrafo, trozo, texto, self.escala, enlaces)
+
+    # ── Código y tablas ─────────────────────────────────────────────────────
+
+    @staticmethod
+    def _celdas(pagina: Any, tablas: Sequence[Extracto]) -> dict[Caja, list[float]]:
+        """Bordes verticales de las columnas de cada tabla."""
+        if not tablas:
+            return {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            encontradas = [_sin_anadidos(pagina, t) for t in pagina.find_tables().tables]
+        bordes: dict[Caja, list[float]] = {}
+        for extracto in tablas:
+            for tabla in encontradas:
+                if _solapan(extracto.caja, tuple(tabla.bbox)) < 0.8:
+                    continue
+                for fila in tabla.rows:
+                    if all(fila.cells) and len(fila.cells) == len(extracto.filas[0]):
+                        bordes[extracto.caja] = [c[0] for c in fila.cells] + [fila.cells[-1][2]]
+                        break
+        return bordes
+
+    @staticmethod
+    def _trozos_en(pagina: Any, caja: Caja) -> list[dict[str, Any]]:
+        return [
+            s
+            for b in pagina.get_text("dict", clip=caja).get("blocks", [])
+            for linea in b.get("lines", [])
+            for s in linea.get("spans", [])
+            if s.get("text", "").strip()
+        ]
+
+    def _tabla(self, slide: Any, extracto: Extracto, bordes: list[float] | None, pagina: Any) -> None:
+        filas = extracto.filas
+        columnas = len(filas[0])
+        x0, y0, x1, y1 = extracto.caja
+        bordes = bordes or [x0 + (x1 - x0) * i / columnas for i in range(columnas + 1)]
+        forma = slide.shapes.add_table(len(filas), columnas, *self._caja(x0, y0, x1, y1))
+        tabla = forma.table
+        for c in range(columnas):
+            tabla.columns[c].width = Pt(max(1.0, (bordes[c + 1] - bordes[c]) * self.escala))
+        alto = (y1 - y0) / len(filas)
+        # El color de cada celda se toma de la página, ya sin texto.
+        fondo = pagina.get_pixmap(clip=extracto.caja, dpi=72)
+        trozos = self._originales.get(extracto.caja, [])
+        tamano = sorted(s["size"] for s in trozos)[len(trozos) // 2] if trozos else alto * 0.55
+        for f, fila in enumerate(filas):
+            tabla.rows[f].height = Pt(max(1.0, alto * self.escala))
+            for c, texto in enumerate(fila):
+                px = min(fondo.width - 1, max(0, int(bordes[c] - x0 + 3)))
+                py = min(fondo.height - 1, max(0, int(f * alto + 3)))
+                color = "%02X%02X%02X" % tuple(fondo.pixel(px, py)[:3])
+                celda = tabla.cell(f, c)
+                celda.fill.solid()
+                celda.fill.fore_color.rgb = rgb(color)
+                celda.vertical_anchor = MSO_ANCHOR.MIDDLE
+                celda.margin_left = celda.margin_right = Pt(4)
+                celda.margin_top = celda.margin_bottom = Pt(0)
+                parrafo = celda.text_frame.paragraphs[0]
+                tramo = parrafo.add_run()
+                tramo.text = texto
+                tramo.font.size = Pt(max(6.0, round(tamano * self.escala)))
+                tramo.font.bold = f == 0
+                tramo.font.name = _familia(str(trozos[0]["font"])) if trozos else "Calibri"
+                tramo.font.color.rgb = rgb("FFFFFF" if luminancia(color) < 0.5 else "1A1A1A")
+
+    def _codigo(self, slide: Any, extracto: Extracto, pagina: Any) -> None:
+        trozos = self._originales.get(extracto.caja, [])
+        tamano = sorted(s["size"] for s in trozos)[len(trozos) // 2] if trozos else 10.0
+        x0, y0, x1, y1 = extracto.caja
+        forma = slide.shapes.add_textbox(*self._caja(x0, y0, x1 + (x1 - x0) * 0.05 + 4, y1))
+        marco = forma.text_frame
+        marco.word_wrap = False
+        marco.auto_size = MSO_AUTO_SIZE.NONE
+        marco.margin_left = marco.margin_right = marco.margin_top = marco.margin_bottom = 0
+        lineas = extracto.codigo.split("\n")
+        paso = (y1 - y0) / max(1, len(lineas))
+        # Sobre un fondo oscuro, los colores de resaltado claros.
+        muestra = pagina.get_pixmap(clip=(x0, y0, x0 + 2, y0 + 2), dpi=72).pixel(0, 0)
+        claro = luminancia("%02X%02X%02X" % tuple(muestra[:3])) >= 0.5
+        colores = {
+            "": "1F2328" if claro else "E6E6E6",
+            "clave": "0B5CAD" if claro else "7CC0FF",
+            "cadena": "9A3412" if claro else "F4B183",
+            "comentario": "2F7D32" if claro else "93C98E",
+            "numero": "6D28D9" if claro else "C4A7FF",
+        }
+        for i, linea in enumerate(lineas):
+            parrafo = marco.paragraphs[0] if i == 0 else marco.add_paragraph()
+            parrafo.line_spacing = Pt(paso * self.escala)
+            parrafo.font.size = Pt(max(1.0, round(tamano * self.escala * 2) / 2))
+            for texto, clase in colorear(linea, extracto.lenguaje):
+                tramo = parrafo.add_run()
+                tramo.text = texto
+                tramo.font.size = parrafo.font.size
+                tramo.font.name = FUENTE_CODIGO
+                tramo.font.color.rgb = rgb(colores[clase])
+                tramo.font._rPr.set("noProof", "1")
+
+    # ── Dibujos e imágenes ──────────────────────────────────────────────────
+
+    def _imagen(self, slide: Any, pagina: Any, caja: Sequence[float], dpi: int) -> None:
+        x0, y0, x1, y1 = caja
+        dpi = int(min(dpi, 3000 * 72 / max(1.0, x1 - x0, y1 - y0)))
+        datos = pagina.get_pixmap(clip=caja, dpi=max(36, dpi), alpha=True).tobytes("png")
+        slide.shapes.add_picture(io.BytesIO(datos), *self._caja(x0, y0, x1, y1))
+        self.imagenes += 1
+
+    def _graficos(
+        self, modulo: Any, pagina: Any, slide: Any, como_imagen: Sequence[Caja], tablas: Sequence[Caja]
+    ) -> None:
+        """El fondo de la diapositiva y, agrupado por zonas, todo lo dibujado."""
+        marco = pagina.rect
+        entera = marco.width * marco.height
+        fondo_complejo = False
+        zonas: list[Any] = []
+
+        def anadir(caja: Any) -> None:
+            r = modulo.Rect(caja)
+            r = modulo.Rect(r.x0 - 1, r.y0 - 1, r.x1 + 1, r.y1 + 1) & marco
+            if not r.is_empty and not any(_dentro(tuple(r), t) for t in tablas):
+                zonas.append(r)
+
+        for dibujo in pagina.get_drawings():
+            visible = dibujo["rect"] & marco
+            if visible.width * visible.height >= 0.9 * entera:
+                color = dibujo.get("fill")
+                trazos = [x[0] for x in dibujo["items"]]
+                if color and len(trazos) <= 5 and set(trazos) <= {"re", "qu", "l"}:
+                    relleno = slide.background.fill
+                    relleno.solid()
+                    relleno.fore_color.rgb = rgb("%02X%02X%02X" % tuple(round(c * 255) for c in color[:3]))
+                else:
+                    fondo_complejo = True
+                continue
+            anadir(dibujo["rect"])
+        for imagen in pagina.get_image_info():
+            visible = modulo.Rect(imagen["bbox"]) & marco
+            if visible.width * visible.height >= 0.9 * entera:
+                fondo_complejo = True
+                continue
+            anadir(imagen["bbox"])
+        for caja in como_imagen:
+            anadir(caja)
+
+        unidas: list[Any] = []
+        for zona in zonas:
+            while True:
+                tocada = next((u for u in unidas if u.intersects(zona)), None)
+                if tocada is None:
+                    break
+                unidas.remove(tocada)
+                zona = zona | tocada
+            unidas.append(zona)
+
+        resoluciones = [
+            i["width"] * 72 / max(1.0, i["bbox"][2] - i["bbox"][0]) for i in pagina.get_image_info()
+        ]
+        dpi = int(min(300.0, max([200.0, *resoluciones])))
+        # Un fondo con dibujo, o cientos de piezas sueltas: una sola imagen.
+        if fondo_complejo or len(unidas) > 60:
+            self._imagen(slide, pagina, tuple(marco), dpi)
+            return
+        for zona in sorted(unidas, key=lambda r: (r.y0, r.x0)):
+            if zona.width >= 2.5 or zona.height >= 2.5:
+                self._imagen(slide, pagina, tuple(zona), dpi)
+
+def convertir_desde_pptx(cfg: Config, por_defecto: Path | None = None) -> ResultadoCopia:
+    """
+    Pasa a .pptx un PDF que venía de un PowerPoint: una diapositiva por página.
+
+    No usa la API ni la plantilla: conserva el contenido y su colocación.
+    """
+    if cfg.pdf is None:
+        raise ErrorDeUso("No has elegido ningún PDF.")
+    info = analizar_pdf(cfg.pdf, cfg.contrasena)
+    modulo = _pymupdf()
+    documento = _documento(cfg.pdf, cfg.contrasena)
+    if modulo is None or documento is None:
+        raise ErrorDeUso(
+            "Para copiar las diapositivas hace falta PyMuPDF (python -m pip install pymupdf)."
+        )
+    desde, hasta = cfg.paginas or (1, info.paginas)
+    hasta = min(hasta, documento.page_count)
+    if desde > hasta:
+        raise ErrorDeUso(f"El PDF solo tiene {documento.page_count} páginas.")
+
+    primera = documento[desde - 1].rect
+    copia = _Copia(cfg, float(primera.width), float(primera.height))
+    total = hasta - desde + 1
+    for numero in range(desde, hasta + 1):
+        comprobar_cancelacion(cfg)
+        log.info("→ página %d/%d", numero - desde + 1, total)
+        copia.pagina(modulo, documento, numero - 1)
+    if not copia.con_texto:
+        log.warning("⚠ El PDF apenas tiene texto: las diapositivas serán imágenes, no texto editable.")
+
+    destino = ruta_libre(resolver_salida(cfg.salida, por_defecto or cfg.pdf.with_suffix(".pptx")))
+    try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        copia.presentacion.save(str(destino))
+    except OSError as exc:
+        raise ErrorDeUso(f"No he podido guardar {destino}: {exc}") from exc
+    return ResultadoCopia(destino, total, copia.imagenes)
+
+
+# ╔═══════════════════════════════════════════════════════════════════════════╗
 # ║ 8. GUION EN JSON (para revisar o reconstruir sin gastar tokens)          ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
@@ -6762,6 +8419,8 @@ def guion_a_json(guion: Guion) -> dict[str, Any]:
                 **({"figura": d.figura} if d.figura else {}),
                 **({"figura_propia": d.figura_propia} if d.figura_propia else {}),
                 **({"recorte": [round(v, 4) for v in d.recorte]} if d.recorte else {}),
+                **({"codigo": d.codigo, "lenguaje": d.lenguaje} if d.codigo else {}),
+                **({"tabla": d.tabla} if d.tabla else {}),
             }
             for d in guion.diapositivas
         ],
@@ -7117,6 +8776,11 @@ def _opciones_de_contenido(g: argparse._ArgumentGroup) -> None:
         help="no contrastar las cifras y siglas de las diapositivas con el PDF",
     )
     g.add_argument(
+        "--planificar",
+        action="store_true",
+        help="antes de redactar, una llamada más lee el documento y reparte el contenido",
+    )
+    g.add_argument(
         "--sin-repesca",
         action="store_true",
         help="no reintentar las páginas que no hayan dado ninguna diapositiva",
@@ -7275,6 +8939,11 @@ def _opciones_de_diseno_y_salida(parser: argparse.ArgumentParser) -> None:
     """Plantillas, color, guion JSON y registro."""
     g = parser.add_argument_group("diseño y salida")
     g.add_argument(
+        "--desde-pptx",
+        action="store_true",
+        help="el PDF viene de un PowerPoint: copiar cada página como diapositiva, sin usar la API",
+    )
+    g.add_argument(
         "--plantilla",
         default=PLANTILLA,
         help="nombre (o ruta) de la plantilla de diseño; sin ella se usa la incorporada",
@@ -7348,6 +9017,7 @@ def configurar(args: argparse.Namespace) -> Config:
         figuras_hueco=args.figuras_hueco,
         figuras_vectoriales=args.figuras_vectoriales,
         repesca=not args.sin_repesca,
+        planificar=args.planificar,
         verificar=not args.sin_verificar,
         instrucciones=args.instrucciones,
         bloques=[b.strip() for b in args.bloques.split("|") if b.strip()],
@@ -7971,6 +9641,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cfg.plantilla.nombre,
                 args.desde_guion.name,
                 salida.parent,
+            )
+            return 0
+
+        if args.desde_pptx:
+            if cfg.pdf is None:
+                raise ErrorDeUso("--desde-pptx necesita un PDF.")
+            hecho = convertir_desde_pptx(cfg)
+            log.info(
+                "✓ %s · %d diapositivas · %d imágenes · sin usar la API\n  %s",
+                hecho.salida.name, hecho.diapositivas, hecho.imagenes, hecho.salida.parent,
             )
             return 0
 

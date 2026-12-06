@@ -20,11 +20,18 @@ nivel. En las diapositivas a dos columnas hay un cuadro por columna.
 from __future__ import annotations
 
 import copy
+import re
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QSize, Qt, QThread, Slot
-from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import (
+    QFontDatabase,
+    QImage,
+    QKeySequence,
+    QPixmap,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -92,6 +99,21 @@ def texto_a_puntos(texto: str, columna: int = 0) -> list[Any]:
         nivel = min(2, espacios // len(SANGRIA))
         puntos.append(nucleo.Punto(texto=sin_sangria.strip(), nivel=nivel, columna=columna))
     return puntos
+
+
+def tabla_a_texto(filas: list[list[str]]) -> str:
+    """Una fila por línea y las celdas separadas por «|»."""
+    return "\n".join(" | ".join(c.replace("|", "\\|") for c in fila) for fila in filas)
+
+
+def texto_a_tabla(texto: str) -> list[list[str]]:
+    """Lo contrario; con menos de dos filas o dos columnas no hay tabla."""
+    filas = [
+        [c.replace("\\|", "|").strip() for c in re.split(r"(?<!\\)\|", linea)]
+        for linea in texto.splitlines()
+        if linea.strip()
+    ]
+    return nucleo.limpiar_tabla(filas)
 
 
 class DialogoRepaso(QDialog):
@@ -229,6 +251,24 @@ class DialogoRepaso(QDialog):
         self.campo_puntos2 = QPlainTextEdit()
         formulario.addRow(self.etiqueta_puntos2, self.campo_puntos2)
 
+        fija = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        self.etiqueta_codigo = QLabel("Código:")
+        self.campo_codigo = QPlainTextEdit()
+        self.campo_codigo.setFont(fija)
+        self.campo_codigo.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.campo_codigo.setMinimumHeight(150)
+        self.campo_codigo.setToolTip("El listado tal como saldrá, con su sangría")
+        formulario.addRow(self.etiqueta_codigo, self.campo_codigo)
+
+        self.etiqueta_tabla = QLabel("Tabla:")
+        self.campo_tabla = QPlainTextEdit()
+        self.campo_tabla.setFont(fija)
+        self.campo_tabla.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.campo_tabla.setToolTip(
+            "Una fila por línea y las celdas separadas por «|». La primera es la cabecera"
+        )
+        formulario.addRow(self.etiqueta_tabla, self.campo_tabla)
+
         self.campo_remate = QLineEdit()
         self.campo_remate.setToolTip("Frase de cierre; algunas plantillas la ponen en una banda")
         formulario.addRow("Remate:", self.campo_remate)
@@ -362,6 +402,8 @@ class DialogoRepaso(QDialog):
             self.campo_seccion.setText(d.seccion)
             self.campo_puntos.setPlainText(puntos_a_texto(d.puntos, 0))
             self.campo_puntos2.setPlainText(puntos_a_texto(d.puntos, 1))
+            self.campo_codigo.setPlainText(d.codigo)
+            self.campo_tabla.setPlainText(tabla_a_texto(d.tabla))
             self.campo_remate.setText(d.remate)
             self.campo_notas.setPlainText(d.notas)
             self.casilla_sin_figura.setChecked(d.sin_figura)
@@ -393,6 +435,9 @@ class DialogoRepaso(QDialog):
         if d.tipo == "dos_columnas":
             puntos += texto_a_puntos(self.campo_puntos2.toPlainText(), 1)
         d.puntos = puntos
+        d.codigo = self.campo_codigo.toPlainText().rstrip()
+        d.lenguaje = (d.lenguaje or nucleo.detectar_lenguaje(d.codigo) or "otro") if d.codigo else ""
+        d.tabla = texto_a_tabla(self.campo_tabla.toPlainText())
         d.remate = self.campo_remate.text().strip()
         d.notas = self.campo_notas.toPlainText().strip()
         d.sin_figura = self.casilla_sin_figura.isChecked()
@@ -412,6 +457,14 @@ class DialogoRepaso(QDialog):
         self.etiqueta_puntos.setVisible(hay_puntos)
         self.campo_puntos.setVisible(hay_puntos)
         self.campo_remate.setEnabled(tipo in {"contenido", "dos_columnas"})
+        # Código y tabla solo se enseñan en las diapositivas que los traen.
+        for etiqueta, campo in (
+            (self.etiqueta_codigo, self.campo_codigo),
+            (self.etiqueta_tabla, self.campo_tabla),
+        ):
+            visible = tipo == "contenido" and bool(campo.toPlainText().strip())
+            etiqueta.setVisible(visible)
+            campo.setVisible(visible)
 
     def _mostrar_avisos(self, diapositiva: Any) -> None:
         if not diapositiva.avisos:
@@ -434,6 +487,10 @@ class DialogoRepaso(QDialog):
         self.figura.setVisible(self.con_figuras)
         if not self.con_figuras:
             self.figura.setText("")
+            return
+        if diapositiva.codigo or diapositiva.tabla:
+            self.figura.setText("Las diapositivas con código o tabla no llevan figura")
+            estilo.atenuar(self.figura)
             return
         if diapositiva.sin_figura:
             self.figura.setText("Sin figura, por decisión tuya")
@@ -588,11 +645,20 @@ class DialogoRepaso(QDialog):
             if self.pdf is None or not diapositiva.pagina:
                 return None
             figuras = nucleo.figuras_de_pagina(self.pdf, diapositiva.pagina, self.contrasena)
+            turno = 0
             if diapositiva.figura:
                 figuras = sorted(
                     figuras, key=lambda f: not nucleo.misma_figura(f.huella, diapositiva.figura)
                 )
-            return figuras[0].datos if figuras else None
+            else:
+                # La misma que le dará el montaje: por orden si la página se reparte.
+                hermanas = [
+                    d for d in self.guion.diapositivas
+                    if d.pagina == diapositiva.pagina and nucleo.pide_figura(d)
+                ]
+                figuras = nucleo.ordenar_para_repartir(figuras, len(hermanas))
+                turno = next((i for i, d in enumerate(hermanas) if d is diapositiva), 0)
+            return figuras[min(turno, len(figuras) - 1)].datos if figuras else None
         except Exception:  # noqa: BLE001 - recortar es un extra, nunca un fallo
             return None
 

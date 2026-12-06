@@ -192,6 +192,15 @@ extensión `asvg:svgBlip` de PowerPoint, dejando el PNG como `a:blip` principal.
 
 ---
 
+## 9 bis-2. Código y tablas (motor, §4 ter)
+
+`extractos_de_pagina` lee con PyMuPDF los listados (letra monoespaciada; la sangría sale de
+la posición) y las tablas (`find_tables`). Se usan tres veces: se añaden al encargo de cada
+lote, corrigen lo que devuelve el modelo (`ajustar_a_origen`) y rellenan lo que omite
+(`anadir_lo_que_falta`). Después `fusionar_pobres`, `dividir_largas` y
+`partir_codigo_y_tablas` reparten el contenido. Si cambia el esquema o el prompt, hay que
+subir `VERSION_CACHE`.
+
 ## 9 ter. El repaso del guion: una parada, no un flujo aparte
 
 `repaso.py` es un `QDialog` y nada más: no conoce la API, no escribe ficheros y no sabe

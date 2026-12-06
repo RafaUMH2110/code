@@ -184,6 +184,7 @@ class PerfilesMixin:
             "figuras": self.casilla_figuras.isChecked(),
             "figuras_hueco": self.casilla_hueco.isChecked(),
             "figuras_vectoriales": self.casilla_svg.isChecked(),
+            "planificar": self.casilla_planificar.isChecked(),
             "repaso": self.casilla_repaso.isChecked(),
             "notas": self.casilla_notas.isChecked(),
             "indice": self.casilla_indice.isChecked(),
@@ -215,6 +216,7 @@ class PerfilesMixin:
             "figuras": self.casilla_figuras,
             "figuras_hueco": self.casilla_hueco,
             "figuras_vectoriales": self.casilla_svg,
+            "planificar": self.casilla_planificar,
             "repaso": self.casilla_repaso,
             "notas": self.casilla_notas,
             "indice": self.casilla_indice,
@@ -223,7 +225,8 @@ class PerfilesMixin:
             "resumen": self.casilla_resumen,
         }
         # Las figuras primero: de ellas dependen «hueco» y «SVG».
-        for clave in ("figuras", "figuras_hueco", "figuras_vectoriales", "repaso", "notas", "indice",
+        for clave in ("figuras", "figuras_hueco", "figuras_vectoriales", "planificar", "repaso",
+                      "notas", "indice",
                       "cierre", "guion_clase", "resumen"):
             if clave in opciones:
                 casillas[clave].setChecked(bool(opciones[clave]))

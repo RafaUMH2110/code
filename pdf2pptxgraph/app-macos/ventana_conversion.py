@@ -88,6 +88,8 @@ class ConversionMixin:
             partes.append("--figuras-hueco" if self.casilla_hueco.isChecked() else "--figuras")
             if self.casilla_svg.isChecked() and not self.casilla_hueco.isChecked():
                 partes.append("--figuras-vectoriales")
+        if self.casilla_planificar.isChecked():
+            partes.append("--planificar")
         instrucciones = self.campo_instrucciones.toPlainText().strip()
         if instrucciones:
             partes.append(f'--instrucciones "{_para_shell(instrucciones)}"')
@@ -124,6 +126,7 @@ class ConversionMixin:
             figuras_hueco=self.casilla_hueco.isChecked() and self.casilla_figuras.isChecked(),
             figuras_vectoriales=self.casilla_svg.isChecked() and self.casilla_figuras.isChecked()
             and not self.casilla_hueco.isChecked(),
+            planificar=self.casilla_planificar.isChecked(),
             parar_en_guion=self.casilla_repaso.isChecked(),
             bloques=list(self.bloques),
             extras=self._extras_elegidos(),
@@ -173,10 +176,25 @@ class ConversionMixin:
         if not pdf:
             QMessageBox.information(self, "Falta el PDF", "Elige primero un PDF que convertir.")
             return
+        copiar = self.casilla_desde_pptx.isChecked()
+        if copiar and tarea == "guion":
+            QMessageBox.information(
+                self,
+                "Sin guion",
+                "Al copiar un PowerPoint no hay guion. Pulsa «Convertir», o desmarca\n"
+                "«El PDF viene de un PowerPoint».",
+            )
+            return
         try:
             peticion = self._peticion_base()
         except ErrorDeUso as exc:
             QMessageBox.warning(self, "Parámetros", str(exc))
+            return
+        if copiar:
+            peticion.tarea = "copiar"
+            peticion.pdf = Path(pdf).expanduser()
+            self._guardar_valores()
+            self._arrancar(peticion, "Copiando las diapositivas")
             return
         if not peticion.clave_api:
             if (
@@ -321,8 +339,9 @@ class ConversionMixin:
 
     def _bloquear(self, trabajando: bool) -> None:
         self.boton_convertir.setEnabled(not trabajando)
-        self.boton_guion.setEnabled(not trabajando)
-        self.boton_regenerar.setEnabled(not trabajando)
+        copiar = self.casilla_desde_pptx.isChecked()
+        self.boton_guion.setEnabled(not trabajando and not copiar)
+        self.boton_regenerar.setEnabled(not trabajando and not copiar)
         self.boton_cancelar.setEnabled(trabajando)
 
     def _html_de_linea(self, linea: str) -> str:
@@ -423,15 +442,23 @@ class ConversionMixin:
             self.boton_diapositivas.setEnabled(self.vista_resultado is not None)
             self._al_registrar("")
             self._marcar("Fin", total)
+            origen = (
+                "copiadas del PDF"
+                if tarea == "copiar"
+                else f"plantilla «{resultado.get('plantilla', '')}»"
+            )
             self._al_registrar(
-                f"✓ {salida.name} · {resultado.get('diapositivas', 0)} diapositivas · "
-                f"plantilla «{resultado.get('plantilla', '')}» · {total}"
+                f"✓ {salida.name} · {resultado.get('diapositivas', 0)} diapositivas · {origen} · {total}"
             )
             self._al_registrar(f"  {salida.parent}")
             self._al_registrar(f"  {resultado.get('uso', '')}")
             if resultado.get("coste"):
                 self._al_registrar(f"  {resultado['coste']}")
-            self._al_registrar("  Revisa el resultado: lo ha redactado un modelo de lenguaje.")
+            self._al_registrar(
+                "  Ábrela y compárala con el PDF: la colocación y las letras pueden variar algo."
+                if tarea == "copiar"
+                else "  Revisa el resultado: lo ha redactado un modelo de lenguaje."
+            )
             self._poner_estado(
                 f"Listo · {resultado.get('diapositivas', 0)} diapositivas · tiempo total {total}",
                 "exito",

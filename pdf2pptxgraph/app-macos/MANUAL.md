@@ -150,6 +150,7 @@ resultado dependerá de lo legible que esté.
 | **Carpeta** | Dónde van las presentaciones. **Déjala vacía** y cada una se guarda junto a su PDF. *Abrir* la enseña en el Finder. |
 | **Nombre** | El del `.pptx`. Vacío = el del PDF. |
 | **Guardar también el guion en JSON** | Deja el guion junto a la presentación, para revisarlo o volver a montarlo después sin gastar tokens. |
+| **Planificar antes de redactar** | Una llamada más lee el documento entero y reparte el contenido antes de redactar (bloques, qué diapositivas hay, qué figuras, tablas y ejemplos no pueden faltar). Cuesta más; desmarcada por defecto. |
 | **Repasar el guion antes de montar** | Abre el panel de repaso (§7.2) en cuanto el guion está listo. |
 
 **Nunca se sobrescribe nada.** Si el nombre ya existe, se añade `-1`, `-2`…
@@ -357,7 +358,8 @@ LibreOffice se ven además las diapositivas reales
 ### 7.1 Galería de figuras
 
 Botón **Ver las figuras…** del panel *Contenido*, activo cuando hay un PDF
-cargado y las figuras están puestas.
+cargado (salvo con «El PDF viene de un PowerPoint»). Si aceptas la selección, se marca
+*Llevar las figuras del PDF a las diapositivas*; si cancelas, nada cambia.
 
 Enseña **todas** las candidatas que detecta el motor, cada una con su miniatura,
 su página, su tamaño y su puntuación. Sobre cada una puedes:
@@ -403,6 +405,8 @@ marca **⚠** si la verificación encontró algo raro.
 | **Página** | De la que sale; es de ahí de donde se toma su figura. |
 | **Título**, **Subtítulo**, **Sección** | |
 | **Puntos** | Una línea por punto. **Dos espacios de sangría = un nivel más.** En «dos columnas» hay un cuadro por columna. |
+| **Código** | Solo si la diapositiva trae un listado. Se escribe tal como saldrá, con su sangría. |
+| **Tabla** | Solo si trae una tabla. Una fila por línea, celdas separadas por `\|`; la primera es la cabecera. |
 | **Remate** | Frase de cierre; algunas plantillas la ponen en una banda. |
 | **Notas** | Lo que dice el ponente. |
 
@@ -613,6 +617,28 @@ Todas están comprobadas contra el mínimo de contraste de la WCAG. Las tres
 
 ---
 
+## 8 bis. Si el PDF viene de un PowerPoint
+
+Marca **El PDF viene de un PowerPoint** (grupo «PDF de entrada») y pulsa *Convertir*.
+Cada página pasa a ser **una diapositiva con el mismo contenido y colocación**:
+
+- el texto, en cuadros editables, con sus viñetas y el título como título de diapositiva;
+- las tablas, como tablas, y el código, con su sangría;
+- fotos, esquemas, fondos y fórmulas, como imágenes.
+
+No usa la API (no hace falta clave ni cuesta nada), no resume ni reescribe, y no aplica la
+plantilla: por eso se apagan Diseño, Modelo, Contenido y Estructura. Sí valen «Páginas»,
+«Contraseña», la carpeta y el nombre.
+
+Lo que no se puede recuperar desde un PDF: animaciones, transiciones, notas del ponente,
+vídeos y los gráficos o SmartArt como objetos editables. La letra puede variar si en tu
+equipo no está la original. «Ver diapositivas…» no está disponible en este modo: abre la
+presentación.
+
+La casilla no se recuerda al cerrar la aplicación ni vale para «Convertir una carpeta».
+
+---
+
 ## 9. Los tipos de diapositiva
 
 | Tipo | Cuándo lo usa el modelo |
@@ -624,6 +650,22 @@ Todas están comprobadas contra el mínimo de contraste de la WCAG. Las tres
 | **Separador de sección** | Abre cada bloque temático. Su título es el que aparece como etiqueta sobre las diapositivas siguientes. |
 | **Cita** | Definiciones y enunciados de norma, a cuerpo grande. |
 | **Cierre** | Si lo pides, la última: las ideas para recordar. |
+
+### Código, tablas y reparto
+
+Se hace solo, sin ninguna casilla:
+
+- **El código** del PDF (Python, C, MATLAB…) sale tal cual, con su sangría y coloreado.
+  Los listados largos se reparten en varias diapositivas.
+- **Las tablas** salen como tablas de PowerPoint, editables.
+- Si el modelo se deja un listado o una tabla, se añade una diapositiva con ello, aunque
+  se pase del máximo de diapositivas.
+- **Para que no queden medio vacías**, las diapositivas con muy poco se unen, la letra
+  crece cuando sobra sitio y la figura se coloca donde salga más grande.
+
+Conviene repasar el código que en el PDF era una captura de pantalla y las tablas sin
+líneas verticales: en esos casos solo los lee el modelo. Las diapositivas con código o
+tabla no llevan figura.
 
 ---
 
