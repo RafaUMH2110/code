@@ -277,6 +277,7 @@ class ConversionMixin:
             self._al_registrar("")
         else:
             self.registro.clear()
+            self.accion_ver_registro.setChecked(True)  # al empezar, el registro se ve
             self._acumulado = 0.0
             peticion.segundos_previos = 0.0
             self._avisos_conversion = []

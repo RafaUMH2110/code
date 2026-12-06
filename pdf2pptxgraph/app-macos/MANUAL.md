@@ -150,8 +150,12 @@ resultado dependerá de lo legible que esté.
 | **Carpeta** | Dónde van las presentaciones. **Déjala vacía** y cada una se guarda junto a su PDF. *Abrir* la enseña en el Finder. |
 | **Nombre** | El del `.pptx`. Vacío = el del PDF. |
 | **Guardar también el guion en JSON** | Deja el guion junto a la presentación, para revisarlo o volver a montarlo después sin gastar tokens. |
-| **Planificar antes de redactar** | Una llamada más lee el documento entero y reparte el contenido antes de redactar (bloques, qué diapositivas hay, qué figuras, tablas y ejemplos no pueden faltar). Cuesta más; desmarcada por defecto. |
-| **Repasar el guion antes de montar** | Abre el panel de repaso (§7.2) en cuanto el guion está listo. |
+
+> **Planificar antes de redactar** y **Repasar el guion antes de montar** ya no
+> están aquí: son pasos de la conversión y viven en el grupo **Modelo**, encima
+> de *Avanzado*.
+> - *Planificar*: una llamada más lee el documento entero y reparte el contenido antes de redactar (bloques, qué diapositivas hay, qué figuras, tablas y ejemplos no pueden faltar). Cuesta más; desmarcada por defecto.
+> - *Repasar*: abre el panel de repaso (§7.2) en cuanto el guion está listo.
 
 **Nunca se sobrescribe nada.** Si el nombre ya existe, se añade `-1`, `-2`…
 
@@ -394,7 +398,8 @@ posición, así que siguen valiendo si se vuelve a analizar el PDF. Eso sí: son
 El corazón de la aplicación. Se abre si marcas **Repasar el guion antes de
 montar**, en cuanto el guion está redactado y verificado, antes de montar nada.
 
-**A la izquierda**, la lista de diapositivas con su número, tipo, página y una
+**A la izquierda**, la lista de diapositivas con una **miniatura** de su figura
+(un recuadro vacío si no lleva ninguna), su número, tipo, página y una
 marca **⚠** si la verificación encontró algo raro.
 
 **A la derecha**, todo lo editable de la diapositiva elegida:
@@ -935,3 +940,23 @@ va a usar**. De dónde sale y en qué cuatro caracteres termina, en su tooltip.
 *Manual de la app. Para la línea de órdenes, [`../cli/MANUAL.md`](../cli/MANUAL.md);
 para programarla, [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md); para entender el
 código, [`docs/GUIA_APP_MACOS.md`](docs/GUIA_APP_MACOS.md).*
+
+
+### Repaso: deshacer, partir, unir y ver la página
+
+Bajo la lista del repaso hay cuatro botones más:
+
+| Botón | Qué hace |
+|---|---|
+| **Partir** | Divide una diapositiva de puntos en dos, repartiendo los puntos por la mitad; la segunda sale como «(cont.)» y sin figura. |
+| **Unir con la siguiente** | Suma los puntos y las notas de la siguiente a esta y la quita. No vale con código, tabla, portada, sección ni cierre. |
+| **Deshacer / Repetir** | Deshacen o rehacen los cambios de orden, duplicado, borrado, partido, unión y «Rehacer esta…» (hasta 50). Atajos Ctrl+Z y Ctrl+Mayús+Z con el foco en la lista. |
+| **Ver la página** (en la ficha) | Enseña la página del PDF de la que sale la diapositiva, para compararla. Necesita PyMuPDF. |
+
+El menú **Ver → Mostrar el registro** (Ctrl+L) pliega el registro para dejar solo los botones y la tarjeta de resultado; se vuelve a mostrar al empezar una conversión.
+
+### Ventana estrecha
+
+Con menos de unos 1000 px de ancho útil, los grupos del formulario pasan de dos
+columnas a una sola, y no hace falta desplazar en horizontal. **Convertir** es
+el botón destacado; *Solo el guion*, *Regenerar* y *Cancelar* son secundarios.
