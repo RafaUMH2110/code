@@ -7985,6 +7985,7 @@ class _Fila:
     y1: float
     base: float
     tamano: float
+    suelta: bool = False  # renglón junto a una ecuación en línea: no se junta con otros
 
 
 def _familia(fuente: str) -> str:
@@ -8009,10 +8010,60 @@ def _dentro(caja: Sequence[float], zona: Sequence[float]) -> bool:
     return zona[0] <= x <= zona[2] and zona[1] <= y <= zona[3]
 
 
+_FUNCIONES_MATEMATICAS: Final[frozenset[str]] = frozenset(
+    {"sen", "sin", "cos", "tan", "tg", "log", "ln", "exp", "min", "max", "lim", "det", "arg", "sup", "inf", "mod"}
+)
+
+
+def _es_prosa(texto: str) -> bool:
+    """¿Hay alguna palabra de verdad (tres letras o más, que no sea «sen», «log»…)?"""
+    return any(p.lower() not in _FUNCIONES_MATEMATICAS for p in re.findall(r"[^\W\d_]{3,}", texto))
+
+
+def _ecuaciones_en_linea(trozos: Sequence[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """
+    Tramos de una línea de texto que son fórmula: spans de fuente matemática
+    seguidos (con, entre ellos, signos o letras sueltas como «(» o «=»).
+
+    Devuelve la lista de tramos; cada uno es la lista de sus spans. Los signos
+    sueltos de los extremos se quedan como texto.
+    """
+    tramos: list[list[dict[str, Any]]] = []
+    actual: list[dict[str, Any]] = []
+    for s in trozos:
+        es_formula = bool(_FUENTE_FORMULA.search(str(s["font"])))
+        suelto = not es_formula and len(s["text"].strip()) <= 3 and not _es_prosa(s["text"])
+        if es_formula or (suelto and actual):
+            actual.append(s)
+        else:
+            if actual:
+                tramos.append(actual)
+            actual = []
+    if actual:
+        tramos.append(actual)
+    resultado = []
+    for tramo in tramos:
+        while tramo and not _FUENTE_FORMULA.search(str(tramo[-1]["font"])):
+            tramo = tramo[:-1]
+        if tramo:
+            resultado.append(tramo)
+    return resultado
+
+
 def _renglones(pagina: Any, excluidas: Sequence[Caja]) -> tuple[list[_Fila], list[Caja]]:
-    """Renglones que pasan a texto, y cajas de lo escrito que se queda en imagen."""
+    """
+    Renglones que pasan a texto, y cajas de lo escrito que se queda en imagen.
+
+    Una línea que es toda fórmula se queda entera como imagen. Una línea con
+    texto y fórmulas dentro («para que el orden de E(z⁻¹) sea mínimo…») pasa a
+    texto editable, y solo cada fórmula se queda como imagen, en su sitio: en
+    una diapositiva no se puede meter una imagen dentro de una frase, así que
+    el texto se parte en trozos con la ecuación en el hueco.
+    """
     convertibles: list[dict[str, Any]] = []
     como_imagen: list[Caja] = []
+    cortes: list[Caja] = []  # fórmulas en línea: el texto no puede cruzarlas
+    mixtas: set[int] = set()  # spans de líneas con fórmula en línea
     for bloque in pagina.get_text("dict").get("blocks", []):
         for linea in bloque.get("lines", []):
             trozos = [s for s in linea.get("spans", []) if s.get("text", "").strip()]
@@ -8021,6 +8072,22 @@ def _renglones(pagina: Any, excluidas: Sequence[Caja]) -> tuple[list[_Fila], lis
             girada = abs(linea.get("dir", (1, 0))[1]) > 0.02
             formula = any(_FUENTE_FORMULA.search(str(s["font"])) for s in trozos)
             ilegible = any("�" in s["text"] for s in trozos)
+            if formula and not girada and not ilegible:
+                texto_normal = " ".join(s["text"] for s in trozos if not _FUENTE_FORMULA.search(str(s["font"])))
+                if _es_prosa(texto_normal):
+                    tramos = _ecuaciones_en_linea(trozos)
+                    en_formula = {id(s) for tramo in tramos for s in tramo}
+                    for tramo in tramos:
+                        caja = (
+                            min(s["bbox"][0] for s in tramo), min(s["bbox"][1] for s in tramo),
+                            max(s["bbox"][2] for s in tramo), max(s["bbox"][3] for s in tramo),
+                        )
+                        como_imagen.append(caja)
+                        cortes.append(caja)
+                    texto = [s for s in trozos if id(s) not in en_formula]
+                    mixtas.update(id(s) for s in texto)
+                    convertibles.extend(s for s in texto if not any(_dentro(s["bbox"], z) for z in excluidas))
+                    continue
             if girada or formula or ilegible:
                 como_imagen.append(tuple(linea["bbox"]))
                 continue
@@ -8042,7 +8109,12 @@ def _renglones(pagina: Any, excluidas: Sequence[Caja]) -> tuple[list[_Fila], lis
             previo = tramos[-1][-1]
             hueco = trozo["bbox"][0] - previo["bbox"][2]
             # Un hueco grande separa columnas; tras una viñeta es la sangría.
-            if hueco > 2.5 * trozo["size"] and not (len(tramos[-1]) == 1 and _es_vineta(previo)):
+            cruza = any(
+                c[0] >= previo["bbox"][2] - 1 and c[2] <= trozo["bbox"][0] + 1
+                and min(c[3], trozo["bbox"][3]) - max(c[1], trozo["bbox"][1]) > 0
+                for c in cortes
+            )
+            if (hueco > 2.5 * trozo["size"] or cruza) and not (len(tramos[-1]) == 1 and _es_vineta(previo)):
                 tramos.append([trozo])
             else:
                 tramos[-1].append(trozo)
@@ -8057,6 +8129,7 @@ def _renglones(pagina: Any, excluidas: Sequence[Caja]) -> tuple[list[_Fila], lis
                     max(s["bbox"][3] for s in tramo),
                     float(principal["origin"][1]),
                     float(principal["size"]),
+                    any(id(s) in mixtas for s in tramo),
                 )
             )
     return filas, como_imagen
@@ -8068,6 +8141,8 @@ def _cuadros(filas: Sequence[_Fila]) -> list[list[_Fila]]:
     for fila in sorted(filas, key=lambda f: (f.base, f.x0)):
         for cuadro in cuadros:
             ultima, izquierda = cuadro[-1], min(f.x0 for f in cuadro)
+            if fila.suelta or ultima.suelta:
+                continue
             salto = fila.base - ultima.base
             alineada = -2 <= fila.x0 - izquierda <= 5 * fila.tamano or abs(
                 (fila.x0 + fila.x1) - (ultima.x0 + ultima.x1)

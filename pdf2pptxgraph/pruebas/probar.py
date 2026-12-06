@@ -3163,6 +3163,48 @@ def prueba_codigo_y_tablas() -> None:
     comprobar("```python" in markdown and "| PID |" in markdown, "y el Markdown también")
 
 
+def prueba_ecuaciones_en_linea() -> None:
+    """Desde PowerPoint: el texto con ecuaciones dentro sigue siendo texto; solo la ecuación es imagen."""
+    print("\n36) Copia desde PowerPoint: ecuaciones en línea")
+    import banco
+    import pymupdf
+    from pptx import Presentation
+
+    if not banco.FUENTE_MATES.is_file():
+        print("  (sin la fuente DejaVuMath: se omite)")
+        return
+    ruta = SALIDAS / "ecuaciones-en-linea.pdf"
+    doc = pymupdf.open()
+    pag = doc.new_page(width=960, height=540)
+    pag.insert_font(fontname="mates", fontfile=str(banco.FUENTE_MATES))
+    fm, fh = pymupdf.Font(fontfile=str(banco.FUENTE_MATES)), pymupdf.Font("helv")
+
+    def linea(y: float, partes: list[tuple[str, bool]], x: float = 60) -> None:
+        for texto, mates in partes:
+            pag.insert_text((x, y), texto, fontname="mates" if mates else "helv", fontsize=20)
+            x += (fm if mates else fh).text_length(texto, fontsize=20)
+
+    linea(120, [("E(z) = R(z) + M(z)", True)], 300)
+    linea(170, [("Para que el orden de ", False), ("E(z)", True), (" sea mínimo, el orden de ", False),
+                ("M(z)", True), (" deberá ser mínimo", False)])
+    linea(200, [("El valor de ", False), ("M(z) = 1", True), (" es suficiente.", False)])
+    doc.save(str(ruta))
+    doc.close()
+
+    destino = SALIDAS / "ecuaciones-en-linea.pptx"
+    destino.unlink(missing_ok=True)
+    hecho = app.convertir_desde_pptx(app.Config(pdf=ruta, salida=destino))
+    diapositiva = Presentation(str(hecho.salida)).slides[0]
+    textos = [f.text_frame.text.strip() for f in diapositiva.shapes if f.has_text_frame]
+    imagenes = [f for f in diapositiva.shapes if f.shape_type == 13]
+    comprobar(any("Para que el orden de" in t for t in textos), f"el texto de la frase sigue editable ({textos})")
+    comprobar(any("deberá ser mínimo" in t for t in textos), "también lo que va tras la ecuación")
+    comprobar(any("El valor de" in t for t in textos) and any("es suficiente" in t for t in textos),
+              "y la otra línea mixta")
+    comprobar(not any("E(z)" in t or "M(z)" in t for t in textos), "las ecuaciones no se cuelan como texto")
+    comprobar(len(imagenes) == 4, f"cada ecuación es una imagen: la de exposición y tres en línea ({len(imagenes)})")
+
+
 def prueba_fase_uno() -> None:
     """Caché ligada a las instrucciones, registro en fichero e informe de lo que falta."""
     print("\n35) Caché, registro e informe de lo que queda fuera")
@@ -3279,6 +3321,7 @@ if __name__ == "__main__":
     prueba_desde_pptx()
     prueba_planificar()
     prueba_fase_uno()
+    prueba_ecuaciones_en_linea()
 
     print("\n" + "═" * 70)
     if FALLOS:
