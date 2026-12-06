@@ -21,6 +21,7 @@ from typing import Any
 from .cliente import ClienteModelo, Respuesta
 from .config import Config
 from .costes import Contador
+from .exportar import ExportadorMarkdown
 from .herramientas import DEFINICIONES, Herramientas
 from .raices import CODIGO, Raices
 from .registro import Registro
@@ -64,6 +65,8 @@ class Agente:
         self.resumen_modelo = ""  # lo que el modelo escribió con /traspaso resumen
         self.sistema = self.construir_sistema()
         self._avisado_contexto = False
+        self.exportador = ExportadorMarkdown(cfg.carpeta_markdown, registro.id, terminal)
+        self._textos_turno: list[str] = []  # lo que el modelo ha escrito en el turno en curso
 
     # ══════════════════════════════════════════════════════════════════════════
     #  Instrucciones del modelo
@@ -112,6 +115,7 @@ class Agente:
         self.registro.evento("usuario", texto=texto)
         self.mensajes.append({"role": "user", "content": texto})
         coste_inicial = self.contador.coste_total()
+        self._textos_turno = []
         try:
             self._bucle()
         except KeyboardInterrupt:
@@ -120,6 +124,7 @@ class Agente:
             self.registro.evento("interrumpido")
         finally:
             self.guardar()
+            self._guardar_markdown()
         gastado = self.contador.coste_total() - coste_inicial
         self.terminal.coste(
             f"Turno: {self.contador.formatear(gastado)} · sesión: {self.contador.formatear(self.contador.coste_total())}"
@@ -130,6 +135,7 @@ class Agente:
             if not self._presupuesto_ok():
                 return
             respuesta = self.cliente.llamar(self.sistema, self.mensajes, DEFINICIONES)
+            self._textos_turno.append(respuesta.texto)
             self._avisar_contexto(respuesta)
 
             if respuesta.stop_reason == "max_tokens":
@@ -263,6 +269,14 @@ class Agente:
     # ══════════════════════════════════════════════════════════════════════════
     #  Persistencia
     # ══════════════════════════════════════════════════════════════════════════
+    def _guardar_markdown(self) -> None:
+        """Guarda en un .md lo que el modelo ha escrito en este turno (si hay carpeta configurada)."""
+        self.exportador.carpeta = self.cfg.carpeta_markdown  # por si se cambió con /markdown
+        ruta = self.exportador.guardar_turno(self._textos_turno)
+        if ruta:
+            self.terminal.tenue(f"  Markdown guardado: {ruta}")
+            self.registro.evento("markdown", ruta=str(ruta))
+
     def guardar(self) -> None:
         """Guarda el estado (para reanudar) y reescribe el traspaso."""
         self.registro.guardar_estado(self.mensajes, self.contador)

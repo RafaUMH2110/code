@@ -63,6 +63,14 @@ comandos_permitidos = [
 ]
 # Variables de entorno añadidas al lanzar una orden (las pruebas de la app de
 # PDF2PPTXGraph necesitan Qt sin pantalla).
+# Intérprete de Python con el que se lanzan «python3 pruebas/…», «ruff» y «mypy». Debe
+# ser el de un entorno con las dependencias del código objetivo (anthropic, pypdf, PyQt,
+# pymupdf, ruff…), NO el .venv del asistente, que solo tiene «anthropic».
+#   "auto"    = busca un .venv dentro del código objetivo o en su carpeta padre (por defecto)
+#   "ninguno" = el «python3» que haya en el PATH
+#   ruta      = p. ej. "~/Programas/PDF2PPTXGraph/.venv/bin/python"
+# En la sesión: /python RUTA. El arranque muestra cuál se está usando.
+python_objetivo = "auto"
 [seguridad.entorno]
 QT_QPA_PLATFORM = "offscreen"
 
@@ -80,10 +88,35 @@ aviso_contexto_tokens = 150000
 # mensaje tuyo antes de parar y devolverte el control.
 max_iteraciones = 40
 
+[terminal]
+# Nombre que se muestra en el indicador donde escribes («rafa> »).
+# También: --nombre en el arranque o /nombre en la sesión.
+nombre_usuario = "rafa"
+
 [registro]
+# Carpeta donde se guarda, en ficheros .md (uno por turno), lo que el modelo escribe en
+# pantalla. «~» es tu carpeta personal; una ruta relativa cuenta desde esta carpeta; «no»
+# o vacío desactiva el guardado. También: --carpeta-markdown o /markdown en la sesión.
+carpeta_markdown = "~/tmp/asistente-mejoras"
 # Carpeta donde se guarda cada sesión (relativa a este fichero).
 carpeta = "sesiones"
 # Recorte de los resultados de herramientas en el registro de eventos.
 max_resultado_log = 4000
 # Líneas máximas de cada diff dentro del traspaso (el diff completo va en cambios.patch).
 max_diff_traspaso = 300
+
+[lote]
+# API por LOTES de Anthropic (Message Batches): cuesta la mitad, pero el resultado no es
+# inmediato (casi siempre menos de una hora; como máximo 24). Es un único envío SIN
+# herramientas: el mensaje lleva dentro los documentos y el código. Sirve para análisis y
+# revisiones de solo lectura; las ediciones se hacen en una sesión normal.
+#   Enviar:    --lote "petición"   o   /lote petición     (--lote sin texto = análisis)
+#   Recoger:   --lote-resultado    o   /lote-resultado     (la última, o un ID)
+carpeta = "lotes"            # aquí se guarda cada lote enviado y su resultado
+# Qué ficheros del código se incluyen en el mensaje (patrones sobre el nombre).
+incluir = ["*.py", "*.md", "*.sh", "*.toml"]
+# Tope de caracteres de código por lote (≈ 3,5 caracteres por token). Lo que no cabe se
+# omite y se avisa antes de enviar.
+max_caracteres = 500000
+# Segundos entre consultas cuando se espera con --esperar.
+espera_segundos = 60

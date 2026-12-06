@@ -166,6 +166,10 @@ DEFINICIONES: list[dict[str, Any]] = [
 # ══════════════════════════════════════════════════════════════════════════════
 #  Implementación
 # ══════════════════════════════════════════════════════════════════════════════
+# Líneas del final de la salida que se enseñan en pantalla cuando una orden falla.
+LINEAS_ERROR_VISIBLES = 15
+
+
 class Herramientas:
     """Ejecuta las herramientas pedidas por el modelo, con las comprobaciones de seguridad."""
 
@@ -390,7 +394,11 @@ class Herramientas:
             )
         )
         if not self._confirmar(ruta.para_el_modelo, motivo, diff):
-            motivo_rechazo = self.terminal.leer_texto("¿Por qué no? (opcional, se lo digo al modelo) ")
+            motivo_rechazo = self.terminal.leer_texto(
+                "¿Por qué no? (opcional, se lo digo al modelo; Intro para no decir nada) "
+            )
+            if len(motivo_rechazo) <= 1:  # una «s» o «n» suelta es un descuido, no un motivo
+                motivo_rechazo = ""
             self.registro.registrar_edicion(Edicion(ruta.para_el_modelo, motivo, aprobada=False), "".join(diff))
             detalle = f" Motivo: {motivo_rechazo}" if motivo_rechazo else ""
             return Resultado(f"El usuario ha RECHAZADO esta edición.{detalle}", error=True)
@@ -478,10 +486,21 @@ class Herramientas:
 
         try:
             argumentos = shlex.split(comando)
+            entorno = {**os.environ, **self.cfg.entorno_comandos}
+            python = self.cfg.python_efectivo()
+            if python:
+                # Las órdenes usan el intérprete del código objetivo: su carpeta bin/Scripts
+                # va la primera en el PATH, así «python3», «ruff» o «mypy» salen de ese entorno.
+                carpeta_bin = python.parent
+                entorno["PATH"] = str(carpeta_bin) + os.pathsep + entorno.get("PATH", "")
+                if (carpeta_bin.parent / "pyvenv.cfg").is_file():
+                    entorno["VIRTUAL_ENV"] = str(carpeta_bin.parent)
+                # En Windows «subprocess» no busca el ejecutable en el PATH de «env»: se resuelve aquí.
+                argumentos[0] = shutil.which(argumentos[0], path=entorno["PATH"]) or argumentos[0]
             proceso = subprocess.run(  # sin shell: la orden se pasa como lista
                 argumentos,
                 cwd=self.raices.carpetas[CODIGO],
-                env={**os.environ, **self.cfg.entorno_comandos},
+                env=entorno,
                 capture_output=True,
                 text=True,
                 timeout=self.cfg.tiempo_maximo_comando,
@@ -497,10 +516,25 @@ class Herramientas:
         salida = (proceso.stdout + proceso.stderr).strip()
         self.registro.registrar_orden(Orden(comando, motivo, proceso.returncode, salida[-3000:]))
         marca = "correcta" if proceso.returncode == 0 else "FALLÓ"
-        self.terminal.tenue(f"  → código {proceso.returncode} ({marca})")
-        return Resultado(
-            f"Código de salida: {proceso.returncode}\n{salida or '(sin salida)'}", error=proceso.returncode != 0
-        )
+        self.terminal.tenue(f"  → código {proceso.returncode} ({marca}) · python: {python or shutil.which('python3')}")
+        if proceso.returncode != 0 and salida:
+            # Si la orden falla, se enseña el final de su salida: sin esto solo se ve «FALLÓ»
+            # y el único que sabe por qué es el modelo.
+            for linea in salida.splitlines()[-LINEAS_ERROR_VISIBLES:]:
+                self.terminal.tenue(f"    {linea}")
+        texto = f"Código de salida: {proceso.returncode}\n{salida or '(sin salida)'}"
+        if proceso.returncode != 0 and "ModuleNotFoundError" in salida:
+            # Es un problema del entorno, no del código: se dice claro, al usuario y al modelo,
+            # para que el modelo no intente «arreglar» el código ni instalar nada por su cuenta.
+            donde = python or shutil.which("python3")
+            pista = (
+                f"Falta un módulo en el intérprete usado ({donde}). Esto es un problema del entorno, no del código: "
+                "NO edites el código para evitarlo. Pide al usuario que indique con /python el intérprete del "
+                "entorno que tiene las dependencias del proyecto (y que instale en él lo que falte)."
+            )
+            self.terminal.aviso(f"Falta un módulo en {donde}. Indica el Python correcto con /python RUTA.")
+            texto += f"\n\n{pista}"
+        return Resultado(texto, error=proceso.returncode != 0)
 
     # ══════════════════════════════════════════════════════════════════════════
     #  Memoria para el traspaso

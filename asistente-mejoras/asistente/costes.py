@@ -34,6 +34,11 @@ PRECIOS: Final[dict[str, tuple[float, float, float, float]]] = {
     "claude-fable-5-2": (8.0, 40.0, 10.0, 0.20),
 }
 
+# La API por lotes (Message Batches) cobra la mitad que la normal. En el contador, el gasto
+# por lotes se anota bajo «<modelo> (lotes)»: así se ve aparte y se cobra con descuento.
+SUFIJO_LOTES: Final[str] = " (lotes)"
+DESCUENTO_LOTES: Final[float] = 0.5
+
 _MILLON: Final[float] = 1_000_000.0
 
 
@@ -76,13 +81,17 @@ class Uso:
 
 def coste_de(modelo: str, uso: Uso) -> float | None:
     """Dólares que cuesta `uso` con `modelo`; None si no se conoce su tarifa."""
-    tarifa = PRECIOS.get(modelo)
+    base = modelo.removesuffix(SUFIJO_LOTES)
+    factor = DESCUENTO_LOTES if modelo.endswith(SUFIJO_LOTES) else 1.0
+    tarifa = PRECIOS.get(base)
     if tarifa is None:
         return None
     entrada, salida, escritura, lectura = tarifa
     return (
-        uso.entrada * entrada + uso.salida * salida + uso.cache_escrita * escritura + uso.cache_leida * lectura
-    ) / _MILLON
+        factor
+        * (uso.entrada * entrada + uso.salida * salida + uso.cache_escrita * escritura + uso.cache_leida * lectura)
+        / _MILLON
+    )
 
 
 @dataclass

@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -75,6 +76,11 @@ class Config:
     comandos_permitidos: list[str] = field(default_factory=list)
     entorno_comandos: dict[str, str] = field(default_factory=dict)
     tiempo_maximo_comando: int = 900
+    # Intérprete de Python con las dependencias del código objetivo (anthropic, PyQt, ruff…).
+    #   "auto"    = busca un .venv en el código objetivo o junto a él (valor por defecto);
+    #   "ninguno" = usa el «python3» que haya en el PATH;
+    #   una ruta  = ese intérprete.
+    python_objetivo: str = "auto"
 
     # ── [costes] ─────────────────────────────────────────────────────────────
     presupuesto_usd: float = 0.0
@@ -84,10 +90,26 @@ class Config:
     # ── [agente] ─────────────────────────────────────────────────────────────
     max_iteraciones: int = 40
 
+    # ── [terminal] ───────────────────────────────────────────────────────────
+    # Nombre que aparece en el indicador de entrada («rafa> »).
+    nombre_usuario: str = "rafa"
+
     # ── [registro] ───────────────────────────────────────────────────────────
     carpeta_sesiones: Path = CARPETA_ASISTENTE / "sesiones"
     max_resultado_log: int = 4_000
     max_diff_traspaso: int = 300
+    # Carpeta donde se guarda en Markdown lo que el modelo escribe en pantalla (un .md por
+    # turno). None = no guardar. Por defecto, ~/tmp/asistente-mejoras.
+    carpeta_markdown: Path | None = field(default_factory=lambda: Path("~/tmp/asistente-mejoras").expanduser())
+
+    # ── [lote] ───────────────────────────────────────────────────────────────
+    carpeta_lotes: Path = CARPETA_ASISTENTE / "lotes"
+    # Qué ficheros del código se incluyen en el mensaje de un lote (patrones sobre el nombre).
+    lote_incluir: list[str] = field(default_factory=lambda: ["*.py", "*.md", "*.sh", "*.toml"])
+    # Tope de caracteres de código que se envían (≈ 3,5 caracteres por token).
+    lote_max_caracteres: int = 500_000
+    # Segundos entre consultas cuando se espera a que termine un lote.
+    lote_espera_segundos: int = 60
 
     # ── Solo de esta ejecución (no vienen del .toml) ─────────────────────────
     color: bool | None = None  # None = automático (solo si la salida es una terminal)
@@ -106,15 +128,42 @@ class Config:
             raise ErrorDeConfiguracion("max_tokens debe estar entre 1000 y 128000.")
         if self.esfuerzo is not None and self.esfuerzo not in ESFUERZOS:
             raise ErrorDeConfiguracion(f"El esfuerzo debe ser uno de {', '.join(ESFUERZOS)} o «ninguno».")
+        if self.lote_max_caracteres < 10_000:
+            raise ErrorDeConfiguracion("lote.max_caracteres debe ser al menos 10000.")
+        if self.lote_espera_segundos < 1:
+            raise ErrorDeConfiguracion("lote.espera_segundos debe ser al menos 1.")
         if self.max_iteraciones < 1:
             raise ErrorDeConfiguracion("max_iteraciones debe ser al menos 1.")
         if self.presupuesto_usd < 0:
             raise ErrorDeConfiguracion("El presupuesto no puede ser negativo.")
+        if (
+            self.python_objetivo not in ("", "auto", "ninguno")
+            and not Path(self.python_objetivo).expanduser().is_file()
+        ):
+            raise ErrorDeConfiguracion(f"El intérprete indicado no existe: {self.python_objetivo}")
         if not self.objetivo.is_dir():
             raise ErrorDeConfiguracion(
                 f"No encuentro la carpeta del código a modificar: {self.objetivo}\n"
                 "Revisa «objetivo» en asistente.toml o la carpeta del workspace."
             )
+
+    def python_efectivo(self) -> Path | None:
+        """
+        El intérprete con el que se lanzan las órdenes, o None si se usa el del PATH.
+
+        En modo «auto» se prueban, por este orden, los entornos virtuales habituales del
+        código objetivo: `.venv` dentro de él, `.venv` en su carpeta padre y `venv`.
+        """
+        if self.python_objetivo == "ninguno":
+            return None
+        if self.python_objetivo not in ("", "auto"):
+            return Path(self.python_objetivo).expanduser()
+        relativos = (Path(".venv/bin/python"), Path(".venv/Scripts/python.exe"), Path("venv/bin/python"))
+        for base in (self.objetivo, self.objetivo.parent):
+            for relativo in relativos:
+                if (base / relativo).is_file():
+                    return base / relativo
+        return None
 
     def resumen(self) -> list[str]:
         """Los ajustes principales, en líneas legibles (para /config y el traspaso)."""
@@ -127,6 +176,9 @@ class Config:
             f"Confirmar ediciones: {'sí' if self.confirmar_ediciones else 'no'}",
             f"Presupuesto de la sesión: {f'${self.presupuesto_usd:.2f}' if self.presupuesto_usd else 'sin tope'}",
             f"Iteraciones máximas por mensaje: {self.max_iteraciones}",
+            f"Nombre en el indicador: {self.nombre_usuario}",
+            f"Markdown guardado en: {self.carpeta_markdown or '(no se guarda)'}",
+            f"Python para las órdenes: {self.python_efectivo() or '(el del PATH: ' + (shutil.which('python3') or '¿?') + ')'}",
         ]
 
 
@@ -219,6 +271,13 @@ def cargar_env(carpeta: Path = CARPETA_ASISTENTE) -> None:
 # ══════════════════════════════════════════════════════════════════════════════
 #  Construcción de la configuración
 # ══════════════════════════════════════════════════════════════════════════════
+def carpeta_o_nada(base: Path, texto: str) -> Path | None:
+    """Una carpeta de salida: vacía o «no» significa «no guardar» (None)."""
+    if texto.strip().lower() in ("", "no", "off", "ninguna", "ninguno"):
+        return None
+    return _ruta(base, texto)
+
+
 def _ruta(base: Path, texto: str) -> Path:
     """Una ruta del .toml: absoluta tal cual, relativa respecto a la carpeta del asistente."""
     ruta = Path(texto).expanduser()
@@ -272,6 +331,7 @@ def cargar_config(
     cfg.comandos_permitidos = [str(c) for c in seguridad.get("comandos_permitidos", [])]
     cfg.entorno_comandos = {str(k): str(v) for k, v in seguridad.get("entorno", {}).items()}
     cfg.tiempo_maximo_comando = int(seguridad.get("tiempo_maximo_comando", cfg.tiempo_maximo_comando))
+    cfg.python_objetivo = str(seguridad.get("python_objetivo", cfg.python_objetivo)).strip() or "auto"
 
     costes = datos.get("costes", {})
     cfg.presupuesto_usd = float(costes.get("presupuesto_usd", cfg.presupuesto_usd))
@@ -280,10 +340,22 @@ def cargar_config(
 
     cfg.max_iteraciones = int(datos.get("agente", {}).get("max_iteraciones", cfg.max_iteraciones))
 
+    cfg.nombre_usuario = (
+        str(datos.get("terminal", {}).get("nombre_usuario", cfg.nombre_usuario)).strip() or cfg.nombre_usuario
+    )
+
     registro = datos.get("registro", {})
     cfg.carpeta_sesiones = _ruta(carpeta_asistente, str(registro.get("carpeta", "sesiones")))
     cfg.max_resultado_log = int(registro.get("max_resultado_log", cfg.max_resultado_log))
     cfg.max_diff_traspaso = int(registro.get("max_diff_traspaso", cfg.max_diff_traspaso))
+    if "carpeta_markdown" in registro:
+        cfg.carpeta_markdown = carpeta_o_nada(carpeta_asistente, str(registro["carpeta_markdown"]))
+
+    lote = datos.get("lote", {})
+    cfg.carpeta_lotes = _ruta(carpeta_asistente, str(lote.get("carpeta", "lotes")))
+    cfg.lote_incluir = [str(p) for p in lote.get("incluir", cfg.lote_incluir)]
+    cfg.lote_max_caracteres = int(lote.get("max_caracteres", cfg.lote_max_caracteres))
+    cfg.lote_espera_segundos = int(lote.get("espera_segundos", cfg.lote_espera_segundos))
 
     # Línea de órdenes: solo cuenta lo que se haya indicado de verdad.
     for clave, valor in (cambios or {}).items():
@@ -291,6 +363,12 @@ def cargar_config(
             continue
         if clave == "esfuerzo":
             valor = None if str(valor).lower() in ("ninguno", "none") else str(valor).lower()
+        if clave == "carpeta_markdown":
+            valor = carpeta_o_nada(Path.cwd(), str(valor))
+        if clave == "python_objetivo":
+            valor = str(valor).strip() or "auto"
+        if clave == "nombre_usuario":
+            valor = str(valor).strip() or cfg.nombre_usuario
         if clave == "objetivo":
             valor = _ruta(Path.cwd(), str(valor))
         setattr(cfg, clave, valor)

@@ -28,6 +28,7 @@ if __package__ in (None, ""):
     __package__ = "asistente"
 
 import argparse
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,7 @@ from . import VERSION
 from .agente import Agente
 from .cliente import ClienteModelo, ErrorDeApi, crear_cliente_api
 from .comandos import Comandos
-from .config import Config, ErrorDeConfiguracion, cargar_config, cargar_env
+from .config import ESFUERZOS, Config, ErrorDeConfiguracion, cargar_config, cargar_env
 from .costes import FECHA_TARIFA, Contador
 from .herramientas import Herramientas
 from .raices import Raices
@@ -55,6 +56,31 @@ def parsear(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--objetivo", help="carpeta del código a modificar (sustituye al workspace)")
     p.add_argument("--presupuesto", type=float, dest="presupuesto_usd", help="tope de gasto en dólares (0 = sin tope)")
     p.add_argument("--auto", action="store_true", help="aplicar las ediciones sin pedir confirmación")
+    p.add_argument(
+        "--carpeta-markdown",
+        metavar="RUTA",
+        help="carpeta donde se guarda en .md lo que escribe el modelo («no» = no guardar)",
+    )
+    p.add_argument(
+        "--lote",
+        nargs="?",
+        const="",
+        metavar="PETICIÓN",
+        help="API por lotes (50 %% más barata, no inmediata): envía un análisis de solo lectura; sin texto, el análisis de mejoras",
+    )
+    p.add_argument("--esperar", action="store_true", help="con --lote: espera a que termine y muestra el resultado")
+    p.add_argument(
+        "--lote-resultado",
+        nargs="?",
+        const="ultimo",
+        metavar="ID",
+        help="descarga el resultado de un lote (por defecto, el último)",
+    )
+    p.add_argument("--lote-lista", action="store_true", help="lista los lotes enviados y su estado")
+    p.add_argument("--lote-cancelar", metavar="ID", help="cancela un lote en curso")
+    p.add_argument(
+        "--nombre", help="nombre que se muestra en el indicador de entrada (por defecto, el de asistente.toml)"
+    )
     p.add_argument("--sin-color", action="store_true", help="salida sin colores")
     p.add_argument("--reanudar", metavar="ID", help="reanuda una sesión guardada («ultima» = la más reciente)")
     p.add_argument(
@@ -76,7 +102,15 @@ def _banner(terminal: Terminal, cfg: Config, registro: Registro, agente: Agente)
     terminal.info(
         f"Documentos: {', '.join(docs) if docs else '(ninguno: deja ficheros en ' + str(cfg.documentos) + ')'}"
     )
-    terminal.info(f"Modelo:     {cfg.modelo} · max_tokens {cfg.max_tokens:,} · esfuerzo {cfg.esfuerzo or 'ninguno'}")
+    terminal.info(f"Modelo:     {cfg.modelo} · max_tokens {cfg.max_tokens:,}")
+    # El esfuerzo va en línea propia: es el ajuste que más cambia el coste y la calidad.
+    terminal.info(
+        f"Markdown:   {cfg.carpeta_markdown or '(no se guarda)'}  (lo que escribe el modelo; /markdown RUTA para cambiarlo)"
+    )
+    terminal.info(
+        f"Python:     {cfg.python_efectivo() or 'del PATH (' + (shutil.which('python3') or '¿?') + ')'}  (órdenes; /python RUTA para cambiarlo)"
+    )
+    terminal.info(f"Esfuerzo:   {cfg.esfuerzo or 'ninguno'}  (cámbialo con /esfuerzo {'|'.join(ESFUERZOS)}|ninguno)")
     tope = f"${cfg.presupuesto_usd:.2f}" if cfg.presupuesto_usd else "sin tope"
     terminal.info(f"Gasto:      tope {tope} · tarifas de {FECHA_TARIFA}")
     terminal.info(f"Sesión:     {registro.id}  →  {registro.carpeta}")
@@ -106,6 +140,8 @@ def principal(
                 "objetivo": args.objetivo,
                 "presupuesto_usd": args.presupuesto_usd,
                 "confirmar_ediciones": False if args.auto else None,
+                "nombre_usuario": args.nombre,
+                "carpeta_markdown": args.carpeta_markdown,
             },
         )
     except ErrorDeConfiguracion as exc:
@@ -149,6 +185,21 @@ def principal(
                 "Retomamos un trabajo anterior. Este es su traspaso; léelo, comprueba en el código lo que haga "
                 "falta y dime en pocas líneas dónde estamos y cuál es el siguiente paso:\n\n" + texto
             )
+        # API por lotes: cada opción hace una cosa y termina (no entra en el diálogo).
+        if args.lote_lista:
+            comandos.ejecutar("/lotes")
+            return _terminar(terminal, agente)
+        if args.lote_cancelar:
+            comandos.ejecutar(f"/cancelarlote {args.lote_cancelar}")
+            return _terminar(terminal, agente)
+        if args.lote_resultado is not None:
+            comandos.ejecutar(f"/recoger {args.lote_resultado}")
+            return _terminar(terminal, agente)
+        if args.lote is not None:
+            id_lote = comandos.lotes.enviar(args.lote, confirmar=cfg.confirmar_ediciones)
+            if id_lote and args.esperar:
+                comandos.esperar_y_recoger(id_lote)
+            return _terminar(terminal, agente)
         if args.analizar:
             comandos.ejecutar("/analizar")
         if args.prompt:
@@ -166,7 +217,7 @@ def _bucle(terminal: Terminal, comandos: Comandos, agente: Agente) -> None:
     """Lee lo que escribe el usuario hasta /salir o Ctrl+D."""
     while True:
         try:
-            orden = terminal.leer_orden()
+            orden = terminal.leer_orden(f"{agente.cfg.nombre_usuario}> ")
         except EOFError:  # Ctrl+D
             terminal.escribir()
             return
