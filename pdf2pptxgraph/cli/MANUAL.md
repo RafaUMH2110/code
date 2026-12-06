@@ -1053,7 +1053,8 @@ mejor.
 Lo que **sí** la invalida es cualquier cosa que cambie lo que se pide: modelo, modo,
 idioma, público, tono, instrucciones adicionales, bloques, páginas, tamaño de lote, tope de diapositivas,
 preguntas… y el PDF, que entra por su **contenido**: renombrarlo no invalida nada,
-editarlo sí.
+editarlo sí. También la invalida una versión del programa que le pida las cosas al modelo
+de otra manera: lo generado con las instrucciones anteriores no se reutiliza.
 
 ### Mantenimiento
 
@@ -1063,6 +1064,24 @@ caché…** (dice cuánto ocupa antes de borrar) o `--limpiar-cache`. No se borr
 presentación: solo lo guardado para no repetir llamadas.
 
 Para no usarla en una conversión concreta, `--sin-cache`.
+
+## 15 quinquies. Lo que queda fuera, y el registro
+
+Al montar, el programa avisa de lo que trae el PDF y no ha llegado a ninguna diapositiva:
+
+```
+⚠ Hay contenido del PDF que no está en la presentación:
+   Figuras: 1 (pág. 17)
+   Páginas con texto sin ninguna diapositiva: 17
+```
+
+Mira figuras (solo si las pides), tablas, listados y páginas con texto. Es una pista para
+revisar, no un error: una página de bibliografía puede quedarse fuera con razón.
+
+Cada conversión deja además su registro, con la traza si falla, en
+`~/.pdf2pptxgraph/registros/` (en macOS, `~/Library/Application Support/pdf2pptxgraph/registros/`).
+Se conservan los 30 últimos. Contiene nombres de fichero y títulos del documento, no la
+clave de API. El modo lote de una carpeta (`--modo-lote`) no lo escribe.
 
 ---
 

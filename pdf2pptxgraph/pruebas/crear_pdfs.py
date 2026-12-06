@@ -372,7 +372,73 @@ def crear_codigo(ruta: Path) -> None:
     c.save()
 
 
+def crear_referencia(ruta: Path) -> None:
+    """Los casos que ya han fallado con documentos reales (ver referencia.py)."""
+    c = canvas.Canvas(str(ruta), pagesize=A4)
+
+    def esquema(y: float, bloques: int, pie: str) -> None:
+        c.setLineWidth(1.2)
+        for i in range(bloques):
+            x = 3 * cm + i * 3.6 * cm
+            c.setFillColorRGB(0.55 + 0.1 * (i % 3), 0.7, 0.85)
+            c.rect(x, y, 3 * cm, 2 * cm, fill=1)
+            c.setFillColorRGB(0, 0, 0)
+            c.drawString(x + 0.5 * cm, y + 0.9 * cm, f"campo {i + 1}")
+            if i:
+                c.line(x - 0.6 * cm, y + cm, x, y + cm)
+        c.setFont("Helvetica-Oblique", 9)
+        c.drawString(5 * cm, y - 0.7 * cm, pie)
+        c.setFont("Helvetica", 10)
+
+    def tabla(y: float, filas: list[list[str]]) -> None:
+        columnas = [3 * cm, 6 * cm, 10 * cm, 13.5 * cm, 17 * cm]
+        for f, fila in enumerate(filas):
+            for x, celda in zip(columnas, fila, strict=False):
+                c.drawString(x + 0.15 * cm, y - (f + 1) * 0.7 * cm + 0.22 * cm, celda)
+        for f in range(len(filas) + 1):
+            c.line(columnas[0], y - f * 0.7 * cm, columnas[-1], y - f * 0.7 * cm)
+        for x in columnas:
+            c.line(x, y, x, y - len(filas) * 0.7 * cm)
+
+    _cabecera(c, "1. Dos figuras en la misma página")
+    _parrafos(c, ALTO - 4.2 * cm, ["La figura de arriba es la clase A."])
+    esquema(ALTO - 9 * cm, 3, "Figura 1.1 Campos de la clase A")
+    _parrafos(c, ALTO - 11.5 * cm, ["La de abajo, con más campos, es la clase B."])
+    esquema(ALTO - 17 * cm, 4, "Figura 1.2 Campos de la clase B")
+    c.showPage()
+
+    cabecera = ["Clase", "Máscara", "Inicio", "Final"]
+    _cabecera(c, "2. Dos tablas parecidas")
+    _parrafos(c, ALTO - 4.2 * cm, ["Rangos públicos y privados:"])
+    tabla(ALTO - 5.5 * cm, [cabecera, ["A", "255.0.0.0", "0.0.0.0", "127.255.255.255"],
+                            ["B", "255.255.0.0", "128.0.0.0", "191.255.255.255"]])
+    tabla(ALTO - 10 * cm, [cabecera, ["A", "255.0.0.0", "10.0.0.0", "10.255.255.255"],
+                           ["B", "255.255.0.0", "172.16.0.0", "172.31.255.255"]])
+    c.showPage()
+
+    _cabecera(c, "3. Un organigrama con sombras")
+
+    def caja(x: float, y: float, texto: str) -> None:
+        c.setFillColorRGB(0.6, 0.6, 0.6)
+        c.rect(x + 0.15 * cm, y - 0.15 * cm, 3.4 * cm, 1.2 * cm, fill=1, stroke=0)
+        c.setFillColorRGB(1, 1, 1)
+        c.rect(x, y, 3.4 * cm, 1.2 * cm, fill=1)
+        c.setFillColorRGB(0, 0, 0)
+        c.drawString(x + 0.4 * cm, y + 0.45 * cm, texto)
+
+    caja(8.5 * cm, ALTO - 7 * cm, "Modelo")
+    for i, texto in enumerate(["Orígenes", "Capas", "Direcciones"]):
+        x = 3 * cm + i * 5.5 * cm
+        caja(x, ALTO - 10 * cm, texto)
+        c.line(x + 1.7 * cm, ALTO - 8.8 * cm, x + 1.7 * cm, ALTO - 8 * cm)
+    c.line(4.7 * cm, ALTO - 8 * cm, 15.7 * cm, ALTO - 8 * cm)
+    c.line(10.2 * cm, ALTO - 8 * cm, 10.2 * cm, ALTO - 7 * cm)
+    c.showPage()
+    c.save()
+
+
 if __name__ == "__main__":
+    crear_referencia(SALIDA / "referencia.pdf")
     crear_normal(SALIDA / "apunte.pdf")
     crear_codigo(SALIDA / "codigo.pdf")
     crear_escaneado(SALIDA / "escaneado.pdf")
