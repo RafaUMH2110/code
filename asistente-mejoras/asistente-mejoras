@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# ──────────────────────────────────────────────────────────────────────────────
+# Lanzador del asistente de mejoras para macOS y Linux: sirve desde CUALQUIER
+# terminal y desde CUALQUIER carpeta, sin abrir VS Code.
+#
+#   ./asistente-mejoras                      (desde esta carpeta)
+#   /ruta/a/asistente-mejoras --analizar     (desde cualquier sitio)
+#   ln -s /ruta/a/asistente-mejoras ~/.local/bin/asistente-mejoras   (una vez)
+#   asistente-mejoras --reanudar ultima      (y ya vale desde todas partes)
+#
+# Todos los argumentos se pasan tal cual al programa (ver «--ayuda» o el manual).
+# La primera vez crea el entorno virtual (.venv) e instala las dependencias.
+# La clave de API se lee de ANTHROPIC_API_KEY o del fichero .env de esta carpeta,
+# da igual desde dónde lo lances.
+# ──────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+# 1. Localiza la carpeta real del asistente aunque el lanzador sea un enlace simbólico.
+#    (No se usa «readlink -f» porque el de macOS antiguo no lo admite.)
+origen="${BASH_SOURCE[0]}"
+while [ -L "$origen" ]; do
+  carpeta="$(cd -P "$(dirname "$origen")" && pwd)"
+  origen="$(readlink "$origen")"
+  case "$origen" in /*) ;; *) origen="$carpeta/$origen" ;; esac
+done
+RAIZ="$(cd -P "$(dirname "$origen")" && pwd)"
+
+# 2. Prepara el entorno virtual si todavía no existe.
+PYTHON_VENV="$RAIZ/.venv/bin/python"
+if [ ! -x "$PYTHON_VENV" ]; then
+  echo "Primera ejecución: creo el entorno virtual en $RAIZ/.venv …" >&2
+  python3 -m venv "$RAIZ/.venv"
+  "$RAIZ/.venv/bin/pip" install --quiet -r "$RAIZ/requirements.txt"
+fi
+
+# 3. Arranca. El programa calcula todas sus rutas respecto a su propia carpeta,
+#    así que la carpeta desde la que se lance no importa; solo «--objetivo»
+#    relativo se interpreta respecto a la carpeta actual.
+exec "$PYTHON_VENV" "$RAIZ/asistente/aplicacion.py" "$@"

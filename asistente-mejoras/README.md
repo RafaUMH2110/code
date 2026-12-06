@@ -15,6 +15,8 @@ Programa de terminal, pensado para ejecutarse desde VS Code, que **lee el códig
 3. Copia `.env.example` como `.env` y escribe tu `ANTHROPIC_API_KEY`.
 4. Pulsa **F5** con la configuración *Asistente (interactivo)*, o desde la terminal: `python -m asistente`.
 
+**Sin VS Code:** desde cualquier terminal, `./asistente-mejoras` (macOS y Linux) o `asistente-mejoras.bat` (Windows). Crean el entorno la primera vez y funcionan desde cualquier carpeta; ver el [manual](MANUAL.md).
+
 Primer uso recomendado: `/analizar`. Lee el documento de `documentos/`, lo contrasta con el código y te propone las tareas pendientes y su orden.
 
 Todo el detalle (configuración, órdenes, flujo de trabajo, traspaso, seguridad y cómo ampliarlo) está en el [manual](MANUAL.md).
@@ -24,6 +26,7 @@ Todo el detalle (configuración, órdenes, flujo de trabajo, traspaso, seguridad
 ```
 asistente-mejoras/
 ├── asistente-mejoras.code-workspace   ← workspace propio: el asistente + el código objetivo
+├── asistente-mejoras / .bat           ← lanzadores para usarlo desde cualquier terminal
 ├── asistente.toml                     ← configuración (modelo, tokens, seguridad, costes…)
 ├── .env.example                       ← plantilla de la clave de API
 ├── instrucciones/sistema.md           ← instrucciones que recibe el modelo (editables)

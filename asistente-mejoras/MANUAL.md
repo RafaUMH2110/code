@@ -22,6 +22,25 @@ El modelo **no ve el disco**: solo ve dos carpetas virtuales.
 3. **Clave.** `.env` con `ANTHROPIC_API_KEY=…` (se carga solo; el entorno manda sobre el fichero).
 4. **Arranque.** F5 (*Asistente (interactivo)*), `python -m asistente` o el botón «Run» sobre `asistente/aplicacion.py` (las tres formas son equivalentes). Otras configuraciones de F5: analizar el documento, reanudar la última sesión, listar modelos y pruebas.
 
+### Desde una terminal independiente de VS Code
+
+Los lanzadores `asistente-mejoras` (macOS y Linux) y `asistente-mejoras.bat` (Windows) arrancan el programa desde cualquier terminal y cualquier carpeta. Usan su propio `.venv` (lo crean e instalan `anthropic` la primera vez), leen la clave de `.env` y reciben los mismos argumentos que `python -m asistente`.
+
+```bash
+cd ~/Programas/asistente-mejoras
+./asistente-mejoras                          # sesión interactiva
+./asistente-mejoras --analizar               # analiza el documento y sigue en interactivo
+./asistente-mejoras --prompt "Resume el estado de la tarea 2"   # una consulta y sale
+
+# Para usarlo desde cualquier carpeta, enlázalo una vez en el PATH:
+ln -s ~/Programas/asistente-mejoras/asistente-mejoras ~/.local/bin/asistente-mejoras
+asistente-mejoras --reanudar ultima
+```
+
+En Windows: `asistente-mejoras.bat --analizar`, o añade la carpeta al `PATH` para llamarlo desde cualquier sitio.
+
+Fuera de VS Code no hay fichero `.code-workspace` abierto, pero no hace falta: el código a modificar se sigue sacando del `.code-workspace` que hay junto al asistente. Para trabajar con otra carpeta, usa `--objetivo RUTA` (relativa a la carpeta actual) o `proyecto.objetivo` en `asistente.toml`. Si el `.env` está en otro sitio, exporta `ANTHROPIC_API_KEY` en tu shell.
+
 ## 3. Configuración
 
 Los ajustes se aplican en capas: **valores por defecto < `asistente.toml` < argumentos < órdenes de la sesión**. El fichero `asistente.toml` está comentado ajuste a ajuste. Los principales:
