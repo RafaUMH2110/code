@@ -27,8 +27,10 @@ from typing import Any
 from PySide6.QtCore import QSize, Qt, QThread, Slot
 from PySide6.QtGui import (
     QFontDatabase,
+    QIcon,
     QImage,
     QKeySequence,
+    QPainter,
     QPixmap,
     QShortcut,
 )
@@ -189,6 +191,7 @@ class DialogoRepaso(QDialog):
         self.lista = QListWidget()
         self.lista.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.lista.setAlternatingRowColors(True)
+        self.lista.setIconSize(QSize(64, 48))
         self.lista.currentRowChanged.connect(self._al_cambiar_de_diapositiva)
         caja.addWidget(self.lista, 1)
 
@@ -353,9 +356,13 @@ class DialogoRepaso(QDialog):
             item = QListWidgetItem(
                 f"{numero:>2}. {diapositiva.titulo or '(sin título)'}\n      {nombre}{pagina}{marca}"
             )
-            item.setSizeHint(QSize(0, 48))
-            if diapositiva.avisos:
-                item.setToolTip("\n".join(diapositiva.avisos))
+            item.setSizeHint(QSize(0, 56))
+            icono = self._icono_de_lista(diapositiva)
+            if icono is not None:
+                item.setIcon(icono)
+            avisos = list(diapositiva.avisos)
+            if avisos:
+                item.setToolTip("\n".join(avisos))
             self.lista.addItem(item)
         self._cargando = False
         if 0 <= anterior < self.lista.count():
@@ -509,6 +516,31 @@ class DialogoRepaso(QDialog):
             estilo.atenuar(self.figura)
         else:
             self.figura.setPixmap(mapa)
+
+    def _icono_de_lista(self, diapositiva: Any) -> QIcon | None:
+        """
+        Miniatura para la lista: la figura que llevará, o un recuadro vacío si
+        no lleva ninguna, para ver de un vistazo qué diapositivas tienen imagen.
+        """
+        if not self.con_figuras or diapositiva.codigo or diapositiva.tabla:
+            return None
+        lado = QSize(64, 48)
+        lienzo = QPixmap(lado)
+        lienzo.fill(Qt.GlobalColor.transparent)
+        pincel = QPainter(lienzo)
+        try:
+            mapa = None if diapositiva.sin_figura else self._miniatura(diapositiva)
+            if mapa is not None:
+                mapa = mapa.scaled(
+                    lado, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+                )
+                pincel.drawPixmap((lado.width() - mapa.width()) // 2, (lado.height() - mapa.height()) // 2, mapa)
+            else:
+                pincel.setPen(estilo.borde(self))
+                pincel.drawRect(2, 2, lado.width() - 5, lado.height() - 5)
+        finally:
+            pincel.end()
+        return QIcon(lienzo)
 
     def _miniatura(self, diapositiva: Any) -> QPixmap | None:
         """La figura de esta diapositiva, recortada, en pequeño y en caché."""
