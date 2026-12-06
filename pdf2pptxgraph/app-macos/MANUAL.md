@@ -635,6 +635,8 @@ Cada página pasa a ser **una diapositiva con el mismo contenido y colocación**
 - el texto, en cuadros editables, con sus viñetas y el título como título de diapositiva;
 - las tablas, como tablas, y el código, con su sangría;
 - fotos, esquemas, fondos y fórmulas, como imágenes. Una frase con ecuaciones dentro queda como texto editable y solo la ecuación es imagen, en su hueco (el texto se parte en varios cuadros porque PowerPoint no admite imágenes dentro de una frase).
+>
+> Con la casilla **Ecuaciones editables (usa el modelo)** —solo con *El PDF viene de un PowerPoint*— las fórmulas salen como ecuaciones de PowerPoint que se editan con su editor, y no como imagen. El modelo lee cada una (coste pequeño, por fórmula) y, si alguna no se lee con seguridad, se queda como imagen. Cada ecuación lleva su imagen de reserva para Keynote, Google Slides y LibreOffice.
 
 No usa la API (no hace falta clave ni cuesta nada), no resume ni reescribe, y no aplica la
 plantilla: por eso se apagan Diseño, Modelo, Contenido y Estructura. Sí valen «Páginas»,

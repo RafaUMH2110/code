@@ -56,6 +56,7 @@ class AccionesMixin:
         for control in (*self.grupos_de_redaccion, self.casilla_guion, self.casilla_planificar,
                         self.casilla_repaso):
             control.setEnabled(not copiar)
+        self.casilla_ecuaciones.setEnabled(copiar)
         ocupado = self.hilo is not None and self.hilo.isRunning()
         self.boton_guion.setEnabled(not copiar and not ocupado)
         self.boton_regenerar.setEnabled(not copiar and not ocupado)
@@ -63,6 +64,18 @@ class AccionesMixin:
             self._al_cambiar_pdf()  # repinta el aviso y la previsión
         else:
             self._actualizar_prevision()
+
+    def _nombre_desde_pdf(self, ruta: Path) -> None:
+        """
+        Pone el nombre de salida según el PDF, sin pisar uno escrito a mano:
+        solo se cambia si está vacío o si es el que se puso solo con el PDF anterior.
+        """
+        actual = self.campo_nombre.text().strip()
+        automatico = getattr(self, "_nombre_automatico", "")
+        if not actual or actual == automatico:
+            nuevo = ruta.with_suffix(".pptx").name
+            self.campo_nombre.setText(nuevo)
+            self._nombre_automatico = nuevo
 
     def _al_cambiar_pdf(self) -> None:
         texto = self.campo_pdf.text().strip()
@@ -85,8 +98,7 @@ class AccionesMixin:
             self.setWindowFilePath(str(ruta))
             self.setWindowTitle(f"PDF2PPTXGraph — {ruta.name}")
             self.ajustes.fijar("ultima_carpeta_pdf", str(ruta.parent))
-        if not self.campo_nombre.text().strip():
-            self.campo_nombre.setText(ruta.with_suffix(".pptx").name)
+            self._nombre_desde_pdf(ruta)
         try:
             info = analizar_pdf(ruta, self.campo_contrasena.text() or None)
         except ErrorDeUso as exc:

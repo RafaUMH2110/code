@@ -296,7 +296,9 @@ def _revisar_ventana(modo: str) -> None:
     area = ventana.findChild(QScrollArea)
     comprobar(
         area.horizontalScrollBar().maximum() == 0 and area.verticalScrollBar().maximum() == 0,
-        f"[{modo}] el formulario entero cabe en la ventana inicial",
+        f"[{modo}] el formulario entero cabe en la ventana inicial "
+        f"(ventana {ventana.width()}×{ventana.height()}, sobra {area.horizontalScrollBar().maximum()} "
+        f"en horizontal y {area.verticalScrollBar().maximum()} en vertical)",
     )
 
     # b) Ninguna etiqueta visible se queda sin sitio para su texto.
@@ -1579,7 +1581,8 @@ def _revisar_interfaz() -> None:
         comprobar(v.registro.isHidden(), "Ver → Mostrar el registro lo pliega")
         v.accion_ver_registro.setChecked(True)
         comprobar(not v.registro.isHidden(), "y lo vuelve a enseñar")
-        v.resize(1400, 900)
+        # Ancho de sobra para las dos columnas, sea cual sea el reparto del panel de registro.
+        v.resize(v.ANCHO_DOS_COLUMNAS + 120 + max(390, v.division.sizes()[1]), 900)
         QApplication.processEvents()
         contenido = v.area_parametros.widget()
         alturas = []
@@ -2508,6 +2511,74 @@ def _revisar_prevision_diapositivas() -> None:
     v.close()
 
 
+def _revisar_casilla_ecuaciones() -> None:
+    print("\n37) Casilla «Ecuaciones editables»")
+    import ajustes as aj_
+    from PySide6.QtWidgets import QApplication
+    from ventana import Ventana
+
+    QApplication.instance() or QApplication([])
+    ajustes = aj_.Ajustes()
+    antes = ajustes.obtener("ecuaciones_editables")
+    v = Ventana(ajustes, APP)
+    try:
+        v.casilla_desde_pptx.setChecked(False)
+        comprobar(not v.casilla_ecuaciones.isEnabled(), "sin «viene de un PowerPoint» está apagada")
+        v.casilla_desde_pptx.setChecked(True)
+        comprobar(v.casilla_ecuaciones.isEnabled(), "con él se enciende")
+        v.casilla_ecuaciones.setChecked(False)
+        comprobar("sin API, sin coste" in v.prevision.text(), "sin la casilla, la previsión dice «sin coste»")
+        v.casilla_ecuaciones.setChecked(True)
+        comprobar("ecuaciones" in v.prevision.text() and "sin coste" not in v.prevision.text(),
+                  "con ella, la previsión avisa de que se usa la API")
+        orden = v._orden_equivalente()
+        comprobar("--desde-pptx" in orden and "--ecuaciones-editables" in orden, "y la orden equivalente la lleva")
+        comprobar(v._peticion_base().ecuaciones_editables, "la petición también")
+        v.casilla_desde_pptx.setChecked(False)
+        comprobar(not v._peticion_base().ecuaciones_editables, "pero sin copiar, la petición no la arrastra")
+    finally:
+        v.casilla_ecuaciones.setChecked(bool(antes))
+        v.casilla_desde_pptx.setChecked(False)
+        ajustes.fijar("ecuaciones_editables", antes)
+
+
+def _revisar_nombre_de_salida() -> None:
+    print("\n38) El nombre de salida sigue al PDF elegido")
+    from PySide6.QtWidgets import QApplication
+    import ajustes as aj_
+    from ventana import Ventana
+    import pymupdf
+
+    QApplication.instance() or QApplication([])
+    pdfs = []
+    for nombre in ("primero.pdf", "segundo.pdf"):
+        ruta = SALIDAS / nombre
+        doc = pymupdf.open()
+        doc.new_page()
+        doc.save(str(ruta))
+        doc.close()
+        pdfs.append(ruta)
+    v = Ventana(aj_.Ajustes(), APP)
+    try:
+        v.campo_nombre.clear()
+        v.campo_pdf.setText(str(pdfs[0]))
+        v._al_cambiar_pdf()
+        comprobar(v.campo_nombre.text() == "primero.pptx", f"con el primer PDF: {v.campo_nombre.text()}")
+        v.campo_pdf.setText(str(pdfs[1]))
+        v._al_cambiar_pdf()
+        comprobar(v.campo_nombre.text() == "segundo.pptx", f"al elegir otro PDF se actualiza: {v.campo_nombre.text()}")
+        v.campo_nombre.setText("mi-clase.pptx")
+        v.campo_pdf.setText(str(pdfs[0]))
+        v._al_cambiar_pdf()
+        comprobar(v.campo_nombre.text() == "mi-clase.pptx", "un nombre escrito a mano no se pisa")
+        v.campo_nombre.clear()
+        v.campo_pdf.setText(str(pdfs[1]))
+        v._al_cambiar_pdf()
+        comprobar(v.campo_nombre.text() == "segundo.pptx", "si se vacía, vuelve a tomarse del PDF")
+    finally:
+        v.close()
+
+
 def _revisar_asistente() -> None:
     print("\n36) Asistente de primer uso")
     import ajustes as aj_
@@ -2874,6 +2945,8 @@ _revisar_regenerar()
 _revisar_prevision_diapositivas()
 _revisar_desde_pptx()
 _revisar_asistente()
+_revisar_casilla_ecuaciones()
+_revisar_nombre_de_salida()
 _revisar_sello_de_modificacion()
 
 

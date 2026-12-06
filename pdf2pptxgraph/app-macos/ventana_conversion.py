@@ -49,6 +49,10 @@ class ConversionMixin:
         pdf = self.campo_pdf.text().strip()
         if pdf:
             partes.append(f'"{pdf}"')
+        if self.casilla_desde_pptx.isChecked():
+            partes.append("--desde-pptx")
+            if self.casilla_ecuaciones.isChecked():
+                partes.append("--ecuaciones-editables")
         nombre = self.campo_nombre.text().strip()
         carpeta = self.campo_carpeta.text().strip()
         if nombre:
@@ -127,6 +131,7 @@ class ConversionMixin:
             figuras_vectoriales=self.casilla_svg.isChecked() and self.casilla_figuras.isChecked()
             and not self.casilla_hueco.isChecked(),
             planificar=self.casilla_planificar.isChecked(),
+            ecuaciones_editables=self.casilla_desde_pptx.isChecked() and self.casilla_ecuaciones.isChecked(),
             parar_en_guion=self.casilla_repaso.isChecked(),
             bloques=list(self.bloques),
             extras=self._extras_elegidos(),
@@ -191,6 +196,14 @@ class ConversionMixin:
             QMessageBox.warning(self, "Parámetros", str(exc))
             return
         if copiar:
+            if peticion.ecuaciones_editables and not peticion.clave_api:
+                QMessageBox.information(
+                    self,
+                    "Sin clave de API",
+                    "Para leer las ecuaciones hace falta una clave de API. Ponla en las preferencias\n"
+                    "o desmarca «Ecuaciones editables».",
+                )
+                return
             peticion.tarea = "copiar"
             peticion.pdf = Path(pdf).expanduser()
             self._guardar_valores()

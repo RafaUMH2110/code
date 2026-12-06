@@ -62,6 +62,7 @@ class Peticion:
     figuras_vectoriales: bool = False
     extras: list[str] = field(default_factory=list)  # ver nucleo.EXTRAS
     planificar: bool = False  # una llamada previa que reparte el contenido
+    ecuaciones_editables: bool = False  # al copiar un PowerPoint: ecuaciones como ecuaciones
     preguntas: int = 0  # preguntas de repaso por bloque
     preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
     historial: bool = True
@@ -188,6 +189,7 @@ def configuracion_de(p: Peticion) -> nucleo.Config:
         cierre=p.cierre,
         figuras=p.figuras,
         planificar=p.planificar,
+        ecuaciones_editables=p.ecuaciones_editables,
         figuras_hueco=p.figuras_hueco,
         figuras_vectoriales=p.figuras_vectoriales,
         figuras_excluidas=set(p.figuras_excluidas),
@@ -451,14 +453,18 @@ class Trabajador(QObject):
         desde, hasta = cfg.paginas or (1, info.paginas)
         self.total = max(1, min(hasta, info.paginas) - desde + 1) + 1
         self.registro.emit(f"PDF2PPTXGraph {nucleo.VERSION}")
-        self.registro.emit(f"Copiando «{cfg.pdf.name}» diapositiva a diapositiva, sin usar la API")
+        con_ecuaciones = cfg.ecuaciones_editables
+        self.registro.emit(
+            f"Copiando «{cfg.pdf.name}» diapositiva a diapositiva, "
+            + ("leyendo las ecuaciones con el modelo" if con_ecuaciones else "sin usar la API")
+        )
         hecho = nucleo.convertir_desde_pptx(cfg)
         return {
             "tarea": "copiar",
             "salida": hecho.salida,
             "diapositivas": hecho.diapositivas,
-            "uso": "sin llamadas a la API",
-            "coste": "",
+            "uso": cfg.contador.resumen() if con_ecuaciones and cfg.contador.llamadas else "sin llamadas a la API",
+            "coste": cfg.contador.coste_escrito(cfg.modelo) if con_ecuaciones and cfg.contador.llamadas else "",
         }
 
     def _montar_repasado(self) -> dict[str, Any]:

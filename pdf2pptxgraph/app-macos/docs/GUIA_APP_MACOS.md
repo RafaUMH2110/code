@@ -682,3 +682,11 @@ Word con MathType escribe cada paréntesis, signo y variable como un fragmento s
 `SymbolMT` y `MT-Extra`), y buscar líneas casi enteras en fuente matemática no encuentra nada.
 `_cajas_de_ecuacion_fragmentada` agrupa esos fragmentos y une matriz, «=» y vector en una sola
 caja. Viene del PR #78 de pdf-a-pptx.
+
+
+## Nombre de salida y cambio de PDF
+
+El campo **Nombre** se rellena solo con el del PDF (`clase.pdf` → `clase.pptx`). Al elegir otro
+PDF se actualiza, **salvo que el nombre se haya escrito a mano**: `_nombre_desde_pdf()` solo lo
+cambia si está vacío o si es el que se puso solo con el PDF anterior. Si se vacía el campo, vuelve
+a tomarse del PDF. La prueba 38 de `probar_app.py` lo comprueba.

@@ -10,4 +10,6 @@ python-pptx>=1.0         # escribir el fichero .pptx
 Pillow>=10.0             # necesaria con --figuras (recortar, medir y comparar figuras)
 pymupdf>=1.24            # muy recomendable con --figuras: detecta además las figuras
                          #   vectoriales (GRAFCET, diagramas, gráficas) y las rasteriza
+latex2mathml>=3.77      # con --ecuaciones-editables: LaTeX → MathML
+mathml2omml>=0.0.2       # con --ecuaciones-editables: MathML → ecuación de PowerPoint (OMML)
 python-dotenv>=1.0       # cargar .env; sin ella el script lo lee con un analizador propio

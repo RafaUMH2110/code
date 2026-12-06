@@ -3205,6 +3205,120 @@ def prueba_ecuaciones_en_linea() -> None:
     comprobar(len(imagenes) == 4, f"cada ecuación es una imagen: la de exposición y tres en línea ({len(imagenes)})")
 
 
+def prueba_agrupar_ecuaciones() -> None:
+    """Los trozos de una misma ecuación acaban en una sola región; las fórmulas en línea, no."""
+    print("\n37 bis) Agrupar los trozos de una ecuación")
+    t = 20.0
+    # Fracción: numerador y denominador apilados y centrados, con el miembro izquierdo al lado.
+    trozos = [
+        ((100, 100, 160, 124), t), ((166, 90, 226, 112), t), ((160, 114, 232, 136), t),
+    ]
+    grupos = app._agrupar_ecuaciones(trozos)
+    comprobar(len(grupos) == 1, f"miembro izquierdo + fracción = una región ({len(grupos)})")
+    # Sumatorio con su límite superior e inferior, centrados sobre el signo.
+    suma = [((300, 100, 330, 130), t), ((305, 80, 325, 98), t), ((303, 132, 327, 150), t)]
+    comprobar(len(app._agrupar_ecuaciones(suma)) == 1, "un sumatorio con sus límites es una sola")
+    # Dos fórmulas en línea separadas por una palabra: dos regiones.
+    palabras = [((200, 100, 260, 124), "entonces")]
+    en_linea = [((100, 100, 190, 124), t), ((270, 100, 360, 124), t)]
+    comprobar(len(app._agrupar_ecuaciones(en_linea, palabras)) == 2, "una palabra en medio las separa")
+    # Un signo suelto entre dos trozos de la misma ecuación no las separa.
+    signo = [((200, 100, 210, 124), "·")]
+    huecos = [((100, 100, 190, 124), t), ((218, 100, 300, 124), t)]
+    comprobar(len(app._agrupar_ecuaciones(huecos, signo)) == 1, "un punto de producto no las separa")
+    # Dos renglones de un párrafo que se rozan por una esquina no se mezclan.
+    renglones = [((643, 399, 713, 425), t), ((586, 423, 658, 449), t)]
+    comprobar(len(app._agrupar_ecuaciones(renglones)) == 2, "dos renglones que apenas se rozan siguen aparte")
+
+
+def prueba_ecuaciones_editables() -> None:
+    """Copia desde PowerPoint con ecuaciones editables: OMML con imagen de reserva, y caída a imagen."""
+    print("\n37) Ecuaciones editables (OMML)")
+    import banco
+    import pymupdf
+    import zipfile
+
+    if not banco.FUENTE_MATES.is_file():
+        print("  (sin la fuente DejaVuMath: se omite)")
+        return
+    ruta = SALIDAS / "ecuaciones-editables.pdf"
+    doc = pymupdf.open()
+    pag = doc.new_page(width=960, height=540)
+    pag.insert_font(fontname="mates", fontfile=str(banco.FUENTE_MATES))
+    fm, fh = pymupdf.Font(fontfile=str(banco.FUENTE_MATES)), pymupdf.Font("helv")
+
+    def linea(y: float, partes: list[tuple[str, bool]], x: float = 60) -> None:
+        for texto, mates in partes:
+            pag.insert_text((x, y), texto, fontname="mates" if mates else "helv", fontsize=20)
+            x += (fm if mates else fh).text_length(texto, fontsize=20)
+
+    linea(120, [("E(z) = R(z) + M(z)", True)], 300)
+    linea(170, [("Para que el orden de ", False), ("E(z)", True), (" sea mínimo.", False)])
+    linea(250, [("(1 - M(z)) = M(z)", True)], 300)
+    doc.save(str(ruta))
+    doc.close()
+
+    # a) Funciones sueltas
+    comprobar(app.latex_a_omml("", 12.0) is None, "LaTeX vacío → None")
+    omml = app.latex_a_omml(r"\frac{1}{G_P(z^{-1})}", 18.0)
+    comprobar(omml is not None and omml.tag.endswith("}oMath"), "una fracción da un m:oMath")
+    tramos = omml.findall(f".//{{{app.NS_MATE}}}r") if omml is not None else []
+    comprobar(bool(tramos) and all(t.find(f"{{{app.NS_DML}}}rPr") is not None for t in tramos),
+              "cada tramo lleva su a:rPr")
+    comprobar(omml.find(f".//{{{app.NS_MATE}}}f") is not None, "y la fracción es una m:f de verdad")
+
+    # b) Conversión completa con un modelo de mentira
+    llamadas: list[int] = []
+    respuestas = [
+        {"latex": r"E(z)=R(z)+M(z)", "legible": True},
+        {"latex": r"E(z)", "legible": True},
+        {"latex": "", "legible": False},  # esta no se lee: se queda como imagen
+    ]
+
+    def falso(cliente, cfg, *, sistema, contenido, esquema, etiqueta):  # noqa: ANN001
+        imagenes = sum(1 for b in contenido if b.get("type") == "image")
+        llamadas.append(imagenes)
+        return {"ecuaciones": [{"id": i, **respuestas[i % len(respuestas)]} for i in range(imagenes)]}
+
+    original = (app.llamar_modelo, app.crear_cliente, app._ruta_cache_ecuaciones)
+    app.llamar_modelo, app.crear_cliente = falso, lambda clave="": object()
+    app._ruta_cache_ecuaciones = lambda: SALIDAS / "cache-ecuaciones.json"
+    (SALIDAS / "cache-ecuaciones.json").unlink(missing_ok=True)
+    try:
+        destino = SALIDAS / "ecuaciones-editables.pptx"
+        destino.unlink(missing_ok=True)
+        hecho = app.convertir_desde_pptx(
+            app.Config(pdf=ruta, salida=destino, ecuaciones_editables=True)
+        )
+        comprobar(len(llamadas) == 1 and llamadas[0] == 3, f"una llamada con las tres ecuaciones ({llamadas})")
+        xml = zipfile.ZipFile(hecho.salida).read("ppt/slides/slide1.xml").decode("utf-8")
+        comprobar(hecho.ecuaciones == 2 and xml.count("<a14:m") == 2, f"dos salen como ecuación ({hecho.ecuaciones})")
+        comprobar("mc:Fallback" in xml and xml.count("<p:pic") >= 3, "cada una con su imagen de reserva, y la ilegible como imagen")
+        comprobar('Requires="a14"' in xml and "Cambria Math" in xml, "con el requisito a14 y Cambria Math")
+        from pptx import Presentation
+        Presentation(str(hecho.salida))
+        comprobar(True, "y python-pptx lo vuelve a abrir")
+
+        # c) Con la caché, lo ya leído no se vuelve a pedir
+        llamadas.clear()
+        hecho = app.convertir_desde_pptx(app.Config(pdf=ruta, salida=destino, ecuaciones_editables=True))
+        comprobar(llamadas == [] and hecho.ecuaciones == 2, f"segunda vez sin llamadas ({llamadas})")
+
+        # d) Sin la casilla, todo como antes: imágenes y ni una llamada
+        llamadas.clear()
+        hecho = app.convertir_desde_pptx(app.Config(pdf=ruta, salida=destino))
+        xml = zipfile.ZipFile(hecho.salida).read("ppt/slides/slide1.xml").decode("utf-8")
+        comprobar(llamadas == [] and "<a14:m" not in xml and hecho.ecuaciones == 0, "sin la casilla, imágenes como siempre")
+
+        # e) LaTeX que no se convierte → imagen
+        respuestas[:] = [{"latex": r"\begin{align} nada", "legible": True}]
+        (SALIDAS / "cache-ecuaciones.json").unlink(missing_ok=True)
+        hecho = app.convertir_desde_pptx(app.Config(pdf=ruta, salida=destino, ecuaciones_editables=True, cache=False))
+        comprobar(hecho.ecuaciones <= 3, "un LaTeX roto no tumba la conversión")
+    finally:
+        app.llamar_modelo, app.crear_cliente, app._ruta_cache_ecuaciones = original
+
+
 def prueba_fase_uno() -> None:
     """Caché ligada a las instrucciones, registro en fichero e informe de lo que falta."""
     print("\n35) Caché, registro e informe de lo que queda fuera")
@@ -3322,6 +3436,8 @@ if __name__ == "__main__":
     prueba_planificar()
     prueba_fase_uno()
     prueba_ecuaciones_en_linea()
+    prueba_agrupar_ecuaciones()
+    prueba_ecuaciones_editables()
 
     print("\n" + "═" * 70)
     if FALLOS:

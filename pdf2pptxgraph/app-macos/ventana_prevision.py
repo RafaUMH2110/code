@@ -25,7 +25,12 @@ class PrevisionMixin:
             self._avisos_coste = []
             self.boton_ajustar_maximo.setVisible(False)
             paginas = f"{self._info_pdf.paginas} página(s) · " if self._info_pdf else ""
-            self.prevision.setText(f"{paginas}una diapositiva por página · sin API, sin coste")
+            if self.casilla_ecuaciones.isChecked():
+                self.prevision.setText(
+                    f"{paginas}una diapositiva por página · la API solo se usa para leer las ecuaciones"
+                )
+            else:
+                self.prevision.setText(f"{paginas}una diapositiva por página · sin API, sin coste")
             return
         if self._info_pdf is None:
             self.prevision.setText("")
