@@ -63,6 +63,12 @@ comandos_permitidos = [
 ]
 # Variables de entorno añadidas al lanzar una orden (las pruebas de la app de
 # PDF2PPTXGraph necesitan Qt sin pantalla).
+# Intérprete de Python con las dependencias del código objetivo (PyQt, pymupdf, ruff,
+# mypy…). Con él se lanzan «python3 pruebas/…», «ruff» y «mypy». Si lo dejas vacío se usa
+# el del PATH, que dentro del .venv del asistente solo tiene «anthropic» y hará fallar las
+# pruebas de la app. También: /python RUTA en la sesión.
+# Ejemplo (macOS): python_objetivo = "~/Programas/PDF2PPTXGraph/.venv/bin/python"
+python_objetivo = ""
 [seguridad.entorno]
 QT_QPA_PLATFORM = "offscreen"
 

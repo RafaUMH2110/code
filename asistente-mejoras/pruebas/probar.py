@@ -338,6 +338,22 @@ def prueba_herramientas() -> None:
             "una permitida pregunta y se ejecuta",
         )
 
+        # Una orden que falla enseña el final de su salida en pantalla (no solo «FALLÓ»).
+        fallida = h.ejecutar("ejecutar", {"comando": "python3 -c \"raise SystemExit('PORQUE_FALLA')\"", "motivo": "m"})
+        comprobar(fallida.error and "PORQUE_FALLA" in m.salida.getvalue(), "una orden fallida enseña su salida")
+
+        # python_objetivo: las órdenes salen del intérprete indicado y se valida que exista.
+        m.cfg.python_objetivo = sys.executable
+        con_python = h.ejecutar("ejecutar", {"comando": 'python3 -c "import sys; print(sys.prefix)"', "motivo": "m"})
+        comprobar(not con_python.error, "con python_objetivo las órdenes siguen funcionando")
+        m.cfg.python_objetivo = "/no/existe/python"
+        try:
+            m.cfg.validar()
+            comprobar(False, "un python_objetivo inexistente se rechaza")
+        except ErrorDeConfiguracion:
+            comprobar(True, "un python_objetivo inexistente se rechaza")
+        m.cfg.python_objetivo = ""
+
         h.ejecutar("anotar", {"tipo": "pendiente", "titulo": "T", "texto": "Detalle"})
         comprobar(len(m.registro.notas) == 1, "anotar guarda la nota")
 

@@ -22,6 +22,7 @@ AYUDA = """\
   /ayuda                 esta lista
   /analizar              analiza los documentos de «documentos/» frente al código y propone el orden de trabajo
   /config                muestra los ajustes actuales
+  /python [ruta]         muestra o cambia el Python con que se lanzan las órdenes («-» = el del PATH)
   /nombre [texto]        muestra o cambia el nombre del indicador de entrada
   /modelo [id]           muestra o cambia el modelo            (/modelos lista el catálogo de tu cuenta)
   /tokens [N]            muestra o cambia max_tokens (tope de salida por llamada)
@@ -94,6 +95,12 @@ class Comandos:
             self.terminal.info(f"Nombre en el indicador: {self.cfg.nombre_usuario}")
         elif self._cambiar("nombre_usuario", argumento):
             self.terminal.exito(f"Indicador: {self.cfg.nombre_usuario}> ")
+
+    def cmd_python(self, argumento: str) -> None:
+        if not argumento:
+            self.terminal.info(f"Python para las órdenes: {self.cfg.python_objetivo or '(el del PATH)'}")
+        elif self._cambiar("python_objetivo", "" if argumento in ("-", "ninguno") else argumento):
+            self.terminal.exito(f"Python para las órdenes: {self.cfg.python_objetivo or '(el del PATH)'}")
 
     def cmd_modelos(self, _: str) -> None:
         for identificador, nombre, precio in self.agente.cliente.listar_modelos():

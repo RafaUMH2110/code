@@ -75,6 +75,9 @@ class Config:
     comandos_permitidos: list[str] = field(default_factory=list)
     entorno_comandos: dict[str, str] = field(default_factory=dict)
     tiempo_maximo_comando: int = 900
+    # Intérprete de Python con las dependencias del código objetivo (PyQt, ruff, mypy…).
+    # Vacío = el que haya en el PATH, que dentro del .venv del asistente solo trae «anthropic».
+    python_objetivo: str = ""
 
     # ── [costes] ─────────────────────────────────────────────────────────────
     presupuesto_usd: float = 0.0
@@ -114,6 +117,8 @@ class Config:
             raise ErrorDeConfiguracion("max_iteraciones debe ser al menos 1.")
         if self.presupuesto_usd < 0:
             raise ErrorDeConfiguracion("El presupuesto no puede ser negativo.")
+        if self.python_objetivo and not Path(self.python_objetivo).expanduser().is_file():
+            raise ErrorDeConfiguracion(f"El intérprete indicado no existe: {self.python_objetivo}")
         if not self.objetivo.is_dir():
             raise ErrorDeConfiguracion(
                 f"No encuentro la carpeta del código a modificar: {self.objetivo}\n"
@@ -132,6 +137,7 @@ class Config:
             f"Presupuesto de la sesión: {f'${self.presupuesto_usd:.2f}' if self.presupuesto_usd else 'sin tope'}",
             f"Iteraciones máximas por mensaje: {self.max_iteraciones}",
             f"Nombre en el indicador: {self.nombre_usuario}",
+            f"Python para las órdenes: {self.python_objetivo or '(el del PATH)'}",
         ]
 
 
@@ -277,6 +283,7 @@ def cargar_config(
     cfg.comandos_permitidos = [str(c) for c in seguridad.get("comandos_permitidos", [])]
     cfg.entorno_comandos = {str(k): str(v) for k, v in seguridad.get("entorno", {}).items()}
     cfg.tiempo_maximo_comando = int(seguridad.get("tiempo_maximo_comando", cfg.tiempo_maximo_comando))
+    cfg.python_objetivo = str(seguridad.get("python_objetivo", cfg.python_objetivo)).strip()
 
     costes = datos.get("costes", {})
     cfg.presupuesto_usd = float(costes.get("presupuesto_usd", cfg.presupuesto_usd))
@@ -300,6 +307,8 @@ def cargar_config(
             continue
         if clave == "esfuerzo":
             valor = None if str(valor).lower() in ("ninguno", "none") else str(valor).lower()
+        if clave == "python_objetivo":
+            valor = str(valor).strip()
         if clave == "nombre_usuario":
             valor = str(valor).strip() or cfg.nombre_usuario
         if clave == "objetivo":
