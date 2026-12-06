@@ -28,6 +28,7 @@ if __package__ in (None, ""):
     __package__ = "asistente"
 
 import argparse
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +82,9 @@ def _banner(terminal: Terminal, cfg: Config, registro: Registro, agente: Agente)
     )
     terminal.info(f"Modelo:     {cfg.modelo} · max_tokens {cfg.max_tokens:,}")
     # El esfuerzo va en línea propia: es el ajuste que más cambia el coste y la calidad.
+    terminal.info(
+        f"Python:     {cfg.python_efectivo() or 'del PATH (' + (shutil.which('python3') or '¿?') + ')'}  (órdenes; /python RUTA para cambiarlo)"
+    )
     terminal.info(f"Esfuerzo:   {cfg.esfuerzo or 'ninguno'}  (cámbialo con /esfuerzo {'|'.join(ESFUERZOS)}|ninguno)")
     tope = f"${cfg.presupuesto_usd:.2f}" if cfg.presupuesto_usd else "sin tope"
     terminal.info(f"Gasto:      tope {tope} · tarifas de {FECHA_TARIFA}")

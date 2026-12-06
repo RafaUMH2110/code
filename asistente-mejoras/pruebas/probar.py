@@ -352,7 +352,22 @@ def prueba_herramientas() -> None:
             comprobar(False, "un python_objetivo inexistente se rechaza")
         except ErrorDeConfiguracion:
             comprobar(True, "un python_objetivo inexistente se rechaza")
-        m.cfg.python_objetivo = ""
+        m.cfg.python_objetivo = "auto"
+
+        # Modo «auto»: sin .venv se usa el PATH; con un .venv dentro del código objetivo se elige ese.
+        comprobar(m.cfg.python_efectivo() is None, "auto sin .venv usa el del PATH")
+        falso = m.cfg.objetivo / ".venv" / "bin" / "python"
+        falso.parent.mkdir(parents=True)
+        falso.write_text("", encoding="utf-8")
+        comprobar(m.cfg.python_efectivo() == falso, "auto encuentra el .venv del código objetivo")
+        falso.unlink()
+
+        # Un módulo que falta se explica como problema del entorno, no del código.
+        sin_modulo = h.ejecutar("ejecutar", {"comando": 'python3 -c "import modulo_que_no_existe"', "motivo": "m"})
+        comprobar(
+            sin_modulo.error and "NO edites el código" in sin_modulo.texto and "/python" in m.salida.getvalue(),
+            "ModuleNotFoundError avisa de que es el entorno",
+        )
 
         h.ejecutar("anotar", {"tipo": "pendiente", "titulo": "T", "texto": "Detalle"})
         comprobar(len(m.registro.notas) == 1, "anotar guarda la nota")

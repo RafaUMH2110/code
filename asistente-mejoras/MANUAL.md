@@ -54,7 +54,7 @@ Los ajustes se aplican en capas: **valores por defecto < `asistente.toml` < argu
 | `seguridad.confirmar_ediciones` | `--auto` | `/auto on\|off` | Pedir o no confirmación antes de cada cambio. |
 | `proyecto.objetivo` | `--objetivo` | — | Carpeta del código a modificar. |
 | `agente.max_iteraciones` | — | — | Vueltas seguidas del modelo por cada mensaje tuyo. |
-| `seguridad.python_objetivo` | — | `/python` | Intérprete con las dependencias del código objetivo (PyQt, ruff, mypy…) con el que se lanzan las órdenes. |
+| `seguridad.python_objetivo` | — | `/python` | Intérprete con el que se lanzan las órdenes: `auto` (por defecto, busca un `.venv` en el código objetivo o junto a él), `ninguno` (el `python3` del PATH) o una ruta. Debe ser un entorno con las dependencias del proyecto (anthropic, pypdf, PyQt, ruff…). |
 | `terminal.nombre_usuario` | `--nombre` | `/nombre` | Nombre del indicador donde escribes (por defecto `rafa`, se ve como `rafa> `). |
 
 Si una respuesta se corta en el tope, el asistente lo avisa y descarta cualquier herramienta que haya quedado a medias: sube `/tokens` y escribe «sigue».
@@ -78,7 +78,7 @@ Si una respuesta se corta en el tope, el asistente lo avisa y descarta cualquier
 | `/ayuda` | Lista de órdenes |
 | `/analizar` | Analiza `documentos/` frente al código y propone el orden de trabajo |
 | `/config` | Ajustes actuales |
-| `/python [ruta]` | Muestra o cambia el Python de las órdenes (`-` = el del PATH) |
+| `/python [ruta]` | Muestra o cambia el Python de las órdenes (`auto`, `-` = el del PATH, o una ruta) |
 | `/nombre [texto]` | Muestra o cambia el nombre del indicador de entrada |
 | `/modelo [id]` · `/modelos` | Muestra o cambia el modelo · lista el catálogo |
 | `/tokens [N]` · `/esfuerzo [nivel]` · `/presupuesto [USD]` | Muestra o cambia el ajuste |
@@ -147,7 +147,7 @@ La carpeta `sesiones/` no se versiona.
 | «No encuentro la carpeta del código a modificar» | Revisa la ruta de la segunda carpeta del workspace o `proyecto.objetivo`. |
 | El modelo dice que no puede leer un fichero | Está en la lista de ignorados o es binario. Ajusta `proyecto.ignorar` o deja una versión en texto en `documentos/`. |
 | «La respuesta se cortó en el tope» | `/tokens 32000` y escribe «sigue». |
-| Las pruebas fallan con «No module named …» (PyQt, pymupdf, ruff…) | El `python3` del PATH es el del `.venv` del asistente, que solo tiene `anthropic`. Indica el Python del código objetivo: `python_objetivo` en `asistente.toml` o `/python ~/Programas/PDF2PPTXGraph/.venv/bin/python`. |
+| Las pruebas fallan con «No module named …» (anthropic, httpx, PyQt, pymupdf, ruff…) | El Python usado no es el del proyecto. El arranque y cada orden fallida muestran cuál es. Crea un entorno para el código objetivo (`python3 -m venv .venv && .venv/bin/pip install -r cli/requirements.txt ruff mypy`), colócalo en su carpeta (el modo `auto` lo encuentra) o indícalo con `/python RUTA` o `python_objetivo`. El modelo recibe el aviso de que es un problema del entorno y no toca el código. |
 | «La orden … no está permitida» | Añade su prefijo a `comandos_permitidos` en `asistente.toml`. |
 | `edit` rechazada por «antiguo» no único o no encontrado | El modelo vuelve a leer el tramo y reintenta solo; si insiste, pídele que lea el fichero entre las líneas concretas. |
 | El gasto sube rápido | Usa `/compactar`, un modelo más económico (`/modelo`) o un `esfuerzo` más bajo. |

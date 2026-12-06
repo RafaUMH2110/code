@@ -27,7 +27,6 @@ import subprocess
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
@@ -488,10 +487,11 @@ class Herramientas:
         try:
             argumentos = shlex.split(comando)
             entorno = {**os.environ, **self.cfg.entorno_comandos}
-            if self.cfg.python_objetivo:
+            python = self.cfg.python_efectivo()
+            if python:
                 # Las órdenes usan el intérprete del código objetivo: su carpeta bin/Scripts
                 # va la primera en el PATH, así «python3», «ruff» o «mypy» salen de ese entorno.
-                carpeta_bin = Path(self.cfg.python_objetivo).expanduser().parent
+                carpeta_bin = python.parent
                 entorno["PATH"] = str(carpeta_bin) + os.pathsep + entorno.get("PATH", "")
                 if (carpeta_bin.parent / "pyvenv.cfg").is_file():
                     entorno["VIRTUAL_ENV"] = str(carpeta_bin.parent)
@@ -516,15 +516,25 @@ class Herramientas:
         salida = (proceso.stdout + proceso.stderr).strip()
         self.registro.registrar_orden(Orden(comando, motivo, proceso.returncode, salida[-3000:]))
         marca = "correcta" if proceso.returncode == 0 else "FALLÓ"
-        self.terminal.tenue(f"  → código {proceso.returncode} ({marca})")
+        self.terminal.tenue(f"  → código {proceso.returncode} ({marca}) · python: {python or shutil.which('python3')}")
         if proceso.returncode != 0 and salida:
             # Si la orden falla, se enseña el final de su salida: sin esto solo se ve «FALLÓ»
             # y el único que sabe por qué es el modelo.
             for linea in salida.splitlines()[-LINEAS_ERROR_VISIBLES:]:
                 self.terminal.tenue(f"    {linea}")
-        return Resultado(
-            f"Código de salida: {proceso.returncode}\n{salida or '(sin salida)'}", error=proceso.returncode != 0
-        )
+        texto = f"Código de salida: {proceso.returncode}\n{salida or '(sin salida)'}"
+        if proceso.returncode != 0 and "ModuleNotFoundError" in salida:
+            # Es un problema del entorno, no del código: se dice claro, al usuario y al modelo,
+            # para que el modelo no intente «arreglar» el código ni instalar nada por su cuenta.
+            donde = python or shutil.which("python3")
+            pista = (
+                f"Falta un módulo en el intérprete usado ({donde}). Esto es un problema del entorno, no del código: "
+                "NO edites el código para evitarlo. Pide al usuario que indique con /python el intérprete del "
+                "entorno que tiene las dependencias del proyecto (y que instale en él lo que falte)."
+            )
+            self.terminal.aviso(f"Falta un módulo en {donde}. Indica el Python correcto con /python RUTA.")
+            texto += f"\n\n{pista}"
+        return Resultado(texto, error=proceso.returncode != 0)
 
     # ══════════════════════════════════════════════════════════════════════════
     #  Memoria para el traspaso
