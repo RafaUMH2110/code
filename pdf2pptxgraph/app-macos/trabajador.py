@@ -294,6 +294,9 @@ class Trabajador(QObject):
         registro_motor.addHandler(puente)
         registro_motor.setLevel(logging.INFO)
         comienzo = time.monotonic()
+        pdf = self.peticion.pdf
+        fichero = nucleo.RegistroEnFichero(pdf.stem if pdf else self.peticion.tarea)
+        fichero.__enter__()
         try:
             self._preparar_entorno()
             if self.peticion.tarea == "crear_plantilla":
@@ -321,11 +324,14 @@ class Trabajador(QObject):
         except nucleo.Cancelado:
             self.detenido.emit()
         except nucleo.ErrorDeUso as exc:
+            fichero.anotar("La conversión no ha terminado", exc)
             self.fallo.emit(str(exc))
         except Exception as exc:  # noqa: BLE001 - la app no debe cerrarse por esto
+            fichero.anotar("Fallo inesperado", exc)
             logging.getLogger(__name__).exception("Fallo inesperado")
             self.fallo.emit(f"Fallo inesperado ({type(exc).__name__}): {exc}")
         finally:
+            fichero.__exit__(None, None, None)
             registro_motor.removeHandler(puente)
             registro_motor.setLevel(nivel_previo)
 

@@ -261,6 +261,12 @@ class AccionesMixin:
         else:
             self._al_registrar("Bloques: los decide el modelo.")
 
+    def abrir_registros(self) -> None:
+        """La carpeta con el registro de cada conversión."""
+        carpeta = nucleo.carpeta_de_registros()
+        carpeta.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(carpeta)))
+
     def abrir_carpeta_plantillas(self) -> None:
         carpeta = self.ajustes.carpeta("carpeta_plantillas")
         if carpeta is None or not carpeta.is_dir():

@@ -27,6 +27,16 @@ python3 banco.py                      # corpus sintético
 python3 banco.py ~/Documentos/*.pdf   # además, tus PDF (no llama a la API)
 ```
 
+## Documentos de referencia
+
+```bash
+cd pruebas
+python3 referencia.py --anotar mi.pdf   # guarda lo que se saca hoy de él (revísalo)
+python3 referencia.py                   # comprueba que sigue saliendo igual
+```
+
+Tus PDF quedan en `pruebas/referencia_local/`, que no se versiona. No llama a la API.
+
 ## Primera vez
 
 ```bash
