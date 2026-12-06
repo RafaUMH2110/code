@@ -649,6 +649,45 @@ def _revisar_repaso() -> None:
     dialogo._borrar()
     comprobar(len(dialogo.guion.diapositivas) == 1, "nunca se queda el guion sin diapositivas")
 
+    # e2) Fase 2b: deshacer/repetir, partir y unir.
+    dx = DialogoRepaso(None, guion, None, con_figuras=False)
+    total = len(dx.guion.diapositivas)
+    comprobar(not dx.boton_deshacer.isEnabled(), "sin cambios, no hay nada que deshacer")
+    dx.lista.setCurrentRow(0)
+    dx._duplicar()
+    dx._borrar()
+    comprobar(len(dx.guion.diapositivas) == total, "duplicar y borrar dejan el total")
+    dx.deshacer()
+    comprobar(len(dx.guion.diapositivas) == total + 1, "deshacer recupera la borrada")
+    dx.deshacer()
+    comprobar(len(dx.guion.diapositivas) == total, "y deshacer otra vez quita la copia")
+    dx.repetir()
+    comprobar(len(dx.guion.diapositivas) == total + 1, "repetir vuelve a aplicarla")
+    while dx._pasado:
+        dx.deshacer()
+    comprobar(not dx.boton_deshacer.isEnabled() and dx.boton_rehacer_cambio.isEnabled(),
+              "botones de deshacer y repetir según haya pila")
+    # partir y unir sobre una diapositiva de puntos
+    simple = next((i for i, d in enumerate(dx.guion.diapositivas)
+                   if len(d.puntos) >= 2 and not d.codigo and not d.tabla
+                   and d.tipo not in {"portada", "seccion", "cierre"}), None)
+    if simple is None:
+        comprobar(False, "hay una diapositiva de puntos para probar partir")
+    else:
+        dx.lista.setCurrentRow(simple)
+        antes = len(dx.guion.diapositivas[simple].puntos)
+        dx._partir()
+        a, b = dx.guion.diapositivas[simple], dx.guion.diapositivas[simple + 1]
+        comprobar(len(dx.guion.diapositivas) == total + 1 and len(a.puntos) + len(b.puntos) == antes,
+                  "partir reparte los puntos sin perder ninguno")
+        comprobar(b.titulo.endswith("(cont.)"), f"la segunda lleva «(cont.)» ({b.titulo!r})")
+        dx.lista.setCurrentRow(simple)
+        dx._unir()
+        comprobar(len(dx.guion.diapositivas) == total and len(dx.guion.diapositivas[simple].puntos) == antes,
+                  "unir deja la diapositiva como estaba")
+        dx.deshacer()
+        comprobar(len(dx.guion.diapositivas) == total + 1, "y la unión también se deshace")
+
     # f) Avisos de la verificación, en la fila y junto al formulario.
     g2 = resultado["guion_objeto"]
     g2.diapositivas[0].avisos = ["«42 %» no está en la página 3"]
@@ -1536,6 +1575,10 @@ def _revisar_interfaz() -> None:
         v.resize(1500, 900)
         QApplication.processEvents()
         comprobar(not v._una_columna, "con ancho suficiente vuelven las dos columnas")
+        v.accion_ver_registro.setChecked(False)
+        comprobar(v.registro.isHidden(), "Ver → Mostrar el registro lo pliega")
+        v.accion_ver_registro.setChecked(True)
+        comprobar(not v.registro.isHidden(), "y lo vuelve a enseñar")
         v.resize(1400, 900)
         QApplication.processEvents()
         contenido = v.area_parametros.widget()

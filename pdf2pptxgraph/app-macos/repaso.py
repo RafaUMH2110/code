@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMessageBox,
+    QScrollArea,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
@@ -145,6 +146,9 @@ class DialogoRepaso(QDialog):
         self._cargando = False
         self._indice = -1
         self._miniaturas: dict[tuple, QPixmap | None] = {}
+        # Instantáneas del guion para deshacer/repetir cambios de estructura.
+        self._pasado: list[tuple[list[Any], int]] = []
+        self._futuro: list[tuple[list[Any], int]] = []
 
         self._construir()
         self._poblar_lista()
@@ -209,6 +213,38 @@ class DialogoRepaso(QDialog):
             fila.addWidget(boton)
         fila.addStretch(1)
         caja.addLayout(fila)
+
+        fila2 = QHBoxLayout()
+        self.boton_partir = QPushButton("Partir")
+        self.boton_partir.setToolTip(
+            "Divide la diapositiva en dos: los puntos se reparten por la mitad\n"
+            "y la segunda sale como «(cont.)»."
+        )
+        self.boton_unir = QPushButton("Unir con la siguiente")
+        self.boton_unir.setToolTip(
+            "Añade los puntos y las notas de la siguiente a esta y la quita.\n"
+            "Solo con diapositivas de puntos."
+        )
+        self.boton_deshacer = QPushButton("Deshacer")
+        self.boton_deshacer.setToolTip("Deshace el último cambio de orden, borrado, partido o unión (Ctrl+Z en la lista)")
+        self.boton_rehacer_cambio = QPushButton("Repetir")
+        self.boton_rehacer_cambio.setToolTip("Vuelve a aplicar lo que acabas de deshacer (Ctrl+Mayús+Z en la lista)")
+        for boton, accion in (
+            (self.boton_partir, self._partir),
+            (self.boton_unir, self._unir),
+            (self.boton_deshacer, self.deshacer),
+            (self.boton_rehacer_cambio, self.repetir),
+        ):
+            boton.setAutoDefault(False)
+            boton.clicked.connect(accion)
+            fila2.addWidget(boton)
+        fila2.addStretch(1)
+        caja.addLayout(fila2)
+        for secuencia, accion in (("Ctrl+Z", self.deshacer), ("Ctrl+Shift+Z", self.repetir)):
+            atajo = QShortcut(QKeySequence(secuencia), self.lista)
+            atajo.setContext(Qt.ShortcutContext.WidgetShortcut)
+            atajo.activated.connect(accion)
+        self._actualizar_deshacer()
         return panel
 
     def _panel_edicion(self) -> QWidget:
@@ -289,6 +325,10 @@ class DialogoRepaso(QDialog):
             "Si la página tiene varias figuras, elige cuál va en esta diapositiva"
         )
         self.boton_figura.clicked.connect(self.elegir_figura)
+        self.boton_pagina = QPushButton("Ver la página")
+        self.boton_pagina.setAutoDefault(False)
+        self.boton_pagina.setToolTip("Enseña la página del PDF de la que sale esta diapositiva, para compararla")
+        self.boton_pagina.clicked.connect(self.ver_pagina)
         self.boton_rehacer = QPushButton("Rehacer esta…")
         self.boton_rehacer.setAutoDefault(False)
         self.boton_rehacer.setToolTip(
@@ -300,6 +340,7 @@ class DialogoRepaso(QDialog):
         fila_figura.setContentsMargins(0, 0, 0, 0)
         fila_figura.addWidget(self.casilla_sin_figura)
         fila_figura.addStretch(1)
+        fila_figura.addWidget(self.boton_pagina)
         fila_figura.addWidget(self.boton_rehacer)
         fila_figura.addWidget(self.boton_figura)
         contenedor_figura = QWidget()
@@ -414,6 +455,7 @@ class DialogoRepaso(QDialog):
             self.campo_remate.setText(d.remate)
             self.campo_notas.setPlainText(d.notas)
             self.casilla_sin_figura.setChecked(d.sin_figura)
+            self.boton_pagina.setEnabled(self.pdf is not None and bool(d.pagina))
             self.casilla_sin_figura.setVisible(self.con_figuras)
             self.boton_figura.setVisible(self.con_figuras)
             self.boton_figura.setEnabled(
@@ -716,6 +758,7 @@ class DialogoRepaso(QDialog):
         if not (0 <= indice < len(self.guion.diapositivas) and 0 <= destino < len(self.guion.diapositivas)):
             return
         self._guardar_actual()
+        self._instantanea()
         diapositivas = self.guion.diapositivas
         diapositivas[indice], diapositivas[destino] = diapositivas[destino], diapositivas[indice]
         self._indice = -1  # el contenido del formulario ya está guardado
@@ -727,6 +770,7 @@ class DialogoRepaso(QDialog):
         if not 0 <= indice < len(self.guion.diapositivas):
             return
         self._guardar_actual()
+        self._instantanea()
         copia = copy.deepcopy(self.guion.diapositivas[indice])
         copia.avisos = list(self.guion.diapositivas[indice].avisos)
         self.guion.diapositivas.insert(indice + 1, copia)
@@ -738,10 +782,136 @@ class DialogoRepaso(QDialog):
         indice = self.lista.currentRow()
         if not 0 <= indice < len(self.guion.diapositivas) or len(self.guion.diapositivas) <= 1:
             return
+        self._guardar_actual()
+        self._instantanea()
         del self.guion.diapositivas[indice]
         self._indice = -1
         self._poblar_lista()
         self.lista.setCurrentRow(min(indice, self.lista.count() - 1))
+
+    # ── Deshacer, partir y unir ─────────────────────────────────────────────
+
+    def _instantanea(self) -> None:
+        """Guarda el estado actual antes de un cambio de estructura."""
+        self._pasado.append((copy.deepcopy(self.guion.diapositivas), self.lista.currentRow()))
+        del self._pasado[:-50]
+        self._futuro.clear()
+        self._actualizar_deshacer()
+
+    def _actualizar_deshacer(self) -> None:
+        self.boton_deshacer.setEnabled(bool(self._pasado))
+        self.boton_rehacer_cambio.setEnabled(bool(self._futuro))
+
+    def _restaurar(self, origen: list, destino: list) -> None:
+        if not origen:
+            return
+        self._guardar_actual()
+        destino.append((copy.deepcopy(self.guion.diapositivas), self.lista.currentRow()))
+        diapositivas, fila = origen.pop()
+        self.guion.diapositivas = diapositivas
+        self._indice = -1
+        self._poblar_lista()
+        if self.lista.count():
+            self.lista.setCurrentRow(max(0, min(fila, self.lista.count() - 1)))
+        self._actualizar_deshacer()
+
+    def deshacer(self) -> None:
+        self._restaurar(self._pasado, self._futuro)
+
+    def repetir(self) -> None:
+        self._restaurar(self._futuro, self._pasado)
+
+    def _partir(self) -> None:
+        """Parte la diapositiva actual en dos, repartiendo sus puntos por la mitad."""
+        indice = self.lista.currentRow()
+        if not 0 <= indice < len(self.guion.diapositivas):
+            return
+        self._guardar_actual()
+        d = self.guion.diapositivas[indice]
+        if d.codigo or d.tabla or len(d.puntos) < 2 or d.tipo in {"portada", "seccion", "cierre"}:
+            QMessageBox.information(
+                self, "No se puede partir",
+                "Solo se parten diapositivas de puntos con al menos dos puntos.",
+            )
+            return
+        self._instantanea()
+        mitad = (len(d.puntos) + 1) // 2
+        segunda = copy.deepcopy(d)
+        segunda.avisos = []
+        segunda.puntos = d.puntos[mitad:]
+        d.puntos = d.puntos[:mitad]
+        segunda.titulo = f"{d.titulo} (cont.)" if d.titulo else ""
+        segunda.notas = ""
+        segunda.remate = ""
+        segunda.sin_figura = True  # la figura se queda con la primera
+        d.remate = ""
+        self.guion.diapositivas.insert(indice + 1, segunda)
+        self._indice = -1
+        self._poblar_lista()
+        self.lista.setCurrentRow(indice + 1)
+
+    def _unir(self) -> None:
+        """Une la diapositiva actual con la siguiente (puntos y notas)."""
+        indice = self.lista.currentRow()
+        if not 0 <= indice < len(self.guion.diapositivas) - 1:
+            return
+        self._guardar_actual()
+        a, b = self.guion.diapositivas[indice], self.guion.diapositivas[indice + 1]
+        if any(x.codigo or x.tabla or x.tipo in {"portada", "seccion", "cierre"} for x in (a, b)):
+            QMessageBox.information(
+                self, "No se pueden unir",
+                "Solo se unen diapositivas de puntos, sin código ni tabla.",
+            )
+            return
+        self._instantanea()
+        a.puntos = list(a.puntos) + list(b.puntos)
+        a.notas = "\n".join(x for x in (a.notas, b.notas) if x)
+        a.remate = a.remate or b.remate
+        del self.guion.diapositivas[indice + 1]
+        self._indice = -1
+        self._poblar_lista()
+        self.lista.setCurrentRow(indice)
+
+    # ── Página del PDF de origen ────────────────────────────────────────────
+
+    def ver_pagina(self) -> None:
+        """Enseña la página del PDF de la que sale la diapositiva, para comparar."""
+        if not 0 <= self._indice < len(self.guion.diapositivas):
+            return
+        d = self.guion.diapositivas[self._indice]
+        if self.pdf is None or not d.pagina:
+            return
+        mapa = self._pagina_a_pixmap(d.pagina)
+        dialogo = QDialog(self)
+        dialogo.setWindowTitle(f"Página {d.pagina} del PDF")
+        caja = QVBoxLayout(dialogo)
+        etiqueta = QLabel()
+        etiqueta.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        if mapa is None:
+            etiqueta.setText("No he podido dibujar esa página (hace falta PyMuPDF).")
+        else:
+            etiqueta.setPixmap(mapa)
+        zona = QScrollArea()
+        zona.setWidget(etiqueta)
+        zona.setWidgetResizable(True)
+        caja.addWidget(zona)
+        dialogo.resize(min(900, (mapa.width() if mapa else 400) + 40), 760)
+        dialogo.exec()
+
+    def _pagina_a_pixmap(self, numero: int) -> QPixmap | None:
+        try:
+            modulo = nucleo._pymupdf()
+            doc = modulo.open(str(self.pdf))
+            try:
+                if getattr(doc, "needs_pass", False) and self.contrasena:
+                    doc.authenticate(self.contrasena)
+                datos = doc[numero - 1].get_pixmap(dpi=110, alpha=False).tobytes("png")
+            finally:
+                doc.close()
+            imagen = QImage.fromData(datos)
+            return None if imagen.isNull() else QPixmap.fromImage(imagen)
+        except Exception:  # noqa: BLE001 - es una ayuda visual, nunca un fallo
+            return None
 
     # ── Rehacer una diapositiva ─────────────────────────────────────────────
 
@@ -821,6 +991,7 @@ class DialogoRepaso(QDialog):
             return
         # Lo que avisó la verificación era de la versión anterior: ya no vale.
         rehecha.avisos = []
+        self._instantanea()
         self.guion.diapositivas[posicion] = rehecha
         self._indice = -1  # el formulario enseña la vieja: que no la vuelva a guardar
         self._poblar_lista()
