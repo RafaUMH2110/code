@@ -5,6 +5,7 @@ Programa de terminal, pensado para ejecutarse desde VS Code, que **lee el códig
 - **Diálogo y salidas en la terminal:** respuesta del modelo en directo, diffs en color y preguntas de confirmación.
 - **Modelo configurable:** nombre, `max_tokens` y esfuerzo, en `asistente.toml`, por argumentos o en caliente (`/modelo`, `/tokens`, `/esfuerzo`).
 - **Coste de cada consulta:** tokens y dólares por llamada, por turno y por sesión, con caché de prompts para abaratar las sesiones largas y un tope de gasto configurable.
+- **API por lotes:** análisis de solo lectura al 50 % del precio (`--lote`, `/lote`); se envía, se espera y se recoge después.
 - **Respuestas en Markdown:** cada turno se guarda en `~/tmp/asistente-mejoras/` (configurable).
 - **Registro detallado:** cada sesión deja `eventos.jsonl`, `estado.json` (para reanudarla), `traspaso.md` (para retomar el trabajo en otra conversación) y `cambios.patch`.
 - **Seguro por diseño:** solo escribe dentro del código objetivo, enseña cada diff antes de aplicarlo, ejecuta únicamente las órdenes que permita la configuración y mantiene idénticos los ficheros gemelos del repo.

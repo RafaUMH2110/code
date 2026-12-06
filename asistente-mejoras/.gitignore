@@ -8,3 +8,6 @@ __pycache__/
 # Cada sesión del asistente deja aquí su registro, su traspaso y las copias de los
 # ficheros que tocó. Es material de trabajo: no se versiona (copia a mano la que quieras guardar).
 sesiones/
+
+# Lotes enviados a la API por lotes y sus resultados (material de trabajo).
+lotes/

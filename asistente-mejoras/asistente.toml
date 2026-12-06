@@ -104,3 +104,19 @@ carpeta = "sesiones"
 max_resultado_log = 4000
 # Líneas máximas de cada diff dentro del traspaso (el diff completo va en cambios.patch).
 max_diff_traspaso = 300
+
+[lote]
+# API por LOTES de Anthropic (Message Batches): cuesta la mitad, pero el resultado no es
+# inmediato (casi siempre menos de una hora; como máximo 24). Es un único envío SIN
+# herramientas: el mensaje lleva dentro los documentos y el código. Sirve para análisis y
+# revisiones de solo lectura; las ediciones se hacen en una sesión normal.
+#   Enviar:    --lote "petición"   o   /lote petición     (--lote sin texto = análisis)
+#   Recoger:   --lote-resultado    o   /lote-resultado     (la última, o un ID)
+carpeta = "lotes"            # aquí se guarda cada lote enviado y su resultado
+# Qué ficheros del código se incluyen en el mensaje (patrones sobre el nombre).
+incluir = ["*.py", "*.md", "*.sh", "*.toml"]
+# Tope de caracteres de código por lote (≈ 3,5 caracteres por token). Lo que no cabe se
+# omite y se avisa antes de enviar.
+max_caracteres = 500000
+# Segundos entre consultas cuando se espera con --esperar.
+espera_segundos = 60

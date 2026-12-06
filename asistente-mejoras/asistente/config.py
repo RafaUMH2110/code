@@ -102,6 +102,15 @@ class Config:
     # turno). None = no guardar. Por defecto, ~/tmp/asistente-mejoras.
     carpeta_markdown: Path | None = field(default_factory=lambda: Path("~/tmp/asistente-mejoras").expanduser())
 
+    # ── [lote] ───────────────────────────────────────────────────────────────
+    carpeta_lotes: Path = CARPETA_ASISTENTE / "lotes"
+    # Qué ficheros del código se incluyen en el mensaje de un lote (patrones sobre el nombre).
+    lote_incluir: list[str] = field(default_factory=lambda: ["*.py", "*.md", "*.sh", "*.toml"])
+    # Tope de caracteres de código que se envían (≈ 3,5 caracteres por token).
+    lote_max_caracteres: int = 500_000
+    # Segundos entre consultas cuando se espera a que termine un lote.
+    lote_espera_segundos: int = 60
+
     # ── Solo de esta ejecución (no vienen del .toml) ─────────────────────────
     color: bool | None = None  # None = automático (solo si la salida es una terminal)
 
@@ -119,6 +128,10 @@ class Config:
             raise ErrorDeConfiguracion("max_tokens debe estar entre 1000 y 128000.")
         if self.esfuerzo is not None and self.esfuerzo not in ESFUERZOS:
             raise ErrorDeConfiguracion(f"El esfuerzo debe ser uno de {', '.join(ESFUERZOS)} o «ninguno».")
+        if self.lote_max_caracteres < 10_000:
+            raise ErrorDeConfiguracion("lote.max_caracteres debe ser al menos 10000.")
+        if self.lote_espera_segundos < 1:
+            raise ErrorDeConfiguracion("lote.espera_segundos debe ser al menos 1.")
         if self.max_iteraciones < 1:
             raise ErrorDeConfiguracion("max_iteraciones debe ser al menos 1.")
         if self.presupuesto_usd < 0:
@@ -337,6 +350,12 @@ def cargar_config(
     cfg.max_diff_traspaso = int(registro.get("max_diff_traspaso", cfg.max_diff_traspaso))
     if "carpeta_markdown" in registro:
         cfg.carpeta_markdown = carpeta_o_nada(carpeta_asistente, str(registro["carpeta_markdown"]))
+
+    lote = datos.get("lote", {})
+    cfg.carpeta_lotes = _ruta(carpeta_asistente, str(lote.get("carpeta", "lotes")))
+    cfg.lote_incluir = [str(p) for p in lote.get("incluir", cfg.lote_incluir)]
+    cfg.lote_max_caracteres = int(lote.get("max_caracteres", cfg.lote_max_caracteres))
+    cfg.lote_espera_segundos = int(lote.get("espera_segundos", cfg.lote_espera_segundos))
 
     # Línea de órdenes: solo cuenta lo que se haya indicado de verdad.
     for clave, valor in (cambios or {}).items():

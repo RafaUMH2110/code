@@ -54,6 +54,7 @@ Los ajustes se aplican en capas: **valores por defecto < `asistente.toml` < argu
 | `seguridad.confirmar_ediciones` | `--auto` | `/auto on\|off` | Pedir o no confirmación antes de cada cambio. |
 | `proyecto.objetivo` | `--objetivo` | — | Carpeta del código a modificar. |
 | `agente.max_iteraciones` | — | — | Vueltas seguidas del modelo por cada mensaje tuyo. |
+| `lote.incluir` · `lote.max_caracteres` · `lote.espera_segundos` · `lote.carpeta` | — | — | Qué código lleva un lote (patrones de nombre), tope de caracteres (≈ 3,5 por token), segundos entre consultas al esperar y carpeta donde se guardan los lotes. |
 | `registro.carpeta_markdown` | `--carpeta-markdown` | `/markdown` | Carpeta donde se guarda en `.md` lo que escribe el modelo (por defecto `~/tmp/asistente-mejoras`; `no` desactiva el guardado). |
 | `seguridad.python_objetivo` | — | `/python` | Intérprete con el que se lanzan las órdenes: `auto` (por defecto, busca un `.venv` en el código objetivo o junto a él), `ninguno` (el `python3` del PATH) o una ruta. Debe ser un entorno con las dependencias del proyecto (anthropic, pypdf, PyQt, ruff…). |
 | `terminal.nombre_usuario` | `--nombre` | `/nombre` | Nombre del indicador donde escribes (por defecto `rafa`, se ve como `rafa> `). |
@@ -87,6 +88,11 @@ Si una respuesta se corta en el tope, el asistente lo avisa y descarta cualquier
 | `/auto [on\|off]` | Aplicar ediciones sin preguntar |
 | `/coste` | Gasto de la sesión desglosado por modelo |
 | `/documentos` | Documentos disponibles en `docs/` |
+| `/lote [petición]` | API por lotes: envía un análisis de solo lectura (sin texto, el análisis de mejoras) |
+| `/lotes` | Lotes enviados y su estado |
+| `/recoger [ID]` | Descarga el resultado de un lote terminado (por defecto, el último) |
+| `/esperar [ID]` | Espera a que termine y muestra el resultado (Ctrl+C deja de esperar) |
+| `/cancelarlote ID` | Cancela un lote en curso |
 | `/compactar` | Sustituye la conversación por un resumen |
 | `/traspaso [resumen]` | Reescribe `traspaso.md` |
 | `/revertir <ruta>` | Devuelve un fichero a como estaba al empezar la sesión (y su gemelo) |
@@ -96,7 +102,28 @@ Si una respuesta se corta en el tope, el asistente lo avisa y descarta cualquier
 
 Mensajes de varias líneas: acaba la línea con `\` o abre y cierra con una línea que sea `"""`. Ctrl+C durante una respuesta la interrumpe sin cerrar el programa.
 
-Argumentos de arranque: `--config`, `--modelo`, `--max-tokens`, `--esfuerzo`, `--objetivo`, `--presupuesto`, `--auto`, `--nombre`, `--sin-color`, `--reanudar ID|ultima`, `--desde-traspaso FICHERO`, `--analizar`, `--prompt "texto"` (una sola consulta y sale) y `--listar-modelos`.
+Argumentos de arranque: `--config`, `--modelo`, `--max-tokens`, `--esfuerzo`, `--objetivo`, `--presupuesto`, `--auto`, `--nombre`, `--sin-color`, `--reanudar ID|ultima`, `--desde-traspaso FICHERO`, `--analizar`, `--lote ["petición"]`, `--esperar`, `--lote-resultado [ID]`, `--lote-lista`, `--lote-cancelar ID`, `--prompt "texto"` (una sola consulta y sale) y `--listar-modelos`.
+
+## 5 bis. API por lotes (la mitad de precio, resultado diferido)
+
+Los lotes de Anthropic (*Message Batches*) cobran el **50 %** de una llamada normal, pero el resultado no es inmediato: casi siempre llega en menos de una hora y, como máximo, en 24. Se envía, se espera y se recoge.
+
+**Qué cambia respecto a una sesión normal.** Un lote es **un único envío sin herramientas**: el modelo no puede abrir ficheros, editar ni ejecutar nada y seguir. Por eso el mensaje lleva dentro, en etiquetas `<fichero ruta="…">`, los documentos de `docs/` y el código de `codigo/` (los ficheros que encajen con `lote.incluir`, hasta `lote.max_caracteres`; los gemelos idénticos se envían una vez). La respuesta es de solo lectura: análisis, revisiones y propuestas, con los cambios escritos como fragmentos o diffs. Aplicarlos se hace después, en una sesión normal. Sirve, sobre todo, para `/analizar` y revisiones largas.
+
+```bash
+./asistente-mejoras --lote                      # análisis de mejoras (sin texto)
+./asistente-mejoras --lote "Revisa la tarea 3 y propón el plan" --esperar
+./asistente-mejoras --lote-lista                # lotes enviados y su estado
+./asistente-mejoras --lote-resultado            # recoge el último (o un ID)
+```
+
+Dentro de una sesión: `/lote [petición]`, `/lotes`, `/recoger [ID]`, `/esperar [ID]` y `/cancelarlote ID`.
+
+1. **Enviar.** Antes de mandarlo se enseña qué ficheros lleva y cuáles se han omitido (y por qué), los tokens estimados y el coste estimado con el descuento, incluido el máximo si la respuesta llena `max_tokens`. Pregunta si lo envías, salvo con `--auto` o `/auto on`.
+2. **Esperar o volver luego.** Con `--esperar` (o `/esperar`) consulta cada `lote.espera_segundos` hasta que termina; Ctrl+C deja de esperar **sin cancelar** el lote. También puedes cerrar el programa y recogerlo después, incluso desde otra sesión: cada lote queda en `lotes/<id>/`.
+3. **Recoger.** Enseña la respuesta, la guarda en `lotes/<id>/respuesta.md` y en la carpeta de Markdown, anota el gasto y, dentro de una sesión, la añade a la conversación para poder seguir hablando de ella. Recogerla otra vez usa la copia local y **no vuelve a contar el gasto**.
+
+El gasto por lotes aparece en `/coste` como «modelo (lotes)», con el descuento ya aplicado. Un lote caducado o cancelado no se cobra. `max_tokens`, el modelo y el esfuerzo son los de la sesión; ajústalos antes de enviar. Los límites de tamaño de un lote los fija Anthropic y cambian: si la API rechaza el lote por tamaño, baja `lote.max_caracteres`.
 
 ## 6. Coste
 
@@ -154,4 +181,5 @@ La carpeta `sesiones/` no se versiona.
 | Las pruebas fallan con «No module named …» (anthropic, httpx, PyQt, pymupdf, ruff…) | El Python usado no es el del proyecto. El arranque y cada orden fallida muestran cuál es. Crea un entorno para el código objetivo (`python3 -m venv .venv && .venv/bin/pip install -r cli/requirements.txt ruff mypy`), colócalo en su carpeta (el modo `auto` lo encuentra) o indícalo con `/python RUTA` o `python_objetivo`. El modelo recibe el aviso de que es un problema del entorno y no toca el código. |
 | «La orden … no está permitida» | Añade su prefijo a `comandos_permitidos` en `asistente.toml`. |
 | `edit` rechazada por «antiguo» no único o no encontrado | El modelo vuelve a leer el tramo y reintenta solo; si insiste, pídele que lea el fichero entre las líneas concretas. |
+| Quiero un análisis barato y no tengo prisa | `/lote` (la mitad de precio). Lo que no necesite herramientas puede ir por lotes. |
 | El gasto sube rápido | Usa `/compactar`, un modelo más económico (`/modelo`) o un `esfuerzo` más bajo. |

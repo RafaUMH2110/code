@@ -40,6 +40,7 @@ from asistente.config import (  # noqa: E402
 from asistente.costes import Contador, Uso, coste_de  # noqa: E402
 from asistente.exportar import ExportadorMarkdown  # noqa: E402
 from asistente.herramientas import Herramientas  # noqa: E402
+from asistente.lotes import Lotes  # noqa: E402
 from asistente.raices import ErrorDeRuta, Raices  # noqa: E402
 from asistente.registro import Registro  # noqa: E402
 from asistente.terminal import Terminal  # noqa: E402
@@ -80,12 +81,37 @@ class ApiFalsa:
     def __init__(self, respuestas: list[tuple[list[Bloque], str]]) -> None:
         self.respuestas = list(respuestas)
         self.peticiones: list[dict[str, Any]] = []
-        self.messages = SimpleNamespace(stream=self._stream)
+        self.lotes_creados: list[dict[str, Any]] = []
+        self.estado_lote = "in_progress"  # lo cambian las pruebas a «ended»
+        self.resultado_lote: Any = None
+        self.messages = SimpleNamespace(
+            stream=self._stream,
+            batches=SimpleNamespace(
+                create=self._crear_lote, retrieve=self._ver_lote, results=self._resultados_lote, cancel=lambda id_: None
+            ),
+        )
         self.models = SimpleNamespace(
             list=lambda limit=100: SimpleNamespace(
                 data=[SimpleNamespace(id="claude-sonnet-5-5", display_name="Sonnet 5.5")]
             )
         )
+
+    def _crear_lote(self, requests: list[dict[str, Any]]) -> Any:
+        self.lotes_creados.append(requests[0])
+        return SimpleNamespace(id="msgbatch_PRUEBA", processing_status="in_progress")
+
+    def _ver_lote(self, id_: str) -> Any:
+        terminado = self.estado_lote == "ended"
+        return SimpleNamespace(
+            id=id_,
+            processing_status=self.estado_lote,
+            request_counts=SimpleNamespace(
+                processing=0 if terminado else 1, succeeded=1 if terminado else 0, errored=0, canceled=0, expired=0
+            ),
+        )
+
+    def _resultados_lote(self, id_: str) -> list[Any]:
+        return [SimpleNamespace(custom_id="consulta-1", result=self.resultado_lote)]
 
     def _stream(self, **parametros: Any) -> Any:
         self.peticiones.append(parametros)
@@ -626,6 +652,116 @@ def prueba_markdown() -> None:
     )
 
 
+def prueba_lotes() -> None:
+    print("\n7c) API por lotes")
+    exito = SimpleNamespace(
+        type="succeeded",
+        message=SimpleNamespace(
+            content=[SimpleNamespace(type="text", text="# Análisis\n\nHay 2 tareas pendientes.")],
+            stop_reason="end_turn",
+            usage=SimpleNamespace(
+                input_tokens=100_000, output_tokens=10_000, cache_creation_input_tokens=0, cache_read_input_tokens=0
+            ),
+        ),
+    )
+
+    @con_montaje([], ("s",))
+    def _(m: Montaje) -> None:
+        api = m.api
+        # Los ficheros gemelos idénticos solo se envían una vez.
+        paquete = m.comandos.lotes.preparar("Revisa el módulo")
+        rutas = [r for r, _ in paquete.incluidos]
+        comprobar("docs/mejoras.md" in rutas and "codigo/cli/mod.py" in rutas, "el lote lleva documentos y código")
+        comprobar(
+            "codigo/app/mod.py" not in rutas and any("idéntico" in motivo for _, motivo in paquete.omitidos),
+            "un gemelo idéntico se omite y se dice",
+        )
+        comprobar(
+            "SECRETO" not in paquete.mensaje and ".git" not in " ".join(rutas), "el lote no lleva ficheros ignorados"
+        )
+        comprobar(
+            "NO dispones de herramientas" in paquete.sistema and "<fichero ruta=" in paquete.mensaje,
+            "el lote avisa de que no hay herramientas y marca los ficheros",
+        )
+
+        # Enviar (confirma con «s»).
+        id_lote = m.comandos.lotes.enviar("Revisa el módulo", confirmar=True)
+        peticion = api.lotes_creados[0]
+        comprobar(id_lote == "msgbatch_PRUEBA" and peticion["custom_id"] == "consulta-1", "enviar crea el lote")
+        comprobar(
+            peticion["params"]["model"] == m.cfg.modelo
+            and peticion["params"]["max_tokens"] == m.cfg.max_tokens
+            and peticion["params"]["output_config"] == {"effort": m.cfg.esfuerzo}
+            and "tools" not in peticion["params"],
+            "el lote usa el modelo, max_tokens y esfuerzo configurados y no lleva herramientas",
+        )
+        comprobar(
+            (m.cfg.carpeta_lotes / "msgbatch_PRUEBA" / "lote.json").is_file()
+            and (m.cfg.carpeta_lotes / "msgbatch_PRUEBA" / "mensaje.md").is_file(),
+            "el lote se guarda en disco",
+        )
+        comprobar(m.comandos.lotes.resolver_id("") == "msgbatch_PRUEBA", "«último» resuelve al más reciente")
+
+        # Recoger antes de tiempo: sigue en curso y no cuesta nada.
+        comprobar(m.comandos.lotes.recoger("msgbatch_PRUEBA").estado == "en curso", "un lote en curso no se recoge")
+        comprobar(m.contador.llamadas == 0, "y no gasta nada")
+
+        # Recoger terminado: texto, coste con 50 % de descuento y copia en Markdown.
+        api.estado_lote, api.resultado_lote = "ended", exito
+        m.comandos.recoger_y_mostrar("msgbatch_PRUEBA")
+        coste_normal = coste_de(m.cfg.modelo, Uso(entrada=100_000, salida=10_000))
+        comprobar(
+            coste_normal is not None and abs(m.contador.coste_total() - coste_normal * 0.5) < 1e-9,
+            f"el lote se cobra con el 50 % ({m.contador.coste_total():.4f} frente a {coste_normal})",
+        )
+        comprobar(
+            any("(lotes)" in linea for linea in m.contador.desglose()), "el gasto por lotes sale aparte en el desglose"
+        )
+        comprobar("Hay 2 tareas pendientes." in m.salida.getvalue(), "el resultado se enseña en pantalla")
+        comprobar(
+            len(list((m.cfg.carpeta_markdown or Path()).glob("lote_PRUEBA.md"))) == 1,
+            "el resultado se exporta a Markdown",
+        )
+        comprobar(
+            [x["role"] for x in m.agente.mensajes] == ["user", "assistant"],
+            "el resultado pasa a la conversación para poder seguir",
+        )
+
+        # Recoger otra vez: copia local, sin cobrar de nuevo.
+        antes = m.contador.coste_total()
+        segunda = m.comandos.lotes.recoger("msgbatch_PRUEBA")
+        comprobar(segunda.ya_recogido and m.contador.coste_total() == antes, "recoger dos veces no cobra dos veces")
+
+        listado = m.comandos.lotes.listar(con_estado=False)
+        comprobar(len(listado) == 1 and listado[0]["recogido"] is True, "el lote queda registrado como recogido")
+
+    @con_montaje([])
+    def _(m: Montaje) -> None:
+        # Errores de la API: se explican; nada se cobra.
+        carpeta = m.cfg.carpeta_lotes / "msgbatch_MAL"
+        carpeta.mkdir(parents=True)
+        (carpeta / "lote.json").write_text('{"id": "msgbatch_MAL", "modelo": "claude-sonnet-5-5"}', encoding="utf-8")
+        m.api.estado_lote = "ended"
+        m.api.resultado_lote = SimpleNamespace(type="errored", error=SimpleNamespace(message="petición no válida"))
+        resultado = m.comandos.lotes.recoger("msgbatch_MAL")
+        comprobar(
+            resultado.estado == "error" and "petición no válida" in resultado.texto and m.contador.llamadas == 0,
+            "un lote con error se explica y no se cobra",
+        )
+        m.api.resultado_lote = SimpleNamespace(type="expired")
+        comprobar(m.comandos.lotes.recoger("msgbatch_MAL").estado == "caducado", "un lote caducado se dice")
+        try:
+            Lotes(m.agente, m.api, m.registro, m.contador, m.terminal, m.agente.exportador).resolver_id("ultimo")
+            comprobar(True, "hay un lote previo")
+        except ErrorDeApi:
+            comprobar(False, "hay un lote previo")
+        comprobar(
+            coste_de("claude-sonnet-5-5 (lotes)", Uso(entrada=1_000_000))
+            == (coste_de("claude-sonnet-5-5", Uso(entrada=1_000_000)) or 0) * 0.5,
+            "coste_de aplica el descuento de lotes",
+        )
+
+
 def prueba_aplicacion() -> None:
     print("\n8) Arranque completo (principal)")
     with tempfile.TemporaryDirectory() as tmp:
@@ -705,6 +841,32 @@ def prueba_bucle_interactivo() -> None:
             aplicacion.cargar_config = antes
         comprobar(indicadores == ["Ana> "], "--nombre cambia el indicador de entrada")
 
+        # --lote --esperar: envía (confirma «s»), espera, recoge y termina sin entrar en el diálogo.
+        api_lote = ApiFalsa([])
+        api_lote.estado_lote = "ended"
+        api_lote.resultado_lote = SimpleNamespace(
+            type="succeeded",
+            message=SimpleNamespace(
+                content=[SimpleNamespace(type="text", text="Respuesta del lote")],
+                stop_reason="end_turn",
+                usage=SimpleNamespace(
+                    input_tokens=10, output_tokens=5, cache_creation_input_tokens=0, cache_read_input_tokens=0
+                ),
+            ),
+        )
+        terminal3, salida3 = consola("s")
+        aplicacion.cargar_config = con_carpeta_de_prueba  # type: ignore[assignment]
+        try:
+            codigo3 = aplicacion.principal(
+                ["--sin-color", "--lote", "Revisa", "--esperar"], api=api_lote, terminal=terminal3
+            )
+        finally:
+            aplicacion.cargar_config = antes
+        comprobar(
+            codigo3 == 0 and "Respuesta del lote" in salida3.getvalue() and len(api_lote.lotes_creados) == 1,
+            "--lote --esperar envía, espera y muestra el resultado",
+        )
+
 
 def main() -> int:
     for prueba in (
@@ -716,6 +878,7 @@ def main() -> int:
         prueba_agente,
         prueba_comandos,
         prueba_markdown,
+        prueba_lotes,
         prueba_aplicacion,
         prueba_bucle_interactivo,
     ):

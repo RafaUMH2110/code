@@ -37,6 +37,21 @@ class ExportadorMarkdown:
         assert self.carpeta is not None
         return len(list(self.carpeta.glob(f"{self.sesion}_t*.md"))) + 1
 
+    def guardar_con_nombre(self, nombre: str, contenido: str) -> Path | None:
+        """Guarda `contenido` como `<nombre>.md` (p. ej. el resultado de un lote), sin numerar."""
+        if self.carpeta is None or not contenido.strip():
+            return None
+        try:
+            self.carpeta.mkdir(parents=True, exist_ok=True)
+            ruta = self.carpeta / f"{nombre}.md"
+            ruta.write_text(contenido.strip() + "\n", encoding="utf-8")
+        except OSError as exc:
+            if not self._avisado:
+                self.terminal.aviso(f"No puedo guardar el Markdown en {self.carpeta}: {exc}")
+                self._avisado = True
+            return None
+        return ruta
+
     def guardar_turno(self, textos: list[str]) -> Path | None:
         """Guarda los textos del turno (en orden) y devuelve la ruta, o None si no hay nada que guardar."""
         contenido = "\n\n".join(t.strip() for t in textos if t.strip())

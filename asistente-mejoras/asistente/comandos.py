@@ -16,12 +16,19 @@ from typing import Any
 from .agente import PETICION_ANALISIS, Agente
 from .cliente import ErrorDeApi
 from .config import ESFUERZOS, Config, ErrorDeConfiguracion, carpeta_o_nada
+from .lotes import Lotes
 
 AYUDA = """\
 Órdenes (todo lo que no empiece por «/» se envía al modelo):
 
   /ayuda                 esta lista
   /analizar              analiza los documentos de «documentos/» frente al código y propone el orden de trabajo
+  /lote [petición]       API por lotes (50 % más barata, no inmediata): envía un único análisis de solo lectura
+                         con los documentos y el código dentro; sin texto, pide el análisis de mejoras
+  /lotes                 lotes enviados y su estado
+  /recoger [ID]          descarga el resultado de un lote terminado (por defecto, el último)
+  /esperar [ID]          espera a que termine el lote y muestra su resultado (Ctrl+C deja de esperar)
+  /cancelarlote ID       cancela un lote en curso
   /config                muestra los ajustes actuales
   /markdown [ruta|no]    muestra o cambia la carpeta donde se guarda en .md lo que escribe el modelo
   /python [ruta]         muestra o cambia el Python de las órdenes («auto» = busca un .venv, «-» = el del PATH)
@@ -50,6 +57,9 @@ class Comandos:
         self.agente = agente
         self.cfg = cfg
         self.terminal = agente.terminal
+        self.lotes = Lotes(
+            agente, agente.cliente.api, agente.registro, agente.contador, agente.terminal, agente.exportador
+        )
 
     def ejecutar(self, linea: str) -> bool:
         """Ejecuta una orden «/…». Devuelve False cuando hay que salir del programa."""
@@ -198,6 +208,61 @@ class Comandos:
             self.terminal.error(f"No hay documentos que analizar: deja el de mejoras en {self.cfg.documentos}")
             return
         self.agente.turno(PETICION_ANALISIS)
+
+    # ── API por lotes ────────────────────────────────────────────────────────
+    def cmd_lote(self, argumento: str) -> None:
+        self.lotes.enviar(argumento, confirmar=self.cfg.confirmar_ediciones)
+
+    def cmd_lotes(self, _: str) -> None:
+        lotes = self.lotes.listar()
+        if not lotes:
+            self.terminal.info("Todavía no has enviado ningún lote.")
+        for meta in lotes:
+            estado = meta.get("estado_api") or meta.get("estado", "?")
+            coste = f" · ${meta['coste_usd']:.4f}" if meta.get("coste_usd") else ""
+            self.terminal.info(
+                f"  {meta.get('id')}  {str(meta.get('creado', ''))[:16]}  {meta.get('modelo', '?')}  "
+                f"{estado}{coste}  «{str(meta.get('peticion', ''))[:50]}»"
+            )
+
+    def recoger_y_mostrar(self, id_lote: str) -> None:
+        """Recoge un lote, enseña el resultado y lo añade a la conversación para poder seguir."""
+        resultado = self.lotes.recoger(id_lote)
+        if resultado.estado == "en curso":
+            return
+        if resultado.ya_recogido:
+            self.terminal.tenue("  (ya recogido antes: copia local, sin coste nuevo)")
+        self.terminal.escribir(resultado.texto)
+        if resultado.estado != "correcto":
+            return
+        mensajes = self.agente.mensajes
+        if not mensajes or mensajes[-1]["role"] == "assistant":
+            meta = self.lotes._leer_meta(id_lote)
+            mensajes.append({"role": "user", "content": f"[Consulta enviada por lotes] {meta.get('peticion', '')}"})
+            mensajes.append({"role": "assistant", "content": [{"type": "text", "text": resultado.texto}]})
+            self.agente.guardar()
+            self.terminal.tenue("  El resultado queda en la conversación: puedes seguir hablando de él.")
+
+    def cmd_recoger(self, argumento: str) -> None:
+        self.recoger_y_mostrar(self.lotes.resolver_id(argumento))
+
+    def esperar_y_recoger(self, id_lote: str) -> None:
+        """Espera a que termine el lote y lo recoge. Ctrl+C deja de esperar, no cancela el lote."""
+        try:
+            self.lotes.esperar(id_lote)
+        except KeyboardInterrupt:
+            self.terminal.aviso(f"Dejo de esperar. El lote sigue en marcha: /recoger {id_lote}")
+            return
+        self.recoger_y_mostrar(id_lote)
+
+    def cmd_esperar(self, argumento: str) -> None:
+        self.esperar_y_recoger(self.lotes.resolver_id(argumento))
+
+    def cmd_cancelarlote(self, argumento: str) -> None:
+        if not argumento:
+            self.terminal.error("Indica el ID del lote: /cancelarlote msgbatch_…  (/lotes los lista)")
+            return
+        self.lotes.cancelar(argumento)
 
     def cmd_compactar(self, _: str) -> None:
         self.agente.compactar()

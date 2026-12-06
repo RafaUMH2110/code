@@ -62,6 +62,23 @@ def parsear(argv: list[str] | None) -> argparse.Namespace:
         help="carpeta donde se guarda en .md lo que escribe el modelo («no» = no guardar)",
     )
     p.add_argument(
+        "--lote",
+        nargs="?",
+        const="",
+        metavar="PETICIÓN",
+        help="API por lotes (50 %% más barata, no inmediata): envía un análisis de solo lectura; sin texto, el análisis de mejoras",
+    )
+    p.add_argument("--esperar", action="store_true", help="con --lote: espera a que termine y muestra el resultado")
+    p.add_argument(
+        "--lote-resultado",
+        nargs="?",
+        const="ultimo",
+        metavar="ID",
+        help="descarga el resultado de un lote (por defecto, el último)",
+    )
+    p.add_argument("--lote-lista", action="store_true", help="lista los lotes enviados y su estado")
+    p.add_argument("--lote-cancelar", metavar="ID", help="cancela un lote en curso")
+    p.add_argument(
         "--nombre", help="nombre que se muestra en el indicador de entrada (por defecto, el de asistente.toml)"
     )
     p.add_argument("--sin-color", action="store_true", help="salida sin colores")
@@ -168,6 +185,21 @@ def principal(
                 "Retomamos un trabajo anterior. Este es su traspaso; léelo, comprueba en el código lo que haga "
                 "falta y dime en pocas líneas dónde estamos y cuál es el siguiente paso:\n\n" + texto
             )
+        # API por lotes: cada opción hace una cosa y termina (no entra en el diálogo).
+        if args.lote_lista:
+            comandos.ejecutar("/lotes")
+            return _terminar(terminal, agente)
+        if args.lote_cancelar:
+            comandos.ejecutar(f"/cancelarlote {args.lote_cancelar}")
+            return _terminar(terminal, agente)
+        if args.lote_resultado is not None:
+            comandos.ejecutar(f"/recoger {args.lote_resultado}")
+            return _terminar(terminal, agente)
+        if args.lote is not None:
+            id_lote = comandos.lotes.enviar(args.lote, confirmar=cfg.confirmar_ediciones)
+            if id_lote and args.esperar:
+                comandos.esperar_y_recoger(id_lote)
+            return _terminar(terminal, agente)
         if args.analizar:
             comandos.ejecutar("/analizar")
         if args.prompt:
