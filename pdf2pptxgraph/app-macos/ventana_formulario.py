@@ -778,9 +778,17 @@ class FormularioMixin:
         self.boton_regenerar.setToolTip(
             "Repite todo el proceso con el mismo PDF y las opciones actuales, sin reutilizar\n"
             "la caché ni ningún guion anterior. Vuelve a llamar a la API y cuesta lo mismo\n"
-            "que una conversión nueva."
+            "que una conversión nueva. Con «El PDF viene de un PowerPoint» repite la copia\n"
+            "sin reutilizar lo que el modelo leyó de las ecuaciones."
         )
         self.boton_regenerar.clicked.connect(self.regenerar)
+        self.boton_borrar_cache = QPushButton("Borrar caché")
+        self.boton_borrar_cache.setMinimumHeight(30)
+        self.boton_borrar_cache.setToolTip(
+            "Borra lo guardado de conversiones anteriores y las ecuaciones que el modelo ya leyó.\n"
+            "No toca ninguna presentación ni ningún guion; repetir una conversión volverá a costar."
+        )
+        self.boton_borrar_cache.clicked.connect(self.vaciar_cache)
         self.boton_cancelar = QPushButton("Cancelar")
         self.boton_cancelar.setMinimumHeight(30)
         self.boton_cancelar.setEnabled(False)
@@ -792,6 +800,7 @@ class FormularioMixin:
         fila.addWidget(self.boton_regenerar, 1)
         fila.addWidget(self.boton_cancelar, 1)
         caja.addLayout(fila)
+        caja.addWidget(self.boton_borrar_cache)
 
         self.prevision = QLabel()
         self.prevision.setWordWrap(True)

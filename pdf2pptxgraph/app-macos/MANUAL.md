@@ -242,7 +242,7 @@ quien la abra con esa tipografía la verá como toca.
 ## 5. El panel de trabajo
 
 **Los cuatro botones.** *Convertir* hace todo; *Solo el guion* para en el JSON, sin
-montar nada; *Regenerar* repite todo el proceso con el mismo PDF y las opciones
+montar nada; *Regenerar* (también con «El PDF viene de un PowerPoint», donde no reutiliza lo leído de las ecuaciones) repite todo el proceso con el mismo PDF y las opciones
 que haya ahora (por si has cambiado alguna), **sin reutilizar la caché ni ningún
 guion anterior**: borra lo guardado de esa conversión, vuelve a pedirlo todo a la
 API y cuesta lo mismo que una conversión nueva (guarda lo nuevo en la caché);
@@ -554,7 +554,8 @@ bloques, páginas, tamaño de lote, tope de diapositivas, preguntas… y el PDF,
 entra por su **contenido**: renombrarlo no invalida nada, editarlo sí. También
 la invalida una versión de la app que le pida las cosas al modelo de otra manera.
 
-**Archivo → Vaciar la caché…** la limpia, diciendo antes cuánto ocupa.
+**Borrar caché** (botón bajo los de conversión, o **Archivo → Borrar la caché…**) la limpia, diciendo
+antes cuánto ocupa. Incluye las ecuaciones que el modelo ya leyó. No toca presentaciones ni guiones.
 
 ### 7.10 Editor de plantillas
 
@@ -738,7 +739,7 @@ escribes un identificador que no está en la tabla, el número sale marcado como
 | Abrir la carpeta de salidas | | En el Finder |
 | Mostrar el resultado en el Finder | `Cmd+Shift+J` | La última presentación |
 | Historial de conversiones… | `Cmd+Shift+H` | §7.8 |
-| Vaciar la caché… | | §7.9 |
+| Borrar la caché… | | §7.9 |
 | Preferencias… | `Cmd+,` | §10 |
 | Salir | `Cmd+Q` | |
 
@@ -966,3 +967,12 @@ El menú **Ver → Mostrar el registro** (Ctrl+L) pliega el registro para dejar 
 Con menos de unos 1000 px de ancho útil, los grupos del formulario pasan de dos
 columnas a una sola, y no hace falta desplazar en horizontal. **Convertir** es
 el botón destacado; *Solo el guion*, *Regenerar* y *Cancelar* son secundarios.
+
+
+## Carpeta «json»
+
+Los guiones nuevos (*Solo el guion*, o la casilla de guardar el guion) se escriben en una carpeta
+**`json/`** dentro de la de salida, junto a las presentaciones: `salidas/tema.pptx` y
+`salidas/json/tema.json`. *Montar desde un guion…* empieza a buscar ahí si existe. Con la CLI, un
+`--guion-salida guion.json` suelto también va a `json/guion.json`; si pones una ruta con carpeta, se
+respeta tal cual.

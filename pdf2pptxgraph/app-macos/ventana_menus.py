@@ -59,7 +59,7 @@ class MenusMixin:
         archivo.addAction(
             self._accion("Historial de conversiones…", self.ver_historial, "Ctrl+Shift+H")
         )
-        archivo.addAction(self._accion("Vaciar la caché…", self.vaciar_cache))
+        archivo.addAction(self._accion("Borrar la caché…", self.vaciar_cache))
         archivo.addSeparator()
         archivo.addAction(
             self._accion("Preferencias…", self.preferencias, "Ctrl+,", QAction.MenuRole.PreferencesRole)

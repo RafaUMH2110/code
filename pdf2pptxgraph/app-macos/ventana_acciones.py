@@ -59,7 +59,7 @@ class AccionesMixin:
         self.casilla_ecuaciones.setEnabled(copiar)
         ocupado = self.hilo is not None and self.hilo.isRunning()
         self.boton_guion.setEnabled(not copiar and not ocupado)
-        self.boton_regenerar.setEnabled(not copiar and not ocupado)
+        self.boton_regenerar.setEnabled(not ocupado)
         if self._info_pdf is not None:
             self._al_cambiar_pdf()  # repinta el aviso y la previsión
         else:
@@ -207,9 +207,10 @@ class AccionesMixin:
         DialogoCola(self, Path(carpeta), peticion).exec()
 
     def vaciar_cache(self) -> None:
-        """Borra lo guardado de conversiones anteriores."""
+        """Borra lo guardado de conversiones anteriores y lo leído de las ecuaciones."""
         cuantas, megas = nucleo.tamano_cache()
-        if not cuantas:
+        ecuaciones = nucleo.hay_cache_ecuaciones()
+        if not cuantas and not ecuaciones:
             QMessageBox.information(
                 self,
                 "La caché está vacía",
@@ -218,19 +219,27 @@ class AccionesMixin:
                 "esta se corta a la mitad.",
             )
             return
+        partes = []
+        if cuantas:
+            partes.append(f"{cuantas} conversión(es) guardadas, {megas:.1f} MB")
+        if ecuaciones:
+            partes.append("las ecuaciones que el modelo ya leyó")
         respuesta = QMessageBox.question(
             self,
-            "Vaciar la caché",
-            f"Hay {cuantas} conversión(es) guardadas, {megas:.1f} MB.\n\n"
-            "Si la vacías, repetir cualquiera de ellas volverá a costar lo que costó. "
-            "No se borra ninguna presentación.",
+            "Borrar la caché",
+            f"Hay {' y '.join(partes)}.\n\n"
+            "Si la borras, repetir cualquiera de ellas volverá a costar lo que costó. "
+            "No se borra ninguna presentación ni ningún guion.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if respuesta != QMessageBox.StandardButton.Yes:
             return
         borradas = nucleo.vaciar_cache()
-        self._al_registrar(f"Caché vaciada: {borradas} conversión(es).")
+        leidas = nucleo.vaciar_cache_ecuaciones()
+        self._al_registrar(
+            f"Caché borrada: {borradas} conversión(es)" + (" y las ecuaciones leídas." if leidas else ".")
+        )
 
     def editar_plantilla(self) -> None:
         """Abre el editor con la plantilla que está puesta ahora."""
@@ -316,6 +325,13 @@ class AccionesMixin:
             )
             return
         self._abrir_en_finder(carpeta)
+
+    def _carpeta_de_guiones(self) -> str:
+        """Los guiones se guardan en «json/», junto a las presentaciones: se empieza ahí si existe."""
+        base = self._carpeta_de_partida()
+        if base and (Path(base).expanduser() / "json").is_dir():
+            return str(Path(base).expanduser() / "json")
+        return base
 
     def _carpeta_de_partida(self) -> str:
         """Por dónde empiezan los diálogos de fichero: lo que haya más a mano."""

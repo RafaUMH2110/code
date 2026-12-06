@@ -165,7 +165,7 @@ Explorador a la terminal** para pegar su ruta sin escribirla.
 Para un PDF que importa, conviene separar las dos cosas que hace el script:
 
 ```bash
-python pdf_a_pptx.py apunte.pdf --guion-salida guion.json   # 1) cuesta tokens
+python pdf_a_pptx.py apunte.pdf --guion-salida guion.json   # 1) cuesta tokens (queda en json/guion.json)
 # ... abres guion.json, lo revisas y lo corriges ...
 python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx # 2) gratis e instantáneo
 ```
@@ -539,6 +539,9 @@ Si una diapositiva de contenido se pasa de seis puntos, el script la parte en do
 ---
 
 ## 11. Editar el guion a mano
+
+Un nombre suelto en `--guion-salida` se guarda en la carpeta `json/` (se crea si no existe); una ruta con
+carpeta se respeta tal cual.
 
 El JSON de `--guion-salida` tiene esta forma:
 
@@ -1099,7 +1102,7 @@ de otra manera: lo generado con las instrucciones anteriores no se reutiliza.
 ### Mantenimiento
 
 La caché vive en `cache/`, junto a las plantillas, y guarda las 60 conversiones más
-recientes; las más viejas se van borrando solas. Para vaciarla, **Archivo → Vaciar la
+recientes; las más viejas se van borrando solas. Para vaciarla, **Archivo → Borrar la
 caché…** (dice cuánto ocupa antes de borrar) o `--limpiar-cache`. No se borra ninguna
 presentación: solo lo guardado para no repetir llamadas.
 

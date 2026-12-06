@@ -606,7 +606,7 @@ PDF, que entra por su contenido y no por su nombre: renombrarlo no invalida
 nada, editarlo sí.
 
 La caché vive en `cache/` junto a las plantillas, guarda las 60 conversiones
-más recientes y se vacía con `--limpiar-cache` o desde **Archivo → Vaciar la
+más recientes y se vacía con `--limpiar-cache` o desde **Archivo → Borrar la
 caché…**. Para no usarla en una conversión concreta, `--sin-cache`.
 
 ## 4 duodecies. Modo lote: la mitad de precio (`--modo-lote`)

@@ -155,6 +155,8 @@ guion_json = None
 if "ok" in res:
     guion_json = res["ok"]["guion"]
     comprobar(guion_json is not None and Path(guion_json).is_file(), "escribe el guion en JSON")
+    comprobar(guion_json is not None and Path(guion_json).parent.name == "json",
+              f"y lo deja en la carpeta «json» ({guion_json})")
     comprobar("salida" not in res["ok"], "no monta ningún .pptx")
 
 # ── 4. Construir desde ese guion (sin llamar a la API) ──────────────────────
@@ -2899,6 +2901,7 @@ def _revisar_desde_pptx() -> None:
     print("\n38. PDF que viene de un PowerPoint")
     import ajustes as aj_
     from PySide6.QtWidgets import QApplication
+    from trabajador import Peticion
     from ventana import Ventana
 
     QApplication.instance() or QApplication([])
@@ -2907,6 +2910,16 @@ def _revisar_desde_pptx() -> None:
     comprobar(not ventana.boton_guion.isEnabled() and not ventana.grupos_de_redaccion[0].isEnabled(),
               "se apaga lo que solo vale con el modelo")
     comprobar("sin coste" in ventana.prevision.text(), "y la previsión dice que no cuesta")
+    comprobar(ventana.boton_regenerar.isEnabled(), "«Regenerar» sigue activo al copiar")
+    comprobar(ventana.boton_borrar_cache.isEnabled(), "y «Borrar caché» también")
+    lanzadas: list = []
+    ventana._arrancar = lambda peticion, titulo, continuar=False: lanzadas.append(peticion)  # type: ignore[method-assign]
+    ventana._peticion_base = lambda: Peticion(clave_api="x")  # type: ignore[method-assign]
+    ventana.campo_pdf.setText(str(SALIDAS / "no-importa.pdf"))
+    ventana.regenerar()
+    comprobar(bool(lanzadas) and lanzadas[0].tarea == "copiar" and lanzadas[0].regenerar,
+              "Regenerar copiando lanza una copia marcada como limpia")
+    del ventana._arrancar, ventana._peticion_base
     ventana.casilla_desde_pptx.setChecked(False)
     comprobar(ventana.boton_guion.isEnabled() and ventana.casilla_repaso.isEnabled(), "al desmarcar, vuelve")
 

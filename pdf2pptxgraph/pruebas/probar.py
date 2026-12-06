@@ -3231,6 +3231,26 @@ def prueba_agrupar_ecuaciones() -> None:
     comprobar(len(app._agrupar_ecuaciones(renglones)) == 2, "dos renglones que apenas se rozan siguen aparte")
 
 
+def prueba_json_y_cache_de_ecuaciones() -> None:
+    """Los guiones nuevos van a «json/»; la caché de ecuaciones se puede borrar."""
+    print("\n37 ter) Carpeta «json» y borrar la caché de ecuaciones")
+    base = SALIDAS / "carpeta-json"
+    shutil.rmtree(base, ignore_errors=True)
+    destino = app.en_carpeta_json(base / "tema.json")
+    comprobar(destino == base / "json" / "tema.json" and destino.parent.is_dir(), f"va a json/ ({destino})")
+    comprobar(app.en_carpeta_json(destino) == destino, "dentro de «json» no se anida otra vez")
+    comprobar(app._ruta_de_guion_nuevo(base / "otro.json") == base / "otro.json", "una ruta con carpeta se respeta")
+    original = app._ruta_cache_ecuaciones
+    app._ruta_cache_ecuaciones = lambda: base / "ecuaciones.json"
+    try:
+        comprobar(not app.hay_cache_ecuaciones() and not app.vaciar_cache_ecuaciones(), "sin caché no hay nada que borrar")
+        (base / "ecuaciones.json").write_text("{}", encoding="utf-8")
+        comprobar(app.hay_cache_ecuaciones(), "se detecta la caché")
+        comprobar(app.vaciar_cache_ecuaciones() and not app.hay_cache_ecuaciones(), "se borra")
+    finally:
+        app._ruta_cache_ecuaciones = original
+
+
 def prueba_ecuaciones_editables() -> None:
     """Copia desde PowerPoint con ecuaciones editables: OMML con imagen de reserva, y caída a imagen."""
     print("\n37) Ecuaciones editables (OMML)")
@@ -3437,6 +3457,7 @@ if __name__ == "__main__":
     prueba_fase_uno()
     prueba_ecuaciones_en_linea()
     prueba_agrupar_ecuaciones()
+    prueba_json_y_cache_de_ecuaciones()
     prueba_ecuaciones_editables()
 
     print("\n" + "═" * 70)

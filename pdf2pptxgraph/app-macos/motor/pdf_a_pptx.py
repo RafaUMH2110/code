@@ -6542,6 +6542,47 @@ def vaciar_cache() -> int:
     return cuantas
 
 
+def vaciar_cache_ecuaciones() -> bool:
+    """Borra lo que el modelo ya leyó de las ecuaciones. True si había algo."""
+    ruta = _ruta_cache_ecuaciones()
+    try:
+        if ruta.is_file():
+            ruta.unlink()
+            return True
+    except OSError as exc:
+        log.debug("No he podido borrar la caché de ecuaciones: %s", exc)
+    return False
+
+
+def hay_cache_ecuaciones() -> bool:
+    return _ruta_cache_ecuaciones().is_file()
+
+
+def en_carpeta_json(ruta: Path) -> Path:
+    """
+    Lleva un guion nuevo a la carpeta «json» de al lado de la presentación.
+
+    «salidas/tema.json» → «salidas/json/tema.json». Si ya está en una carpeta
+    llamada «json» no se anida otra vez. La carpeta se crea al llamar.
+    """
+    ruta = ruta.expanduser()
+    if ruta.parent.name.lower() == "json":
+        destino = ruta
+    else:
+        destino = ruta.parent / "json" / ruta.name
+    try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        log.debug("No puedo crear %s: %s", destino.parent, exc)
+        return ruta
+    return destino
+
+
+def _ruta_de_guion_nuevo(ruta: Path) -> Path:
+    """`--guion-salida`: un nombre suelto va a «json/»; una ruta con carpeta se respeta."""
+    return en_carpeta_json(ruta) if len(ruta.parts) == 1 else ruta
+
+
 def tamano_cache() -> tuple[int, float]:
     """Cuántas conversiones guardadas y cuántos MB ocupan."""
     carpeta = carpeta_cache()
@@ -10006,7 +10047,7 @@ def _convertir_uno(cfg: Config) -> ResultadoDeFichero:
     guion = generar_guion(cliente, cfg, info, modo)
 
     if cfg.guion_salida:
-        destino = guardar_guion(guion, cfg.guion_salida)
+        destino = guardar_guion(guion, _ruta_de_guion_nuevo(cfg.guion_salida))
         log.info("Guion guardado en %s", destino)
 
     constructor = ConstructorPptx(cfg)
@@ -10233,7 +10274,7 @@ def _ejecutar(cfg: Config) -> int:
     guion = generar_guion(cliente, cfg, info, modo)
 
     if cfg.guion_salida:
-        destino = guardar_guion(guion, cfg.guion_salida)
+        destino = guardar_guion(guion, _ruta_de_guion_nuevo(cfg.guion_salida))
         log.info("Guion guardado en %s", destino)
 
     constructor = ConstructorPptx(cfg)

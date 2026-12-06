@@ -407,7 +407,9 @@ class Trabajador(QObject):
             # `resolver_salida` lo lleve a la carpeta de salidas, igual que al
             # .pptx; con la ruta completa del PDF se quedaría junto al PDF.
             destino = p.salida.with_suffix(".json") if p.salida else Path(cfg.pdf.with_suffix(".json").name)
-            ruta_guion = nucleo.guardar_guion(guion, nucleo.resolver_salida(destino, cfg.pdf.with_suffix(".json")))
+            ruta_guion = nucleo.guardar_guion(
+                guion, nucleo.en_carpeta_json(nucleo.resolver_salida(destino, cfg.pdf.with_suffix(".json")))
+            )
             self.registro.emit(f"Guion guardado en {ruta_guion}")
 
         if p.parar_en_guion and p.tarea != "guion":
@@ -454,6 +456,9 @@ class Trabajador(QObject):
         self.total = max(1, min(hasta, info.paginas) - desde + 1) + 1
         self.registro.emit(f"PDF2PPTXGraph {nucleo.VERSION}")
         con_ecuaciones = cfg.ecuaciones_editables
+        if self.peticion.regenerar:
+            cfg.cache = False
+            self.registro.emit("↻ Regenerar: no se reutiliza lo que el modelo ya leyó de las ecuaciones.")
         self.registro.emit(
             f"Copiando «{cfg.pdf.name}» diapositiva a diapositiva, "
             + ("leyendo las ecuaciones con el modelo" if con_ecuaciones else "sin usar la API")
