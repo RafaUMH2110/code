@@ -173,7 +173,7 @@ class Ventana(
         contenido.layout().activate()
         pide = max(formulario.height(), contenido.minimumSizeHint().height(), contenido.height())
         alto = pide + 85
-        return (ancho, max(820, min(alto, 1000)))
+        return (ancho, max(820, min(alto, 1400)))
 
     def dragEnterEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
         if evento.mimeData().hasUrls() and any(
