@@ -477,6 +477,12 @@ resto (fotos, esquemas, fondos, fórmulas) como imágenes. No usa la API ni la p
 Admite `-o`, `--paginas` y `--contrasena`. No recupera animaciones, notas, vídeos ni
 gráficos o SmartArt editables. Hace falta PyMuPDF.
 
+**Ecuaciones.** Una línea que es toda fórmula va como imagen. Una frase con ecuaciones dentro
+(«para que el orden de E(z⁻¹) sea mínimo…») queda como texto editable y solo cada ecuación es
+una imagen, en su sitio: PowerPoint no admite imágenes dentro de una frase, así que el texto se
+parte en cuadros y la ecuación ocupa el hueco. Si cambias mucho la longitud de un trozo de texto,
+habrá que recolocar la imagen a mano.
+
 ---
 
 ## 10. Los cinco tipos de diapositiva
