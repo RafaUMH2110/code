@@ -1581,7 +1581,8 @@ def _revisar_interfaz() -> None:
         comprobar(v.registro.isHidden(), "Ver → Mostrar el registro lo pliega")
         v.accion_ver_registro.setChecked(True)
         comprobar(not v.registro.isHidden(), "y lo vuelve a enseñar")
-        v.resize(1400, 900)
+        # Ancho de sobra para las dos columnas, sea cual sea el reparto del panel de registro.
+        v.resize(v.ANCHO_DOS_COLUMNAS + 120 + max(390, v.division.sizes()[1]), 900)
         QApplication.processEvents()
         contenido = v.area_parametros.widget()
         alturas = []
