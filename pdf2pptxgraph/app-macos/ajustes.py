@@ -81,6 +81,7 @@ POR_DEFECTO: dict[str, Any] = {
     "recientes": [],
     "abrir_al_terminar": True,
     "avisar_al_terminar": True,  # notificación y rebote del Dock si la ventana está en segundo plano
+    "asistente_visto": False,  # el asistente de primer uso ya se ha cerrado (terminado o saltado)
     "avanzado_abierto": False,  # sección «Avanzado» del formulario desplegada
     "aviso_coste": 0.0,  # avisar si una conversión prevé pasar de X $ (0 = nunca)
     "aviso_coste_mes": 0.0,  # avisar si el mes pasaría de X $ (0 = nunca)

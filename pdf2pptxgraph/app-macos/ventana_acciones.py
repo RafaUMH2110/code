@@ -261,6 +261,31 @@ class AccionesMixin:
         else:
             self._al_registrar("Bloques: los decide el modelo.")
 
+    def abrir_asistente(self) -> None:
+        """Abre el asistente de configuración y refresca lo que pudo cambiar."""
+        from asistente import DialogoAsistente
+
+        dialogo = DialogoAsistente(self, self.ajustes, self.carpeta_app)
+        dialogo.exec()
+        elegida = self.ajustes.carpeta("carpeta_salidas")
+        self._poner_ruta(self.campo_carpeta, str(elegida) if elegida else "")
+        self.recargar_claves()
+
+    def asistente_si_toca(self) -> bool:
+        """
+        Abre el asistente la primera vez que se arranca sin ninguna clave.
+
+        Quien ya tiene clave (usuarios de antes) no lo necesita: se marca como
+        visto sin enseñárselo, y sigue disponible en Ayuda.
+        """
+        if self.ajustes.obtener("asistente_visto"):
+            return False
+        if aj.claves_disponibles(self.carpeta_app):
+            self.ajustes.fijar("asistente_visto", True)
+            return False
+        self.abrir_asistente()
+        return True
+
     def abrir_registros(self) -> None:
         """La carpeta con el registro de cada conversión."""
         carpeta = nucleo.carpeta_de_registros()

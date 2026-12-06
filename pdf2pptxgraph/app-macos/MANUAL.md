@@ -103,6 +103,10 @@ vez conviene pasar por **Preferencias** (`Cmd+,`) y poner:
 
 ---
 
+### Asistente de configuración
+
+La primera vez que se abre la app **sin ninguna clave de API** sale un asistente de tres pasos: qué bibliotecas opcionales faltan (PyMuPDF y Pillow), la clave (se puede pegar y guardar en el llavero, y comprobar sin gastar tokens) y la carpeta de las presentaciones con la firma. *Saltar* lo cierra sin más. Quien ya tenía clave no lo ve. Se vuelve a abrir cuando quieras en **Ayuda → Asistente de configuración…**.
+
 ## 3. La ventana de un vistazo
 
 La ventana tiene dos columnas:
