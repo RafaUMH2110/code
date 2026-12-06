@@ -21,7 +21,7 @@ Programa de terminal, pensado para ejecutarse desde VS Code, que **lee el códig
 
 Primer uso recomendado: `/analizar`. Lee el documento de `documentos/`, lo contrasta con el código y te propone las tareas pendientes y su orden.
 
-Todo el detalle (configuración, órdenes, flujo de trabajo, traspaso, seguridad y cómo ampliarlo) está en el [manual](MANUAL.md).
+Guía paso a paso: [manual de uso](MANUAL_DE_USO.md). Todo el detalle (configuración, órdenes, flujo de trabajo, traspaso, seguridad y cómo ampliarlo) está en el [manual](MANUAL.md).
 
 ## Estructura
 

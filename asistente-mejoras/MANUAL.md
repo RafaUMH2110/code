@@ -1,5 +1,7 @@
 # Manual del asistente de mejoras
 
+> Este es el manual de **referencia**. Para una guía paso a paso, consulta el [manual de uso](MANUAL_DE_USO.md).
+
 ## 1. Qué hace y cómo piensa
 
 El asistente es un **agente**: le escribes lo que quieres y el modelo decide qué mirar y qué cambiar usando herramientas, hasta que tiene una respuesta. En cada *turno*:
