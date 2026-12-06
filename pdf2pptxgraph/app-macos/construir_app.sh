@@ -137,6 +137,12 @@ if python -c "import pymupdf" 2>/dev/null; then
 elif python -c "import fitz" 2>/dev/null; then
   ARGS+=(--hidden-import fitz --collect-binaries fitz)
 fi
+# Las ecuaciones editables (latex2mathml y mathml2omml) también se importan a
+# propósito dentro de una función, y latex2mathml lleva una tabla de símbolos
+# como fichero de datos: sin esto, esa casilla fallaría solo en la app empaquetada.
+if python -c "import latex2mathml, mathml2omml" 2>/dev/null; then
+  ARGS+=(--hidden-import latex2mathml.converter --hidden-import mathml2omml --collect-data latex2mathml)
+fi
 [ -f recursos/icono.icns ] && ARGS+=(--icon recursos/icono.icns)
 
 pyinstaller "${ARGS[@]}" main.py

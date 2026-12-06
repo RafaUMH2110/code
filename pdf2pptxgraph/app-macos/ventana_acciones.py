@@ -56,6 +56,7 @@ class AccionesMixin:
         for control in (*self.grupos_de_redaccion, self.casilla_guion, self.casilla_planificar,
                         self.casilla_repaso):
             control.setEnabled(not copiar)
+        self.casilla_ecuaciones.setEnabled(copiar)
         ocupado = self.hilo is not None and self.hilo.isRunning()
         self.boton_guion.setEnabled(not copiar and not ocupado)
         self.boton_regenerar.setEnabled(not copiar and not ocupado)

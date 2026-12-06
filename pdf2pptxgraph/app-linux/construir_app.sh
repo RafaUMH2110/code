@@ -79,6 +79,13 @@ if python -c "import pymupdf" 2>/dev/null; then
   ARGS+=(--hidden-import pymupdf --collect-binaries pymupdf)
 fi
 
+# Las ecuaciones editables (latex2mathml y mathml2omml) también se importan a
+# propósito dentro de una función, y latex2mathml lleva una tabla de símbolos
+# como fichero de datos: sin esto, esa casilla fallaría solo en la app empaquetada.
+if python -c "import latex2mathml, mathml2omml" 2>/dev/null; then
+  ARGS+=(--hidden-import latex2mathml.converter --hidden-import mathml2omml --collect-data latex2mathml)
+fi
+
 pyinstaller "${ARGS[@]}" "$FUENTE/main.py"
 
 APP="$AQUI/dist/PDF2PPTXGraph"

@@ -477,6 +477,37 @@ resto (fotos, esquemas, fondos, fórmulas) como imágenes. No usa la API ni la p
 Admite `-o`, `--paginas` y `--contrasena`. No recupera animaciones, notas, vídeos ni
 gráficos o SmartArt editables. Hace falta PyMuPDF.
 
+**Ecuaciones editables (`--ecuaciones-editables`).** Con esta opción las fórmulas no salen como
+imagen sino como ecuaciones de PowerPoint que se editan con su editor de ecuaciones:
+
+```bash
+python3 pdf_a_pptx.py clase.pdf --desde-pptx --ecuaciones-editables
+```
+
+Cada fórmula se recorta, el modelo la lee y la escribe en LaTeX, y el LaTeX se convierte a
+OMML (el formato de las ecuaciones de PowerPoint) con `latex2mathml` y `mathml2omml`
+(`pip install latex2mathml mathml2omml`). Usa la API, con un coste pequeño por fórmula. Lo ya leído
+queda en una caché (`ecuaciones.json`, junto al historial), así que repetir la conversión no vuelve
+a pagarlo; `cache=False` en la configuración la salta.
+
+- Cada ecuación lleva de reserva su imagen: PowerPoint enseña la ecuación; Keynote, Google
+  Slides y LibreOffice, la imagen.
+- Si el modelo no la lee con seguridad o el LaTeX no se convierte, esa fórmula se queda como
+  imagen, como sin la opción.
+- La ecuación va en su propio cuadro, en su sitio. Dentro de una frase, el texto sigue partido en
+  cuadros con la ecuación en el hueco.
+
+Para comprobar cómo lee el modelo un PDF concreto, con LaTeX de verdad:
+
+```bash
+cd pruebas
+python3 revisar_ecuaciones.py ../ruta/documento.pdf --paginas 3-6
+```
+
+Saca un informe HTML (`revision-ecuaciones/informe.html`) con, para cada ecuación, el recorte
+del PDF junto al LaTeX compilado con `pdflatex` (MacTeX, TeX Live…), el texto del LaTeX y si pasa
+a ecuación de PowerPoint. Sin `pdflatex` el informe sale igual, solo sin la imagen compilada.
+
 **Ecuaciones.** Una línea que es toda fórmula va como imagen. Una frase con ecuaciones dentro
 («para que el orden de E(z⁻¹) sea mínimo…») queda como texto editable y solo cada ecuación es
 una imagen, en su sitio: PowerPoint no admite imágenes dentro de una frase, así que el texto se

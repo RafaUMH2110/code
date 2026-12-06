@@ -2508,6 +2508,37 @@ def _revisar_prevision_diapositivas() -> None:
     v.close()
 
 
+def _revisar_casilla_ecuaciones() -> None:
+    print("\n37) Casilla «Ecuaciones editables»")
+    import ajustes as aj_
+    from PySide6.QtWidgets import QApplication
+    from ventana import Ventana
+
+    QApplication.instance() or QApplication([])
+    ajustes = aj_.Ajustes()
+    antes = ajustes.obtener("ecuaciones_editables")
+    v = Ventana(ajustes, APP)
+    try:
+        v.casilla_desde_pptx.setChecked(False)
+        comprobar(not v.casilla_ecuaciones.isEnabled(), "sin «viene de un PowerPoint» está apagada")
+        v.casilla_desde_pptx.setChecked(True)
+        comprobar(v.casilla_ecuaciones.isEnabled(), "con él se enciende")
+        v.casilla_ecuaciones.setChecked(False)
+        comprobar("sin API, sin coste" in v.prevision.text(), "sin la casilla, la previsión dice «sin coste»")
+        v.casilla_ecuaciones.setChecked(True)
+        comprobar("ecuaciones" in v.prevision.text() and "sin coste" not in v.prevision.text(),
+                  "con ella, la previsión avisa de que se usa la API")
+        orden = v._orden_equivalente()
+        comprobar("--desde-pptx" in orden and "--ecuaciones-editables" in orden, "y la orden equivalente la lleva")
+        comprobar(v._peticion_base().ecuaciones_editables, "la petición también")
+        v.casilla_desde_pptx.setChecked(False)
+        comprobar(not v._peticion_base().ecuaciones_editables, "pero sin copiar, la petición no la arrastra")
+    finally:
+        v.casilla_ecuaciones.setChecked(bool(antes))
+        v.casilla_desde_pptx.setChecked(False)
+        ajustes.fijar("ecuaciones_editables", antes)
+
+
 def _revisar_asistente() -> None:
     print("\n36) Asistente de primer uso")
     import ajustes as aj_
@@ -2874,6 +2905,7 @@ _revisar_regenerar()
 _revisar_prevision_diapositivas()
 _revisar_desde_pptx()
 _revisar_asistente()
+_revisar_casilla_ecuaciones()
 _revisar_sello_de_modificacion()
 
 

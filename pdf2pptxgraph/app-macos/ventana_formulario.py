@@ -286,6 +286,16 @@ class FormularioMixin:
         self.casilla_desde_pptx.toggled.connect(self._al_cambiar_desde_pptx)
         formulario.addRow(self.casilla_desde_pptx)
 
+        self.casilla_ecuaciones = QCheckBox("Ecuaciones editables (usa el modelo)")
+        self.casilla_ecuaciones.setToolTip(
+            "Las fórmulas pasan a ser ecuaciones de PowerPoint que se pueden editar, en vez\n"
+            "de imágenes. El modelo lee cada una y la escribe en LaTeX; si alguna no se lee\n"
+            "con seguridad, se queda como imagen. Usa la API (coste pequeño, por fórmula) y\n"
+            "necesita latex2mathml y mathml2omml. Solo con «El PDF viene de un PowerPoint»."
+        )
+        self.casilla_ecuaciones.setEnabled(False)
+        formulario.addRow(self.casilla_ecuaciones)
+
         grupo.setLayout(formulario)
         return grupo
 

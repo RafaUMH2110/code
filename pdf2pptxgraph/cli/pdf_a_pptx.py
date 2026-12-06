@@ -608,6 +608,7 @@ class Config:
     figuras_propias: dict[int, str] = field(default_factory=dict)
     repesca: bool = REPESCAR_PAGINAS  # reintentar las páginas sin diapositiva
     planificar: bool = False  # una llamada previa que reparte el contenido
+    ecuaciones_editables: bool = False  # en la copia desde PowerPoint: las ecuaciones, como ecuaciones
     verificar: bool = True  # contrastar cifras y siglas con el PDF de origen
     instrucciones: str = ""  # instrucciones adicionales libres, que se añaden al prompt
     # Bloques temáticos decididos de antemano. Si están, el modelo reparte el
@@ -7972,6 +7973,7 @@ class ResultadoCopia:
     salida: Path
     diapositivas: int
     imagenes: int
+    ecuaciones: int = 0  # las que han salido como ecuación editable
 
 
 @dataclass(slots=True)
@@ -8050,9 +8052,13 @@ def _ecuaciones_en_linea(trozos: Sequence[dict[str, Any]]) -> list[list[dict[str
     return resultado
 
 
-def _renglones(pagina: Any, excluidas: Sequence[Caja]) -> tuple[list[_Fila], list[Caja]]:
+def _renglones(
+    pagina: Any, excluidas: Sequence[Caja]
+) -> tuple[list[_Fila], list[Caja], list[tuple[Caja, float]]]:
     """
-    Renglones que pasan a texto, y cajas de lo escrito que se queda en imagen.
+    Renglones que pasan a texto, cajas de lo escrito que se queda en imagen y,
+    aparte, las cajas de las fórmulas con el tamaño de su letra (candidatas a
+    ecuación editable; si no se convierten, se quedan en imagen).
 
     Una línea que es toda fórmula se queda entera como imagen. Una línea con
     texto y fórmulas dentro («para que el orden de E(z⁻¹) sea mínimo…») pasa a
@@ -8062,6 +8068,7 @@ def _renglones(pagina: Any, excluidas: Sequence[Caja]) -> tuple[list[_Fila], lis
     """
     convertibles: list[dict[str, Any]] = []
     como_imagen: list[Caja] = []
+    formulas: list[tuple[Caja, float]] = []
     cortes: list[Caja] = []  # fórmulas en línea: el texto no puede cruzarlas
     mixtas: set[int] = set()  # spans de líneas con fórmula en línea
     for bloque in pagina.get_text("dict").get("blocks", []):
@@ -8082,12 +8089,15 @@ def _renglones(pagina: Any, excluidas: Sequence[Caja]) -> tuple[list[_Fila], lis
                             min(s["bbox"][0] for s in tramo), min(s["bbox"][1] for s in tramo),
                             max(s["bbox"][2] for s in tramo), max(s["bbox"][3] for s in tramo),
                         )
-                        como_imagen.append(caja)
+                        formulas.append((caja, float(max(x["size"] for x in tramo))))
                         cortes.append(caja)
                     texto = [s for s in trozos if id(s) not in en_formula]
                     mixtas.update(id(s) for s in texto)
                     convertibles.extend(s for s in texto if not any(_dentro(s["bbox"], z) for z in excluidas))
                     continue
+            if formula and not girada and not ilegible:
+                formulas.append((tuple(linea["bbox"]), float(max(x["size"] for x in trozos))))
+                continue
             if girada or formula or ilegible:
                 como_imagen.append(tuple(linea["bbox"]))
                 continue
@@ -8132,7 +8142,7 @@ def _renglones(pagina: Any, excluidas: Sequence[Caja]) -> tuple[list[_Fila], lis
                     any(id(s) in mixtas for s in tramo),
                 )
             )
-    return filas, como_imagen
+    return filas, como_imagen, formulas
 
 
 def _cuadros(filas: Sequence[_Fila]) -> list[list[_Fila]]:
@@ -8247,11 +8257,205 @@ def _escribir_tramo(
             break
 
 
+# ╔═══════════════════════════════════════════════════════════════════════════╗
+# ║ 7 ter. ECUACIONES EDITABLES                                               ║
+# ╚═══════════════════════════════════════════════════════════════════════════╝
+#
+# Con `ecuaciones_editables`, cada fórmula que la copia habría dejado como
+# imagen se manda al modelo (que la lee como imagen y la escribe en LaTeX), el
+# LaTeX se pasa a MathML y de ahí a OMML, que es el formato de las ecuaciones de
+# PowerPoint, y se coloca en su sitio como una ecuación de verdad.
+#
+# PowerPoint guarda las ecuaciones dentro de `mc:AlternateContent`: la rama
+# `a14` lleva la ecuación y la rama de reserva, para los programas que no la
+# entienden (Keynote, Google Slides, LibreOffice), lleva su imagen. Así ninguna
+# versión pierde la fórmula. Si una ecuación no se puede leer o convertir, se
+# queda como imagen, como antes.
+
+NS_MATE: Final[str] = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+NS_DML: Final[str] = "http://schemas.openxmlformats.org/drawingml/2006/main"
+NS_A14: Final[str] = "http://schemas.microsoft.com/office/drawing/2010/main"
+NS_MC: Final[str] = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+ECUACIONES_POR_LLAMADA: Final[int] = 12
+ECUACIONES_DPI: Final[int] = 250
+ECUACIONES_ANCHO_MAXIMO: Final[int] = 1400  # píxeles de la imagen que viaja al modelo
+ESQUEMA_ECUACIONES: Final[dict[str, Any]] = {
+    "type": "object",
+    "properties": {
+        "ecuaciones": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer"},
+                    "latex": {"type": "string"},
+                    "legible": {"type": "boolean"},
+                },
+                "required": ["id", "latex", "legible"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["ecuaciones"],
+    "additionalProperties": False,
+}
+PROMPT_ECUACIONES: Final[str] = """\
+Eres un transcriptor de ecuaciones. Recibes imágenes recortadas de fórmulas de
+un documento técnico y devuelves cada una escrita en LaTeX.
+
+Reglas:
+1. Transcribe exactamente lo que se ve: ni simplifiques, ni resuelvas, ni completes.
+2. Sin delimitadores (nada de $, \\[ ni \\( ) y sin \\displaystyle, \\label, \\tag, \\nonumber
+   ni entornos align o equation. Una sola línea de LaTeX por ecuación; si la imagen tiene
+   varias líneas, usa una matriz (\\begin{matrix}…\\end{matrix}) solo si de verdad lo es.
+3. Usa órdenes básicas: \\frac, \\sqrt, ^, _, \\sum, \\int, \\prod, \\lim, letras
+   griegas, \\left y \\right, \\cdot, \\times, \\pm, \\leq, \\geq, \\neq, \\approx,
+   \\infty, \\partial, \\nabla, \\vec, \\hat, \\bar, \\dot, \\overline, \\mathbf,
+   \\mathrm y las matrices pmatrix, bmatrix y matrix. El texto dentro de una fórmula, con \\text{}.
+4. Respeta la tipografía: variables en cursiva (por defecto), funciones y unidades en
+   recto (\\operatorname{sen}, \\mathrm{kg}), vectores y matrices en negrita (\\mathbf).
+5. Los superíndices como z^{-1} van siempre con llaves.
+6. Si la imagen no es una fórmula, está cortada o no se lee con seguridad, devuelve
+   legible=false y latex vacío: es mejor no inventar nada.
+Devuelve un elemento por imagen, con el mismo id que se te dio."""
+_aviso_ecuaciones = False
+
+
+def _herramientas_de_ecuaciones() -> tuple[Any, Any] | None:
+    """(latex2mathml.converter, mathml2omml), o None —avisando una vez— si faltan."""
+    global _aviso_ecuaciones
+    try:
+        import latex2mathml.converter as a_mathml
+        import mathml2omml as a_omml
+    except ImportError:
+        if not _aviso_ecuaciones:
+            _aviso_ecuaciones = True
+            log.warning(
+                "⚠ Faltan latex2mathml y mathml2omml: las ecuaciones se quedan como imagen.\n"
+                "  Instálalos con:  python -m pip install latex2mathml mathml2omml"
+            )
+        return None
+    return a_mathml, a_omml
+
+
+def latex_a_omml(latex: str, tamano: float, herramientas: tuple[Any, Any] | None = None) -> Any | None:
+    """
+    Una ecuación de PowerPoint (elemento `m:oMath`) a partir de LaTeX, o None si no se puede.
+
+    `tamano` es el cuerpo de letra en puntos. Cada tramo lleva su `a:rPr` con
+    Cambria Math, que es lo que PowerPoint escribe él mismo.
+    """
+    herramientas = herramientas or _herramientas_de_ecuaciones()
+    if herramientas is None or not latex.strip():
+        return None
+    a_mathml, a_omml = herramientas
+    try:
+        xml = a_omml.convert(a_mathml.convert(latex))
+        raiz = etree.fromstring(f'<raiz xmlns:m="{NS_MATE}" xmlns:a="{NS_DML}">{xml}</raiz>')
+    except Exception as exc:  # noqa: BLE001 - el LaTeX del modelo puede traer cualquier cosa
+        log.debug("LaTeX que no se convierte (%s): %r", exc, latex, exc_info=True)
+        return None
+    ecuacion = raiz.find(f"{{{NS_MATE}}}oMath")
+    tramos = list(raiz.iter(f"{{{NS_MATE}}}r"))
+    if ecuacion is None or not tramos:
+        return None
+    for tramo in tramos:
+        texto = tramo.find(f"{{{NS_MATE}}}t")
+        if texto is None:
+            continue
+        rpr = etree.Element(f"{{{NS_DML}}}rPr")
+        rpr.set("lang", "es-ES")
+        rpr.set("sz", str(max(100, int(round(tamano * 100)))))
+        letra = etree.SubElement(rpr, f"{{{NS_DML}}}latin")
+        letra.set("typeface", "Cambria Math")
+        letra.set("panose", "02040503050406030204")
+        letra.set("pitchFamily", "18")
+        letra.set("charset", "0")
+        texto.addprevious(rpr)
+    return ecuacion
+
+
+def _ruta_cache_ecuaciones() -> Path:
+    return carpeta_de_datos() / "ecuaciones.json"
+
+
+def _leer_cache_ecuaciones() -> dict[str, str]:
+    try:
+        datos = json.loads(_ruta_cache_ecuaciones().read_text(encoding="utf-8"))
+        return {str(k): str(v) for k, v in datos.items()} if isinstance(datos, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _guardar_cache_ecuaciones(cache: dict[str, str]) -> None:
+    try:
+        ruta = _ruta_cache_ecuaciones()
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        recientes = dict(list(cache.items())[-5000:])
+        ruta.write_text(json.dumps(recientes, ensure_ascii=False), encoding="utf-8")
+    except OSError as exc:
+        log.debug("No he podido guardar la caché de ecuaciones: %s", exc)
+
+
+def transcribir_ecuaciones(
+    cliente: Any, cfg: Config, imagenes: Sequence[bytes], etiqueta: str = "ecuaciones"
+) -> list[str | None]:
+    """
+    LaTeX de cada imagen (PNG), o None si el modelo no la lee con seguridad.
+
+    Lo ya transcrito no se vuelve a pedir: la caché va por huella de la imagen
+    y modelo. Las imágenes viajan en grupos de `ECUACIONES_POR_LLAMADA`.
+    """
+    cache = _leer_cache_ecuaciones() if cfg.cache else {}
+    claves = [hashlib.sha256(img).hexdigest() + "|" + cfg.modelo for img in imagenes]
+    resultado: list[str | None] = [cache.get(k) or None for k in claves]
+    pendientes = [i for i, r in enumerate(resultado) if r is None and claves[i] not in cache]
+    for trozo in range(0, len(pendientes), ECUACIONES_POR_LLAMADA):
+        grupo = pendientes[trozo : trozo + ECUACIONES_POR_LLAMADA]
+        contenido: list[dict[str, Any]] = []
+        for orden, i in enumerate(grupo):
+            contenido.append({"type": "text", "text": f"Imagen {orden}:"})
+            contenido.append(
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "image/png",
+                        "data": base64.b64encode(imagenes[i]).decode("ascii"),
+                    },
+                }
+            )
+        contenido.append({"type": "text", "text": "Transcribe cada imagen a LaTeX, con el id de su número."})
+        try:
+            respuesta = llamar_modelo(
+                cliente, cfg, sistema=PROMPT_ECUACIONES, contenido=contenido,
+                esquema=ESQUEMA_ECUACIONES, etiqueta=etiqueta,
+            )
+        except ErrorDeUso as exc:
+            log.warning("⚠ No he podido leer las ecuaciones (%s): se quedan como imagen.", exc)
+            continue
+        for elemento in respuesta.get("ecuaciones", []):
+            orden = elemento.get("id")
+            if not isinstance(orden, int) or not 0 <= orden < len(grupo):
+                continue
+            i = grupo[orden]
+            latex = str(elemento.get("latex", "")).strip()
+            valido = bool(elemento.get("legible")) and bool(latex)
+            resultado[i] = latex if valido else None
+            cache[claves[i]] = latex if valido else ""
+    if cfg.cache and pendientes:
+        _guardar_cache_ecuaciones(cache)
+    return resultado
+
+
 class _Copia:
     """Rehace las páginas de un PDF como diapositivas del mismo tamaño."""
 
-    def __init__(self, cfg: Config, ancho: float, alto: float) -> None:
+    def __init__(self, cfg: Config, ancho: float, alto: float, cliente: Any = None) -> None:
         self.cfg = cfg
+        self.cliente = cliente  # solo con ecuaciones editables
+        self.ecuaciones = 0
+        self.ecuaciones_fallidas = 0
         # El tamaño de la página, salvo que no sirva para una presentación.
         self.base = 1.0 if 360 <= ancho <= 1440 and 270 <= alto <= 1440 else 960.0 / ancho
         self.ancho, self.alto = ancho * self.base, alto * self.base
@@ -8292,7 +8496,7 @@ class _Copia:
         extractos = [] if girada else extractos_de_pagina(self.cfg.pdf, numero, self.cfg.contrasena)
         tablas = [e for e in extractos if e.tipo == "tabla"]
         codigos = [e for e in extractos if e.tipo == "codigo"]
-        filas, como_imagen = _renglones(pagina, [e.caja for e in extractos])
+        filas, como_imagen, formulas = _renglones(pagina, [e.caja for e in extractos])
 
         self.con_texto = self.con_texto or bool(filas or extractos)
 
@@ -8319,7 +8523,11 @@ class _Copia:
         tiene_titulo = self._elegir_titulo(filas, alto)
         diseno = self.presentacion.slide_layouts[5 if tiene_titulo else 6]
         slide = self.presentacion.slides.add_slide(diseno)
-        self._graficos(modulo, pagina, slide, como_imagen, [e.caja for e in tablas])
+        regiones = self._regiones_de_ecuacion(modulo, pagina, formulas)
+        hechas = self._ecuaciones_editables(modulo, pagina, slide, regiones, ancho)
+        # Lo que no se pudo convertir se queda como imagen, como siempre.
+        como_imagen = [*como_imagen, *(r[0] for r in regiones if r[0] not in hechas)]
+        self._graficos(modulo, pagina, slide, como_imagen, [e.caja for e in tablas], hechas)
         for extracto in tablas:
             self._tabla(slide, extracto, celdas.get(extracto.caja), pagina)
         for extracto in codigos:
@@ -8348,6 +8556,103 @@ class _Copia:
             forma = slide.shapes.add_textbox(0, 0, Pt(10), Pt(10))
             self._texto(forma.text_frame, cuadro, ancho, enlaces)
             self._colocar(forma, cuadro, ancho)
+
+    # ── Ecuaciones editables ────────────────────────────────────────────────
+
+    @staticmethod
+    def _regiones_de_ecuacion(modulo: Any, pagina: Any, formulas: Sequence[tuple[Caja, float]]) -> list[tuple[Caja, float]]:
+        """
+        Cada ecuación como región: las líneas que se tocan, con las barras de
+        fracción y radicales que pasan por ellas. Devuelve (caja, tamaño de letra).
+        """
+        if not formulas:
+            return []
+        cajas = _fusionar([c for c, _t in formulas], holgura=3.0)
+        area_pagina = float(pagina.rect.width * pagina.rect.height)
+        trazos = [
+            tuple(d["rect"]) for d in pagina.get_drawings()
+            if d["rect"].width * d["rect"].height < area_pagina * 0.05
+        ]
+        regiones: list[tuple[Caja, float]] = []
+        for caja in cajas:
+            region = caja
+            for trazo in trazos:
+                if _solapan(region, trazo) > 0 or _se_tocan(region, trazo, 1.0):
+                    region = _union(region, trazo)
+            tamanos = [t for c, t in formulas if _solapan(caja, c) > 0] or [12.0]
+            regiones.append((region, float(sum(tamanos) / len(tamanos))))
+        return regiones
+
+    def _recortar_ecuacion(self, pagina: Any, region: Caja) -> bytes | None:
+        try:
+            ancho = max(1.0, region[2] - region[0])
+            dpi = max(110, min(ECUACIONES_DPI, int(ECUACIONES_ANCHO_MAXIMO * 72 / ancho)))
+            margen = 2.0
+            clip = (region[0] - margen, region[1] - margen, region[2] + margen, region[3] + margen)
+            return bytes(pagina.get_pixmap(clip=clip, dpi=dpi, alpha=False).tobytes("png"))
+        except Exception as exc:  # noqa: BLE001 - alguna región no se deja dibujar
+            log.debug("No he podido recortar una ecuación: %s", exc, exc_info=True)
+            return None
+
+    def _ecuaciones_editables(
+        self, modulo: Any, pagina: Any, slide: Any, regiones: Sequence[tuple[Caja, float]], ancho_pagina: float
+    ) -> list[Caja]:
+        """Coloca como ecuaciones las que se puedan leer; devuelve las regiones hechas."""
+        if not regiones or not self.cfg.ecuaciones_editables or self.cliente is None:
+            return []
+        herramientas = _herramientas_de_ecuaciones()
+        if herramientas is None:
+            return []
+        recortes = [self._recortar_ecuacion(pagina, r[0]) for r in regiones]
+        validas = [i for i, png in enumerate(recortes) if png]
+        imagenes = [png for png in recortes if png]
+        latex = transcribir_ecuaciones(self.cliente, self.cfg, imagenes)
+        por_region: dict[int, str | None] = dict(zip(validas, latex, strict=True))
+        hechas: list[Caja] = []
+        for i, (region, tamano) in enumerate(regiones):
+            tex = por_region.get(i)
+            ecuacion = latex_a_omml(tex, tamano * self.escala, herramientas) if tex else None
+            if ecuacion is None:
+                self.ecuaciones_fallidas += 1
+                continue
+            centrada = self._centrado([_Fila([], region[0], region[2], 0, 0, 0, 1)], ancho_pagina)
+            self._poner_ecuacion(slide, region, ecuacion, recortes[i], centrada)
+            hechas.append(region)
+            self.ecuaciones += 1
+        return hechas
+
+    def _poner_ecuacion(self, slide: Any, region: Caja, ecuacion: Any, png: bytes | None, centrada: bool) -> None:
+        """Un cuadro con la ecuación de PowerPoint y, de reserva, su imagen."""
+        x0, y0, x1, y1 = region
+        holgura = (x1 - x0) * 0.08 + 6
+        izquierda, derecha = (x0 - holgura, x1 + holgura) if centrada else (x0, x1 + holgura)
+        forma = slide.shapes.add_textbox(*self._caja(izquierda, y0, derecha, y1))
+        marco = forma.text_frame
+        marco.word_wrap = False
+        marco.auto_size = MSO_AUTO_SIZE.NONE
+        marco.vertical_anchor = MSO_ANCHOR.MIDDLE
+        marco.margin_left = marco.margin_right = marco.margin_top = marco.margin_bottom = 0
+        parrafo = marco.paragraphs[0]
+        parrafo.alignment = PP_ALIGN.CENTER if centrada else PP_ALIGN.LEFT
+        caja_a14 = etree.SubElement(parrafo._p, f"{{{NS_A14}}}m", nsmap={"a14": NS_A14, "m": NS_MATE})
+        para = etree.SubElement(caja_a14, f"{{{NS_MATE}}}oMathPara")
+        propiedades = etree.SubElement(para, f"{{{NS_MATE}}}oMathParaPr")
+        etree.SubElement(propiedades, f"{{{NS_MATE}}}jc").set(f"{{{NS_MATE}}}val", "center" if centrada else "left")
+        para.append(ecuacion)
+
+        reserva = None
+        if png:
+            imagen = slide.shapes.add_picture(io.BytesIO(png), *self._caja(x0, y0, x1, y1))
+            reserva = imagen._element
+            reserva.getparent().remove(reserva)
+        elemento = forma._element
+        alterno = etree.Element(f"{{{NS_MC}}}AlternateContent", nsmap={"mc": NS_MC})
+        eleccion = etree.SubElement(alterno, f"{{{NS_MC}}}Choice", nsmap={"a14": NS_A14})
+        eleccion.set("Requires", "a14")
+        elemento.addprevious(alterno)
+        eleccion.append(elemento)
+        if reserva is not None:
+            etree.SubElement(alterno, f"{{{NS_MC}}}Fallback").append(reserva)
 
     @staticmethod
     def _elegir_titulo(filas: Sequence[_Fila], alto: float) -> bool:
@@ -8517,7 +8822,13 @@ class _Copia:
         self.imagenes += 1
 
     def _graficos(
-        self, modulo: Any, pagina: Any, slide: Any, como_imagen: Sequence[Caja], tablas: Sequence[Caja]
+        self,
+        modulo: Any,
+        pagina: Any,
+        slide: Any,
+        como_imagen: Sequence[Caja],
+        tablas: Sequence[Caja],
+        ecuaciones: Sequence[Caja] = (),
     ) -> None:
         """El fondo de la diapositiva y, agrupado por zonas, todo lo dibujado."""
         marco = pagina.rect
@@ -8528,8 +8839,12 @@ class _Copia:
         def anadir(caja: Any) -> None:
             r = modulo.Rect(caja)
             r = modulo.Rect(r.x0 - 1, r.y0 - 1, r.x1 + 1, r.y1 + 1) & marco
-            if not r.is_empty and not any(_dentro(tuple(r), t) for t in tablas):
-                zonas.append(r)
+            if r.is_empty or any(_dentro(tuple(r), t) for t in tablas):
+                return
+            # Lo que ya es parte de una ecuación editable (barras de fracción…) no se repite.
+            if any(_dentro(tuple(r), e) for e in ecuaciones):
+                return
+            zonas.append(r)
 
         for dibujo in pagina.get_drawings():
             visible = dibujo["rect"] & marco
@@ -8596,7 +8911,10 @@ def convertir_desde_pptx(cfg: Config, por_defecto: Path | None = None) -> Result
         raise ErrorDeUso(f"El PDF solo tiene {documento.page_count} páginas.")
 
     primera = documento[desde - 1].rect
-    copia = _Copia(cfg, float(primera.width), float(primera.height))
+    cliente = None
+    if cfg.ecuaciones_editables and _herramientas_de_ecuaciones() is not None:
+        cliente = crear_cliente(cfg.clave)
+    copia = _Copia(cfg, float(primera.width), float(primera.height), cliente)
     total = hasta - desde + 1
     for numero in range(desde, hasta + 1):
         comprobar_cancelacion(cfg)
@@ -8611,7 +8929,12 @@ def convertir_desde_pptx(cfg: Config, por_defecto: Path | None = None) -> Result
         copia.presentacion.save(str(destino))
     except OSError as exc:
         raise ErrorDeUso(f"No he podido guardar {destino}: {exc}") from exc
-    return ResultadoCopia(destino, total, copia.imagenes)
+    if cliente is not None:
+        log.info(
+            "∑ Ecuaciones: %d editables, %d como imagen · %s",
+            copia.ecuaciones, copia.ecuaciones_fallidas, cfg.contador.resumen(),
+        )
+    return ResultadoCopia(destino, total, copia.imagenes, copia.ecuaciones)
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
@@ -9184,6 +9507,12 @@ def _opciones_de_diseno_y_salida(parser: argparse.ArgumentParser) -> None:
         help="el PDF viene de un PowerPoint: copiar cada página como diapositiva, sin usar la API",
     )
     g.add_argument(
+        "--ecuaciones-editables",
+        action="store_true",
+        help="con --desde-pptx: las ecuaciones salen como ecuaciones de PowerPoint, no como imagen "
+        "(el modelo las lee y las escribe en LaTeX; usa la API y necesita latex2mathml y mathml2omml)",
+    )
+    g.add_argument(
         "--plantilla",
         default=PLANTILLA,
         help="nombre (o ruta) de la plantilla de diseño; sin ella se usa la incorporada",
@@ -9258,6 +9587,7 @@ def configurar(args: argparse.Namespace) -> Config:
         figuras_vectoriales=args.figuras_vectoriales,
         repesca=not args.sin_repesca,
         planificar=args.planificar,
+        ecuaciones_editables=args.ecuaciones_editables,
         verificar=not args.sin_verificar,
         instrucciones=args.instrucciones,
         bloques=[b.strip() for b in args.bloques.split("|") if b.strip()],
