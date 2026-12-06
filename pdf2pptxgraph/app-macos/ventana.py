@@ -163,7 +163,9 @@ class Ventana(
         # que pide en frío. Sin ese aire aparecería una barra por doce píxeles.
         panel = max(390, self.division.sizes()[1])
         ancho = formulario.width() + 40 + panel
-        ancho = max(1390, min(ancho, 1600))
+        # Debe sobrar para las dos columnas del formulario: si el área queda
+        # por debajo de ANCHO_DOS_COLUMNAS se apilan en una y todo se alarga.
+        ancho = max(1390, min(ancho, 1600), self.ANCHO_DOS_COLUMNAS + 60 + panel)
         # Con el ancho que de verdad va a tener, las etiquetas con ajuste de
         # línea envuelven y el formulario crece (hasta 60 px según la
         # tipografía); un margen fijo no vale, así que se le pregunta.
