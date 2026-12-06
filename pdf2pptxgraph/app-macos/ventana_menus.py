@@ -73,6 +73,14 @@ class MenusMixin:
         edicion.addSeparator()
         edicion.addAction(self._accion("Restablecer los parámetros", self.restablecer_parametros))
 
+        ver = barra.addMenu("&Ver")
+        self.accion_ver_registro = QAction("Mostrar el registro", self)
+        self.accion_ver_registro.setCheckable(True)
+        self.accion_ver_registro.setChecked(True)
+        self.accion_ver_registro.setShortcut(QKeySequence("Ctrl+L"))
+        self.accion_ver_registro.toggled.connect(self.registro.setVisible)
+        ver.addAction(self.accion_ver_registro)
+
         self.menu_plantillas = barra.addMenu("&Plantillas")
         self.menu_plantillas.aboutToShow.connect(self._rellenar_menu_plantillas)
         self.menu_plantillas.addAction(

@@ -942,6 +942,19 @@ para programarla, [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md); para entender el
 código, [`docs/GUIA_APP_MACOS.md`](docs/GUIA_APP_MACOS.md).*
 
 
+### Repaso: deshacer, partir, unir y ver la página
+
+Bajo la lista del repaso hay cuatro botones más:
+
+| Botón | Qué hace |
+|---|---|
+| **Partir** | Divide una diapositiva de puntos en dos, repartiendo los puntos por la mitad; la segunda sale como «(cont.)» y sin figura. |
+| **Unir con la siguiente** | Suma los puntos y las notas de la siguiente a esta y la quita. No vale con código, tabla, portada, sección ni cierre. |
+| **Deshacer / Repetir** | Deshacen o rehacen los cambios de orden, duplicado, borrado, partido, unión y «Rehacer esta…» (hasta 50). Atajos Ctrl+Z y Ctrl+Mayús+Z con el foco en la lista. |
+| **Ver la página** (en la ficha) | Enseña la página del PDF de la que sale la diapositiva, para compararla. Necesita PyMuPDF. |
+
+El menú **Ver → Mostrar el registro** (Ctrl+L) pliega el registro para dejar solo los botones y la tarjeta de resultado; se vuelve a mostrar al empezar una conversión.
+
 ### Ventana estrecha
 
 Con menos de unos 1000 px de ancho útil, los grupos del formulario pasan de dos
