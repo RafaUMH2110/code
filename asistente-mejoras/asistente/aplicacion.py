@@ -35,7 +35,7 @@ from . import VERSION
 from .agente import Agente
 from .cliente import ClienteModelo, ErrorDeApi, crear_cliente_api
 from .comandos import Comandos
-from .config import Config, ErrorDeConfiguracion, cargar_config, cargar_env
+from .config import ESFUERZOS, Config, ErrorDeConfiguracion, cargar_config, cargar_env
 from .costes import FECHA_TARIFA, Contador
 from .herramientas import Herramientas
 from .raices import Raices
@@ -79,7 +79,9 @@ def _banner(terminal: Terminal, cfg: Config, registro: Registro, agente: Agente)
     terminal.info(
         f"Documentos: {', '.join(docs) if docs else '(ninguno: deja ficheros en ' + str(cfg.documentos) + ')'}"
     )
-    terminal.info(f"Modelo:     {cfg.modelo} · max_tokens {cfg.max_tokens:,} · esfuerzo {cfg.esfuerzo or 'ninguno'}")
+    terminal.info(f"Modelo:     {cfg.modelo} · max_tokens {cfg.max_tokens:,}")
+    # El esfuerzo va en línea propia: es el ajuste que más cambia el coste y la calidad.
+    terminal.info(f"Esfuerzo:   {cfg.esfuerzo or 'ninguno'}  (cámbialo con /esfuerzo {'|'.join(ESFUERZOS)}|ninguno)")
     tope = f"${cfg.presupuesto_usd:.2f}" if cfg.presupuesto_usd else "sin tope"
     terminal.info(f"Gasto:      tope {tope} · tarifas de {FECHA_TARIFA}")
     terminal.info(f"Sesión:     {registro.id}  →  {registro.carpeta}")

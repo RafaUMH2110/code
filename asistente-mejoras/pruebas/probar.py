@@ -609,6 +609,7 @@ def prueba_bucle_interactivo() -> None:
             codigo == 0 and envio == "primera línea\nsegunda línea",
             "un mensaje de varias líneas llega entero al modelo",
         )
+        comprobar("Esfuerzo:   high" in salida.getvalue(), "el arranque muestra el esfuerzo")
         comprobar(
             "Órdenes" in salida.getvalue() and "Análisis hecho." in salida.getvalue(),
             "/ayuda y /analizar funcionan en el bucle",
