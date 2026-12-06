@@ -1,0 +1,630 @@
+"""
+Pruebas del asistente de mejoras, sin red y sin gastar nada.
+
+Se sustituye la API por un cliente falso que devuelve respuestas guionizadas y la
+consola por una que contesta lo que se le diga. Así se recorre el flujo real:
+configuración, herramientas, bucle del agente, coste, registro y reanudación.
+
+Ejecutar:  python pruebas/probar.py        (o la tarea «Pruebas» de VS Code)
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import anthropic
+
+RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ))
+
+from asistente import aplicacion  # noqa: E402
+from asistente.agente import Agente  # noqa: E402
+from asistente.cliente import ClienteModelo, ErrorDeApi, con_marca_de_cache, crear_cliente_api  # noqa: E402
+from asistente.comandos import Comandos  # noqa: E402
+from asistente.config import (  # noqa: E402
+    Config,
+    ErrorDeConfiguracion,
+    cargar_config,
+    leer_jsonc,
+    objetivo_del_workspace,
+)
+from asistente.costes import Contador, Uso, coste_de  # noqa: E402
+from asistente.herramientas import Herramientas  # noqa: E402
+from asistente.raices import ErrorDeRuta, Raices  # noqa: E402
+from asistente.registro import Registro  # noqa: E402
+from asistente.terminal import Terminal  # noqa: E402
+
+FALLOS: list[str] = []
+
+
+def comprobar(condicion: bool, texto: str) -> None:
+    print(f"  {'✓' if condicion else '✖'} {texto}")
+    if not condicion:
+        FALLOS.append(texto)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  Piezas falsas
+# ══════════════════════════════════════════════════════════════════════════════
+class Bloque:
+    """Un bloque de contenido de la SDK (con `model_dump`, como los reales)."""
+
+    def __init__(self, **datos: Any) -> None:
+        self.datos = datos
+
+    def model_dump(self, **_: Any) -> dict[str, Any]:
+        return dict(self.datos)
+
+
+def texto(t: str) -> Bloque:
+    return Bloque(type="text", text=t)
+
+
+def uso_herramienta(id_: str, nombre: str, **entrada: Any) -> Bloque:
+    return Bloque(type="tool_use", id=id_, name=nombre, input=entrada)
+
+
+class ApiFalsa:
+    """`api.messages.stream(**p)` que sirve respuestas guionizadas y guarda cada petición."""
+
+    def __init__(self, respuestas: list[tuple[list[Bloque], str]]) -> None:
+        self.respuestas = list(respuestas)
+        self.peticiones: list[dict[str, Any]] = []
+        self.messages = SimpleNamespace(stream=self._stream)
+        self.models = SimpleNamespace(
+            list=lambda limit=100: SimpleNamespace(
+                data=[SimpleNamespace(id="claude-sonnet-5-5", display_name="Sonnet 5.5")]
+            )
+        )
+
+    def _stream(self, **parametros: Any) -> Any:
+        self.peticiones.append(parametros)
+        bloques, stop = self.respuestas.pop(0)
+        textos = [b.datos["text"] for b in bloques if b.datos["type"] == "text"]
+        final = SimpleNamespace(
+            content=bloques,
+            stop_reason=stop,
+            usage=SimpleNamespace(
+                input_tokens=1_000, output_tokens=500, cache_creation_input_tokens=2_000, cache_read_input_tokens=10_000
+            ),
+        )
+
+        class Flujo:
+            text_stream = textos
+
+            def __enter__(self) -> Flujo:
+                return self
+
+            def __exit__(self, *_: Any) -> None:
+                return None
+
+            def get_final_message(self) -> Any:
+                return final
+
+        return Flujo()
+
+
+def consola(*respuestas: str) -> tuple[Terminal, io.StringIO]:
+    """Una consola que contesta lo guionizado y guarda lo que se escribe."""
+    pendientes = list(respuestas)
+    salida = io.StringIO()
+    return Terminal(color=False, salida=salida, entrada=lambda _: pendientes.pop(0)), salida
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  Entorno de prueba: una carpeta del asistente y un proyecto objetivo de juguete
+# ══════════════════════════════════════════════════════════════════════════════
+def crear_entorno(base: Path, toml_extra: str = "") -> Path:
+    asistente = base / "asistente"
+    objetivo = base / "objetivo"
+    (asistente / "instrucciones").mkdir(parents=True)
+    (asistente / "documentos").mkdir()
+    shutil.copy(RAIZ / "instrucciones" / "sistema.md", asistente / "instrucciones" / "sistema.md")
+    (asistente / "documentos" / "mejoras.md").write_text("# Mejoras\n\n1. Mejorar el módulo.\n", encoding="utf-8")
+    (asistente / "asistente-mejoras.code-workspace").write_text(
+        '{\n // comentario\n "folders": [\n  {"name": "Asistente", "path": "."},\n'
+        '  {"name": "Objetivo · Juguete", "path": "../objetivo"},\n ],\n}\n',
+        encoding="utf-8",
+    )
+    (asistente / "asistente.toml").write_text(
+        '[proyecto]\nobjetivo = "workspace"\nespejos = [["cli/mod.py", "app/mod.py"]]\n'
+        '[seguridad]\ncomandos_autorizados = ["python3 -c"]\ncomandos_permitidos = ["python3 pruebas/"]\n' + toml_extra,
+        encoding="utf-8",
+    )
+    (objetivo / "cli").mkdir(parents=True)
+    (objetivo / "app").mkdir()
+    (objetivo / "pruebas").mkdir()
+    (objetivo / ".git").mkdir()
+    (objetivo / ".env").write_text("SECRETO=1\n", encoding="utf-8")
+    (objetivo / ".git" / "config").write_text("x", encoding="utf-8")
+    codigo = "def suma(a, b):\n    return a + b\n\n\ndef resta(a, b):\n    return a - b\n"
+    (objetivo / "cli" / "mod.py").write_text(codigo, encoding="utf-8")
+    (objetivo / "app" / "mod.py").write_text(codigo, encoding="utf-8")
+    (objetivo / "pruebas" / "probar.py").write_text("print('ok')\n", encoding="utf-8")
+    return asistente
+
+
+class Montaje:
+    """Todas las piezas conectadas, como las deja `principal()`."""
+
+    def __init__(self, base: Path, api: ApiFalsa, entradas: tuple[str, ...] = (), toml_extra: str = "") -> None:
+        self.carpeta = crear_entorno(base, toml_extra)
+        self.cfg: Config = cargar_config(carpeta_asistente=self.carpeta)
+        self.terminal, self.salida = consola(*entradas)
+        self.contador = Contador()
+        self.registro = Registro(self.cfg, "sesion-prueba")
+        self.raices = Raices(self.cfg)
+        self.api = api
+        self.cliente = ClienteModelo(api, self.cfg, self.contador, self.registro, self.terminal, dormir=lambda _: None)
+        self.herramientas = Herramientas(self.cfg, self.raices, self.registro, self.terminal)
+        self.agente = Agente(
+            self.cfg, self.cliente, self.herramientas, self.raices, self.registro, self.terminal, self.contador
+        )
+        self.comandos = Comandos(self.agente, self.cfg)
+
+
+def con_montaje(
+    respuestas: list[tuple[list[Bloque], str]], entradas: tuple[str, ...] = (), toml_extra: str = ""
+) -> Callable[[Callable[[Montaje], None]], None]:
+    # Se usa como decorador: la prueba se ejecuta en el acto, con un montaje nuevo y una carpeta temporal.
+    def ejecutar(prueba: Callable[[Montaje], None]) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            prueba(Montaje(Path(tmp), ApiFalsa(respuestas), entradas, toml_extra))
+
+    return ejecutar
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  Pruebas
+# ══════════════════════════════════════════════════════════════════════════════
+def prueba_costes() -> None:
+    print("\n1) Costes")
+    uso = Uso(entrada=1_000_000, salida=1_000_000, cache_escrita=1_000_000, cache_leida=1_000_000)
+    comprobar(
+        abs((coste_de("claude-sonnet-5-5", uso) or 0) - (2.0 + 10.0 + 2.5 + 0.1)) < 1e-9, "suma las cuatro tarifas"
+    )
+    comprobar(coste_de("modelo-inventado", uso) is None, "un modelo sin tarifa da None")
+    contador = Contador(cambio_eur=0.5)
+    contador.registrar("claude-sonnet-5-5", Uso(entrada=500_000))
+    contador.registrar("claude-opus-5-5", Uso(salida=100_000))
+    comprobar(abs(contador.coste_total() - (1.0 + 2.0)) < 1e-9, "el total mezcla modelos con su tarifa")
+    comprobar("€" in contador.formatear(1.0), "con tipo de cambio enseña euros")
+    contador.registrar("raro", Uso(entrada=10))
+    comprobar("raro" in contador.sin_tarifa, "recuerda los modelos sin tarifa")
+    otro = Contador()
+    otro.cargar(contador.a_dict())
+    comprobar(otro.llamadas == 3 and abs(otro.coste_total() - contador.coste_total()) < 1e-9, "se guarda y se recupera")
+
+
+def prueba_config() -> None:
+    print("\n2) Configuración y workspace")
+    comprobar(
+        leer_jsonc('{"a": "x // no", /* c */ "b": [1,2,],}') == {"a": "x // no", "b": [1, 2]},
+        "lee JSON con comentarios",
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        carpeta = crear_entorno(Path(tmp))
+        comprobar(
+            objetivo_del_workspace(carpeta) == (Path(tmp) / "objetivo").resolve(),
+            "toma la carpeta «Objetivo» del workspace",
+        )
+        cfg = cargar_config(carpeta_asistente=carpeta)
+        comprobar(cfg.modelo == "claude-sonnet-5-5" and cfg.max_tokens == 16_000, "valores por defecto")
+        comprobar(cfg.espejos == [("cli/mod.py", "app/mod.py")], "lee los espejos del .toml")
+        cfg = cargar_config(
+            carpeta_asistente=carpeta, cambios={"modelo": "claude-opus-5-5", "max_tokens": 4000, "esfuerzo": "ninguno"}
+        )
+        comprobar(
+            cfg.modelo == "claude-opus-5-5" and cfg.max_tokens == 4000 and cfg.esfuerzo is None,
+            "la línea de órdenes manda sobre el .toml",
+        )
+        for cambio, texto_ in (({"max_tokens": 10}, "max_tokens"), ({"esfuerzo": "enorme"}, "esfuerzo")):
+            try:
+                cargar_config(carpeta_asistente=carpeta, cambios=cambio)
+                comprobar(False, f"rechaza {texto_} no válido")
+            except ErrorDeConfiguracion:
+                comprobar(True, f"rechaza {texto_} no válido")
+
+
+def prueba_raices() -> None:
+    print("\n3) Raíces y rutas seguras")
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg = cargar_config(carpeta_asistente=crear_entorno(Path(tmp)))
+        raices = Raices(cfg)
+        comprobar(raices.resolver("codigo/cli/mod.py").relativa == "cli/mod.py", "resuelve «codigo/…»")
+        comprobar(raices.resolver("cli/mod.py").raiz == "codigo", "sin prefijo se entiende «codigo»")
+        for ruta, motivo in (
+            ("codigo/../asistente/asistente.toml", "«..» no sale de la raíz"),
+            ("codigo/.env", "no deja leer el .env"),
+            ("codigo/.git/config", "no deja entrar en .git"),
+        ):
+            try:
+                raices.resolver(ruta)
+                comprobar(False, motivo)
+            except ErrorDeRuta:
+                comprobar(True, motivo)
+        try:
+            raices.resolver("docs/mejoras.md", escritura=True)
+            comprobar(False, "«docs» es de solo lectura")
+        except ErrorDeRuta:
+            comprobar(True, "«docs» es de solo lectura")
+        arbol = raices.arbol(raices.resolver("codigo"), 2)
+        comprobar("mod.py" in arbol and ".git" not in arbol and ".env" not in arbol, "el árbol esconde lo ignorado")
+
+
+def prueba_herramientas() -> None:
+    print("\n4) Herramientas")
+
+    @con_montaje([], entradas=("s", "n", "", "s", "s"))
+    def _(m: Montaje) -> None:
+        h = m.herramientas
+        leido = h.ejecutar("leer", {"ruta": "codigo/cli/mod.py", "desde": 1, "hasta": 2})
+        comprobar("def suma" in leido.texto and "[líneas 1-2 de 6]" in leido.texto, "leer devuelve el tramo numerado")
+        comprobar(h.ejecutar("leer", {"ruta": "codigo/.env"}).error, "leer rechaza lo ignorado")
+        comprobar(
+            "docs/mejoras.md" in h.ejecutar("buscar", {"patron": "mejorar", "ruta": "docs"}).texto,
+            "buscar encuentra en docs",
+        )
+        comprobar("Sin coincidencias" in h.ejecutar("buscar", {"patron": "SECRETO"}).texto, "buscar no ve el .env")
+
+        # Edición aprobada (respuesta «s»): se aplica y se copia al gemelo.
+        editado = h.ejecutar(
+            "editar",
+            {"ruta": "codigo/cli/mod.py", "antiguo": "return a + b", "nuevo": "return a + b + 0", "motivo": "prueba"},
+        )
+        comprobar(not editado.error and "app/mod.py" in editado.texto, "editar aplica y avisa de la copia")
+        original = (m.cfg.objetivo / "cli" / "mod.py").read_text(encoding="utf-8")
+        gemela = (m.cfg.objetivo / "app" / "mod.py").read_text(encoding="utf-8")
+        comprobar("a + b + 0" in original and original == gemela, "el gemelo queda idéntico")
+
+        # Edición rechazada (respuesta «n» y sin motivo).
+        rechazada = h.ejecutar(
+            "editar", {"ruta": "codigo/cli/mod.py", "antiguo": "a - b", "nuevo": "a - b - 0", "motivo": "otra"}
+        )
+        comprobar(rechazada.error and "RECHAZADO" in rechazada.texto, "una edición rechazada no se aplica")
+        comprobar(
+            "a - b - 0" not in (m.cfg.objetivo / "cli" / "mod.py").read_text(encoding="utf-8"), "y el fichero no cambia"
+        )
+
+        comprobar(
+            h.ejecutar("editar", {"ruta": "codigo/cli/mod.py", "antiguo": "return", "nuevo": "x", "motivo": "m"}).error,
+            "rechaza un fragmento que no es único",
+        )
+        comprobar(
+            h.ejecutar(
+                "editar", {"ruta": "codigo/cli/mod.py", "antiguo": "no existe", "nuevo": "x", "motivo": "m"}
+            ).error,
+            "rechaza un fragmento que no existe",
+        )
+        comprobar(
+            "Edita"
+            in h.ejecutar("editar", {"ruta": "codigo/app/mod.py", "antiguo": "def", "nuevo": "x", "motivo": "m"}).texto,
+            "no deja editar la copia: manda al original",
+        )
+
+        # Crear: un fichero nuevo (respuesta «s») y uno que ya existe.
+        comprobar(
+            not h.ejecutar("crear", {"ruta": "codigo/cli/nuevo.py", "contenido": "x = 1\n", "motivo": "m"}).error,
+            "crear escribe el fichero nuevo",
+        )
+        comprobar(
+            h.ejecutar("crear", {"ruta": "codigo/cli/nuevo.py", "contenido": "y", "motivo": "m"}).error,
+            "crear no pisa un fichero existente",
+        )
+        comprobar(
+            h.ejecutar("crear", {"ruta": "docs/x.md", "contenido": "y", "motivo": "m"}).error,
+            "crear no escribe en docs",
+        )
+
+        # Órdenes: autorizada, permitida con confirmación («s»), rechazada por el usuario y no permitida.
+        comprobar(
+            not h.ejecutar("ejecutar", {"comando": 'python3 -c "print(7)"', "motivo": "m"}).error,
+            "una orden autorizada se ejecuta",
+        )
+        comprobar(
+            h.ejecutar("ejecutar", {"comando": "rm -rf /", "motivo": "m"}).error, "una orden no permitida se rechaza"
+        )
+        comprobar(
+            not h.ejecutar("ejecutar", {"comando": "python3 pruebas/probar.py", "motivo": "m"}).error,
+            "una permitida pregunta y se ejecuta",
+        )
+
+        h.ejecutar("anotar", {"tipo": "pendiente", "titulo": "T", "texto": "Detalle"})
+        comprobar(len(m.registro.notas) == 1, "anotar guarda la nota")
+
+        revertido = h.revertir("codigo/cli/mod.py")
+        comprobar(
+            not revertido.error and "a + b + 0" not in (m.cfg.objetivo / "cli" / "mod.py").read_text(encoding="utf-8"),
+            "revertir devuelve el original",
+        )
+        comprobar(
+            not (m.cfg.objetivo / "app" / "mod.py").read_text(encoding="utf-8").count("+ 0"), "y también el del gemelo"
+        )
+
+
+def prueba_cliente() -> None:
+    print("\n5) Cliente: caché, reintentos y coste")
+    mensajes = [{"role": "user", "content": "hola"}]
+    marcados = con_marca_de_cache(mensajes)
+    comprobar(marcados[-1]["content"][-1].get("cache_control") is not None, "marca de caché en el último bloque")
+    comprobar(mensajes[0]["content"] == "hola", "sin tocar la conversación original")
+
+    @con_montaje([([texto("hola")], "end_turn")])
+    def _(m: Montaje) -> None:
+        r = m.cliente.llamar(
+            "sistema", mensajes, [{"name": "t", "description": "d", "input_schema": {"type": "object"}}]
+        )
+        p = m.api.peticiones[0]
+        comprobar(r.texto == "hola" and r.stop_reason == "end_turn", "devuelve el texto y el motivo de parada")
+        comprobar(
+            p["system"][0]["cache_control"] and p["tools"][-1]["cache_control"], "cachea instrucciones y herramientas"
+        )
+        comprobar(
+            p["output_config"] == {"effort": "high"} and "temperature" not in p, "envía esfuerzo y no temperature"
+        )
+        esperado = coste_de("claude-sonnet-5-5", Uso(1_000, 500, 2_000, 10_000))
+        comprobar(r.coste == esperado and m.contador.llamadas == 1, f"calcula el coste ({r.coste:.6f} $)")
+
+    # Reintento: la primera llamada falla con un límite de velocidad.
+    @con_montaje([([texto("ok")], "end_turn")])
+    def _(m: Montaje) -> None:
+        original = m.api._stream
+        fallos = [1]
+
+        def inestable(**p: Any) -> Any:
+            if fallos[0]:
+                fallos[0] = 0
+                # La SDK solo necesita de la respuesta el código y las cabeceras.
+                respuesta = SimpleNamespace(status_code=429, headers={}, request=None)
+                raise anthropic.RateLimitError("límite", response=respuesta, body=None)  # type: ignore[arg-type]
+            return original(**p)
+
+        m.api.messages.stream = inestable
+        comprobar(m.cliente.llamar("s", mensajes, []).texto == "ok", "reintenta tras un límite de velocidad")
+        comprobar("tools" not in m.api.peticiones[0], "sin herramientas no envía la lista vacía")
+
+    clave = os.environ.pop("ANTHROPIC_API_KEY", None)
+    try:
+        crear_cliente_api()
+        comprobar(False, "sin clave de API da un error claro")
+    except ErrorDeApi as exc:
+        comprobar("ANTHROPIC_API_KEY" in str(exc), "sin clave de API da un error claro")
+    finally:
+        if clave is not None:
+            os.environ["ANTHROPIC_API_KEY"] = clave
+
+
+def prueba_agente() -> None:
+    print("\n6) Agente: turno con herramientas, registro y reanudación")
+    respuestas = [
+        ([texto("Voy a leer."), uso_herramienta("t1", "leer", ruta="codigo/cli/mod.py")], "tool_use"),
+        ([uso_herramienta("t2", "anotar", tipo="hecho", titulo="Leído", texto="mod.py leído")], "tool_use"),
+        ([texto("Listo: el módulo tiene dos funciones.")], "end_turn"),
+    ]
+
+    @con_montaje(respuestas)
+    def _(m: Montaje) -> None:
+        m.agente.turno("¿Qué hay en mod.py?")
+        roles = [x["role"] for x in m.agente.mensajes]
+        comprobar(
+            roles == ["user", "assistant", "user", "assistant", "user", "assistant"],
+            f"la conversación alterna bien ({roles})",
+        )
+        resultado = m.agente.mensajes[2]["content"][0]
+        comprobar(
+            resultado["type"] == "tool_result"
+            and resultado["tool_use_id"] == "t1"
+            and "def suma" in resultado["content"],
+            "el resultado de la herramienta vuelve al modelo",
+        )
+        comprobar(m.contador.llamadas == 3, "tres llamadas, tres anotaciones de coste")
+        comprobar(
+            "{{" not in m.agente.sistema and "mod.py" in m.agente.sistema and "mejoras.md" in m.agente.sistema,
+            "las instrucciones se rellenan (árbol y documentos)",
+        )
+        carpeta = m.registro.carpeta
+        comprobar(
+            all((carpeta / f).is_file() for f in ("eventos.jsonl", "estado.json", "traspaso.md", "cambios.patch")),
+            "deja eventos, estado, traspaso y parche",
+        )
+        eventos = [json.loads(linea) for linea in (carpeta / "eventos.jsonl").read_text(encoding="utf-8").splitlines()]
+        tipos = [e["tipo"] for e in eventos]
+        comprobar(
+            {"usuario", "llamada", "herramienta", "nota"} <= set(tipos),
+            f"el registro tiene los eventos clave ({sorted(set(tipos))})",
+        )
+        comprobar(any(e["tipo"] == "llamada" and e["coste_usd"] for e in eventos), "cada llamada lleva su coste")
+        traspaso = (carpeta / "traspaso.md").read_text(encoding="utf-8")
+        comprobar(
+            "¿Qué hay en mod.py?" in traspaso and "Leído" in traspaso and "Coste total" in traspaso,
+            "el traspaso resume lo pedido, las notas y el gasto",
+        )
+
+        # Reanudar en un registro nuevo sobre la misma carpeta.
+        contador = Contador()
+        registro, mensajes = Registro.reanudar(m.cfg, "sesion-prueba", contador)
+        comprobar(
+            len(mensajes) == 6 and contador.llamadas == 3 and len(registro.notas) == 1,
+            "una sesión se reanuda con su conversación, gasto y notas",
+        )
+        comprobar(Registro.ultima(m.cfg) == "sesion-prueba", "«ultima» encuentra la sesión")
+
+    # Una edición aprobada llega al traspaso con su diff.
+    respuestas = [
+        (
+            [
+                uso_herramienta(
+                    "t1", "editar", ruta="codigo/cli/mod.py", antiguo="a - b", nuevo="a - b - 1", motivo="probar"
+                )
+            ],
+            "tool_use",
+        ),
+        ([texto("Hecho.")], "end_turn"),
+    ]
+
+    @con_montaje(respuestas, entradas=("s",))
+    def _(m: Montaje) -> None:
+        m.agente.turno("cambia resta")
+        traspaso = (m.registro.carpeta / "traspaso.md").read_text(encoding="utf-8")
+        comprobar(
+            "+    return a - b - 1" in traspaso and "codigo/cli/mod.py" in traspaso,
+            "el traspaso incluye el diff de la edición",
+        )
+        comprobar("app/mod.py" in traspaso, "y la copia al gemelo")
+        parche = (m.registro.carpeta / "cambios.patch").read_text(encoding="utf-8")
+        comprobar("--- a/cli/mod.py" in parche, "cambios.patch usa rutas aplicables con git apply")
+
+    # Respuesta cortada por max_tokens con una herramienta a medias: no se ejecuta.
+    @con_montaje([([texto("parcial"), uso_herramienta("t1", "leer", ruta="codigo/cli/mod.py")], "max_tokens")])
+    def _(m: Montaje) -> None:
+        m.agente.turno("lee")
+        comprobar(
+            m.agente.mensajes[-1]["content"] == [{"type": "text", "text": "parcial"}],
+            "una herramienta a medias se descarta",
+        )
+        comprobar("tope" in m.salida.getvalue(), "se avisa del tope de tokens")
+
+    # Presupuesto: con tope mínimo, se detiene y pregunta (respuesta «n»).
+    @con_montaje([([texto("a")], "end_turn")], entradas=("n",), toml_extra="[costes]\npresupuesto_usd = 0.0001\n")
+    def _(m: Montaje) -> None:
+        m.contador.registrar("claude-sonnet-5-5", Uso(entrada=1_000_000))
+        m.agente.turno("hola")
+        comprobar(
+            not m.api.peticiones and "Presupuesto" in m.salida.getvalue(), "al llegar al presupuesto no llama al modelo"
+        )
+
+
+def prueba_comandos() -> None:
+    print("\n7) Órdenes con «/»")
+
+    @con_montaje([([texto("resumen del trabajo")], "end_turn"), ([texto("otro")], "end_turn")])
+    def _(m: Montaje) -> None:
+        c = m.comandos
+        c.ejecutar("/modelo claude-opus-5-5")
+        comprobar(m.cfg.modelo == "claude-opus-5-5", "/modelo cambia el modelo")
+        c.ejecutar("/tokens 32.000")
+        comprobar(m.cfg.max_tokens == 32_000, "/tokens cambia max_tokens")
+        c.ejecutar("/tokens 5")
+        comprobar(m.cfg.max_tokens == 32_000, "/tokens rechaza un valor no válido y lo deja como estaba")
+        c.ejecutar("/esfuerzo max")
+        comprobar(m.cfg.esfuerzo == "max", "/esfuerzo cambia el esfuerzo")
+        c.ejecutar("/esfuerzo ninguno")
+        comprobar(m.cfg.esfuerzo is None, "/esfuerzo ninguno quita el parámetro")
+        c.ejecutar("/auto on")
+        comprobar(m.herramientas.aceptar_todo, "/auto on aplica sin preguntar")
+        c.ejecutar("/presupuesto 12,5")
+        comprobar(m.cfg.presupuesto_usd == 12.5, "/presupuesto cambia el tope")
+        comprobar(
+            c.ejecutar("/noexiste") is True and "No conozco" in m.salida.getvalue(), "una orden desconocida se avisa"
+        )
+        m.agente.mensajes = [
+            {"role": "user", "content": "hola"},
+            {"role": "assistant", "content": [{"type": "text", "text": "ey"}]},
+        ]
+        c.ejecutar("/compactar")
+        comprobar(
+            len(m.agente.mensajes) == 2 and "resumen del trabajo" in m.agente.mensajes[0]["content"],
+            "/compactar sustituye la conversación por un resumen",
+        )
+        c.ejecutar("/coste")
+        comprobar("Total" in m.salida.getvalue(), "/coste enseña el total")
+        comprobar(c.ejecutar("/salir") is False, "/salir termina")
+
+
+def prueba_aplicacion() -> None:
+    print("\n8) Arranque completo (principal)")
+    with tempfile.TemporaryDirectory() as tmp:
+        carpeta = crear_entorno(Path(tmp))
+        api = ApiFalsa([([texto("Respuesta del modelo.")], "end_turn")])
+        terminal, salida = consola()
+        antes = aplicacion.cargar_config
+
+        def con_carpeta_de_prueba(fichero: Path | None, cambios: dict[str, Any] | None = None) -> Config:
+            return antes(fichero, cambios, carpeta_asistente=carpeta)
+
+        aplicacion.cargar_config = con_carpeta_de_prueba  # type: ignore[assignment]
+        try:
+            codigo = aplicacion.principal(
+                ["--prompt", "hola", "--modelo", "claude-haiku-5-5", "--sin-color"], api=api, terminal=terminal
+            )
+        finally:
+            aplicacion.cargar_config = antes
+        comprobar(codigo == 0 and api.peticiones[0]["model"] == "claude-haiku-5-5", "--modelo llega a la petición")
+        texto_salida = salida.getvalue()
+        comprobar(
+            "Respuesta del modelo." in texto_salida
+            and "Sesión terminada" in texto_salida
+            and "Reanudar" in texto_salida,
+            "enseña la respuesta y el resumen final",
+        )
+        sesiones = list((carpeta / "sesiones").iterdir())
+        comprobar(len(sesiones) == 1 and (sesiones[0] / "traspaso.md").is_file(), "deja la sesión guardada")
+
+
+def prueba_bucle_interactivo() -> None:
+    print("\n9) Sesión interactiva guionizada")
+    with tempfile.TemporaryDirectory() as tmp:
+        carpeta = crear_entorno(Path(tmp))
+        api = ApiFalsa([([texto("Análisis hecho.")], "end_turn"), ([texto("Segunda respuesta.")], "end_turn")])
+        # Se escribe: una orden desconocida, un mensaje de dos líneas (con «\\»), /analizar, /coste y /salir.
+        terminal, salida = consola("/ayuda", "primera línea\\", "segunda línea", "/analizar", "", "/coste", "/salir")
+        antes = aplicacion.cargar_config
+
+        def con_carpeta_de_prueba(fichero: Path | None, cambios: dict[str, Any] | None = None) -> Config:
+            return antes(fichero, cambios, carpeta_asistente=carpeta)
+
+        aplicacion.cargar_config = con_carpeta_de_prueba  # type: ignore[assignment]
+        try:
+            codigo = aplicacion.principal(["--sin-color"], api=api, terminal=terminal)
+        finally:
+            aplicacion.cargar_config = antes
+        enviado = next(m for m in api.peticiones[0]["messages"] if m["role"] == "user")["content"]
+        envio = enviado if isinstance(enviado, str) else enviado[0]["text"]
+        comprobar(
+            codigo == 0 and envio == "primera línea\nsegunda línea",
+            "un mensaje de varias líneas llega entero al modelo",
+        )
+        comprobar(
+            "Órdenes" in salida.getvalue() and "Análisis hecho." in salida.getvalue(),
+            "/ayuda y /analizar funcionan en el bucle",
+        )
+        comprobar(
+            "Segunda respuesta." in salida.getvalue() and "Total:" in salida.getvalue(),
+            "tras /analizar se puede seguir y ver el coste",
+        )
+
+
+def main() -> int:
+    for prueba in (
+        prueba_costes,
+        prueba_config,
+        prueba_raices,
+        prueba_herramientas,
+        prueba_cliente,
+        prueba_agente,
+        prueba_comandos,
+        prueba_aplicacion,
+        prueba_bucle_interactivo,
+    ):
+        prueba()
+    print()
+    if FALLOS:
+        print(f"✖ {len(FALLOS)} comprobación(es) han fallado:")
+        for f in FALLOS:
+            print(f"   - {f}")
+        return 1
+    print("Todas las comprobaciones han pasado.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

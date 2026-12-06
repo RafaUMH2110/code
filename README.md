@@ -4,7 +4,7 @@ Ejemplos de código y aplicaciones en Python, organizados por sistema operativo.
 
 ## Organización
 
-En la raíz hay tres carpetas por sistema operativo (las apps de escritorio), carpetas para lo que es idéntico en los tres (`generador-apps/`, `pdf-a-pptx/`), `pdf2pptxgraph/` y las carpetas de herramientas (`scripts/`, `telemetria/`).
+En la raíz hay tres carpetas por sistema operativo (las apps de escritorio), carpetas para lo que es idéntico en los tres (`generador-apps/`, `pdf-a-pptx/`, `asistente-mejoras/`), `pdf2pptxgraph/` y las carpetas de herramientas (`scripts/`, `telemetria/`).
 
 ```
 code/
@@ -18,6 +18,7 @@ code/
 ├── generador-apps/             ← generador de apps web con IA (el mismo en los tres sistemas)
 ├── pdf-a-pptx/                 ← conversor de PDF a PowerPoint con IA (el mismo en los tres sistemas)
 ├── pdf2pptxgraph/              ← PDF2PPTXGraph: evolución del conversor (app-macos/, app-linux/, cli/, pruebas/)
+├── asistente-mejoras/          ← asistente de terminal que analiza un documento de mejoras y modifica el código (API de Anthropic)
 ├── scripts/                    ← instaladores, informes del colector, mantenimiento de repos, iTerm2
 ├── docs/                       ← guías y documentos generales (parches en git, traspasos…)
 └── telemetria/                 ← scripts Python de telemetría
@@ -72,6 +73,7 @@ Abre `code.code-workspace` (menú *Archivo → Abrir workspace desde archivo*): 
 | **notas-rapidas** | Bloc de notas de escritorio. Se ejecuta con doble clic. Versiones por toolkit en macOS, Windows y Linux: Tkinter (`app_tk/`), pywebview con interfaz HTML (`app_web/`), PySide6 (`app_pyside6/`), wxPython (`app_wx/`) y Toga (`app_toga/`); solo en macOS, además, PyObjC (`app_pyobjc/`) | [manual](macos/notas-rapidas/MANUAL_VSCODE.md) | [manual](windows/notas-rapidas/MANUAL_VSCODE_WINDOWS.md) | [manual](linux/notas-rapidas/MANUAL_VSCODE_LINUX.md) |
 | **generador-apps** | Script en Python que genera o modifica apps web de un solo HTML con la API de Anthropic u OpenAI. Tres versiones: `python-app-api-anthropic/`, `mejora-de-codigo/` y `optimizada-vscode/` (la recomendada) | [README](generador-apps/README.md) (igual en los tres sistemas) | ← | ← |
 | **pdf-a-pptx** | Script en Python que convierte un PDF en una presentación `.pptx` con la API de Anthropic: lee el documento (texto y figuras), redacta el guion de diapositivas y lo monta con portada, índice, secciones, comparaciones y notas del ponente. Vuelve a pedir las páginas que se hayan quedado sin diapositiva, avisa de las cifras y siglas que no están en el PDF puede fijar los bloques temáticos desde el índice del PDF, generar preguntas de repaso, sacar de la misma conversión un guion de clase y un resumen en Markdown, convertir una carpeta entera de una vez, estimar el coste antes de convertir y anotar cada conversión en un historial. Guarda lo generado, de modo que una conversión cortada se reanuda y repetirla igual no cuesta nada, y puede mandar el trabajo por la Batch API a mitad de precio. Con `.vscode/` para ejecutarlo con F5 | [manual](pdf-a-pptx/MANUAL.md) (igual en los tres sistemas) | ← | ← |
+| **asistente-mejoras** | Programa de terminal (VS Code, workspace propio) que lee el código de otro proyecto —por defecto PDF2PPTXGraph— y un documento de mejoras, analiza qué falta, propone el orden de trabajo y aplica los cambios con confirmación, con la API de Anthropic. Modelo, `max_tokens` y esfuerzo configurables, coste de cada consulta, caché de prompts, tope de gasto, registro detallado por sesión y fichero de traspaso para retomar el trabajo. Tiene pruebas con la API simulada | [manual](asistente-mejoras/MANUAL.md) (igual en los tres sistemas) | ← | ← |
 | **PDF2PPTXGraph** | Evolución de pdf-a-pptx (app de macOS y Linux, y línea de órdenes): conserva el código y las tablas del PDF y reparte mejor el contenido; las mejoras nuevas del conversor se hacen aquí | [README](pdf2pptxgraph/README.md) | — | [manual](pdf2pptxgraph/app-linux/MANUAL_LINUX.md) |
 | **pdf-a-pptx (app de escritorio)** | La misma conversión en una ventana de PySide6: menús, formulario con todos los parámetros, plantillas, arrastrar y soltar, registro en vivo y botón de cancelar. Puede abrir el guion para corregirlo diapositiva a diapositiva antes de montar el `.pptx`, enseña las figuras detectadas para descartar o elegir, rehace una diapositiva suelta cuando no convence, permite sustituir o recortar una figura a mano, añade preguntas de repaso, convierte carpetas enteras con su estado por fichero, trae un editor de plantillas con vista previa y comprobación de contraste, y guarda el historial de lo convertido con el gasto del mes. La clave de la API se guarda en el Llavero de macOS. Trae pruebas con la API simulada, ejecutadas en cada PR por GitHub Actions, y «Ayuda → Copiar diagnóstico» para pedir ayuda. Solo macOS | [manual](macos/pdf-a-pptx/MANUAL_VSCODE.md) | — | — |
 

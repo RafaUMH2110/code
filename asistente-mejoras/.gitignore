@@ -1,0 +1,10 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.mypy_cache/
+.ruff_cache/
+# Cada sesión del asistente deja aquí su registro, su traspaso y las copias de los
+# ficheros que tocó. Es material de trabajo: no se versiona (copia a mano la que quieras guardar).
+sesiones/

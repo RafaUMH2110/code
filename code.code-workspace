@@ -10,6 +10,7 @@
     { "name": "macOS · PDF2PPTXGraph",         "path": "pdf2pptxgraph/app-macos" },
     { "name": "PDF2PPTXGraph (línea de comandos)", "path": "pdf2pptxgraph/cli" },
     { "name": "PDF2PPTXGraph (pruebas)",       "path": "pdf2pptxgraph/pruebas" },
+    { "name": "Asistente de mejoras",          "path": "asistente-mejoras" },
     { "name": "Windows · Notas rápidas",         "path": "windows/notas-rapidas" },
     { "name": "Linux · Notas rápidas",           "path": "linux/notas-rapidas" },
     { "name": "Generador · Mejora de código",    "path": "generador-apps/mejora-de-codigo" },

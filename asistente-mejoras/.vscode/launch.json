@@ -1,0 +1,53 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Asistente (interactivo)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "asistente",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Asistente: analizar el documento de mejoras",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "asistente",
+      "args": ["--analizar"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Asistente: reanudar la última sesión",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "asistente",
+      "args": ["--reanudar", "ultima"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Asistente: listar modelos",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "asistente",
+      "args": ["--listar-modelos"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Pruebas (API simulada)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/pruebas/probar.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    }
+  ]
+}
