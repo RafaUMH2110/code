@@ -20,7 +20,7 @@ El modelo **no ve el disco**: solo ve dos carpetas virtuales.
 1. **Workspace.** Abre `asistente-mejoras.code-workspace`. Tiene dos carpetas: el asistente y `../pdf2pptxgraph`. Con `objetivo = "workspace"` (valor por defecto), el código a modificar es la primera carpeta del workspace que no sea el asistente (o la que se llame «Objetivo…»). Para trabajar con otro proyecto, cambia la ruta en el workspace o pon `objetivo = "/ruta"` en `asistente.toml`.
 2. **Entorno.** Tarea *Crear entorno e instalar dependencias*; el intérprete es `.venv`. La única dependencia es `anthropic`; Python 3.11 o superior.
 3. **Clave.** `.env` con `ANTHROPIC_API_KEY=…` (se carga solo; el entorno manda sobre el fichero).
-4. **Arranque.** F5 (*Asistente (interactivo)*) o `python -m asistente`. Otras configuraciones de F5: analizar el documento, reanudar la última sesión, listar modelos y pruebas.
+4. **Arranque.** F5 (*Asistente (interactivo)*), `python -m asistente` o el botón «Run» sobre `asistente/aplicacion.py` (las tres formas son equivalentes). Otras configuraciones de F5: analizar el documento, reanudar la última sesión, listar modelos y pruebas.
 
 ## 3. Configuración
 

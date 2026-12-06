@@ -15,6 +15,18 @@ este flujo completo sin red.
 
 from __future__ import annotations
 
+# --- Arranque directo --------------------------------------------------------------
+# Si se ejecuta este fichero tal cual (botón «Run» de VS Code, `python asistente/aplicacion.py`),
+# Python no sabe que pertenece al paquete `asistente` y fallarían los imports relativos.
+# Aquí se añade la carpeta del proyecto al path y se declara el paquete, de modo que
+# las tres formas de arrancar (`python -m asistente`, F5 y «Run») funcionen igual.
+if __package__ in (None, ""):
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+    __package__ = "asistente"
+
 import argparse
 from pathlib import Path
 from typing import Any
@@ -186,3 +198,9 @@ def _terminar(terminal: Terminal, agente: Agente) -> int:
     terminal.info(f"Traspaso:   {agente.registro.carpeta / 'traspaso.md'}")
     terminal.info(f"Reanudar:   python -m asistente --reanudar {agente.registro.id}")
     return 0
+
+
+if __name__ == "__main__":
+    import sys
+
+    sys.exit(principal())
