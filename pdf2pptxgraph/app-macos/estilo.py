@@ -163,6 +163,11 @@ def hoja_de_estilo(widget: QWidget | None = None) -> str:
     """
     acento = color("acento", widget).name()
     linea = borde(widget).name()
+    # Texto del botón principal: el que más contraste dé sobre el acento.
+    fondo = color("acento", widget)
+    texto_acento = max(
+        (QColor("#ffffff"), QColor("#000000")), key=lambda c: contraste(c, fondo)
+    ).name()
     return f"""
     QGroupBox {{
         border: 1px solid {linea};
@@ -177,6 +182,19 @@ def hoja_de_estilo(widget: QWidget | None = None) -> str:
         left: 12px;
         padding: 0 6px;
         color: {acento};
+    }}
+    QPushButton#botonConvertir {{
+        background-color: {acento};
+        color: {texto_acento};
+        border: 1px solid {acento};
+        border-radius: 6px;
+        font-weight: 600;
+        padding: 4px 14px;
+    }}
+    QPushButton#botonConvertir:disabled {{
+        background-color: transparent;
+        color: {linea};
+        border: 1px solid {linea};
     }}
     QProgressBar {{
         border: 1px solid {linea};

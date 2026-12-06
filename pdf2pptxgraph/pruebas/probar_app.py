@@ -1525,6 +1525,19 @@ def _revisar_interfaz() -> None:
         QApplication.processEvents()
 
         # a) Las dos columnas miden parecido (antes 888 frente a 677 px).
+        # Fase 2: con poco ancho los grupos se apilan en una columna y no hay
+        # barra horizontal; con ancho de sobra vuelven las dos.
+        for ancho in (980, 1280):
+            v.resize(ancho, 900)
+            QApplication.processEvents()
+            comprobar(v.area_parametros.horizontalScrollBar().maximum() == 0,
+                      f"sin barra horizontal a {ancho} px")
+        comprobar(v._una_columna, "con poco ancho los grupos se apilan en una columna")
+        v.resize(1500, 900)
+        QApplication.processEvents()
+        comprobar(not v._una_columna, "con ancho suficiente vuelven las dos columnas")
+        v.resize(1400, 900)
+        QApplication.processEvents()
         contenido = v.area_parametros.widget()
         alturas = []
         for i in range(contenido.layout().count()):

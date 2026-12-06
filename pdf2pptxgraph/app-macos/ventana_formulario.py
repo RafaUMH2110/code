@@ -7,7 +7,7 @@ Se mezcla en `Ventana` (ventana.py); todos los métodos usan `self` de la ventan
 from __future__ import annotations
 
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import (
     QKeySequence,
 )
@@ -187,10 +187,12 @@ class FormularioMixin:
         diseno_g, modelo_g = self._grupo_diseno(), self._grupo_modelo()
         # Lo que solo cuenta cuando redacta el modelo: se apaga al copiar un PowerPoint.
         self.grupos_de_redaccion = (diseno_g, estructura_g, modelo_g, contenido_g)
-        for grupos in (
-            (self._grupo_entrada(), diseno_g, estructura_g),
-            (modelo_g, contenido_g, self._grupo_salida()),
-        ):
+        self._grupos_columna = [
+            [self._grupo_entrada(), diseno_g, estructura_g],
+            [modelo_g, contenido_g, self._grupo_salida()],
+        ]
+        self._columnas_layout = []
+        for grupos in self._grupos_columna:
             columna = QVBoxLayout()
             columna.setSpacing(14)
             for grupo in grupos:
@@ -198,14 +200,51 @@ class FormularioMixin:
                 columna.addWidget(grupo)
             columna.addStretch(1)
             columnas.addLayout(columna, 1)
+            self._columnas_layout.append(columna)
+        self._una_columna = False
 
         area = QScrollArea()
         self.area_parametros = area
         area.setWidget(contenido)
         area.setWidgetResizable(True)
         area.setFrameShape(QScrollArea.Shape.NoFrame)
-        area.setMinimumWidth(600)
+        area.setMinimumWidth(480)
+        # Con poco ancho los dos grupos de columnas no caben: se apilan en una
+        # sola columna para no obligar a desplazar en horizontal.
+        area.viewport().installEventFilter(self)
         return area
+
+    # Ancho del área a partir del cual caben las dos columnas sin barra horizontal.
+    ANCHO_DOS_COLUMNAS = 970
+
+    def _repartir_columnas(self, una_columna: bool) -> None:
+        """Pasa los grupos de dos columnas a una sola (o al revés) sin recrearlos."""
+        if una_columna == self._una_columna:
+            return
+        self._una_columna = una_columna
+        primera, segunda = self._columnas_layout
+        origen = self._grupos_columna
+        for columna in (primera, segunda):
+            while columna.count():
+                columna.takeAt(0)
+        if una_columna:
+            for grupo in origen[0] + origen[1]:
+                primera.addWidget(grupo)
+            primera.addStretch(1)
+            segunda.addStretch(1)
+            self.area_parametros.widget().layout().setStretch(1, 0)
+        else:
+            for columna, grupos in ((primera, origen[0]), (segunda, origen[1])):
+                for grupo in grupos:
+                    columna.addWidget(grupo)
+                columna.addStretch(1)
+            self.area_parametros.widget().layout().setStretch(1, 1)
+
+    def eventFilter(self, objeto, evento):  # noqa: N802 (nombre de Qt)
+        area = getattr(self, "area_parametros", None)
+        if area is not None and objeto is area.viewport() and evento.type() == QEvent.Type.Resize:
+            self._repartir_columnas(evento.size().width() < self.ANCHO_DOS_COLUMNAS)
+        return super().eventFilter(objeto, evento)
 
     def _grupo_entrada(self) -> QGroupBox:
         grupo = QGroupBox("PDF de entrada")
@@ -278,22 +317,6 @@ class FormularioMixin:
             "sin volver a llamar a la API (Archivo → Construir desde un guion…)"
         )
         formulario.addRow(self.casilla_guion)
-
-        self.casilla_planificar = QCheckBox("Planificar antes de redactar")
-        self.casilla_planificar.setToolTip(
-            "Una primera llamada lee el documento entero y decide qué diapositivas hay\n"
-            "y qué no puede faltar; después se redacta siguiendo ese plan.\n"
-            "Cuesta más: el documento se lee una vez más."
-        )
-        formulario.addRow(self.casilla_planificar)
-
-        self.casilla_repaso = QCheckBox("Repasar el guion antes de montar")
-        self.casilla_repaso.setToolTip(
-            "Antes de montar el .pptx se abre el guion diapositiva a diapositiva: editar\n"
-            "el texto, reordenar, borrar, cambiar el tipo o quitar una figura. Lo que\n"
-            "sale de ahí se monta sin volver a llamar a la API, así que no cuesta nada."
-        )
-        formulario.addRow(self.casilla_repaso)
         formulario.addRow(self._ayuda("Nunca se sobrescribe: si el nombre ya existe, se añade «-1»."))
 
         grupo.setLayout(formulario)
@@ -305,6 +328,10 @@ class FormularioMixin:
 
         self.combo_plantilla = QComboBox()
         self.combo_plantilla.setMinimumWidth(ANCHO_TEXTO)
+        self.combo_plantilla.setToolTip(
+            "Colores, tipografía y maqueta de la presentación. Con «Desde un PowerPoint»\n"
+            "se usa la plantilla del propio .pptx."
+        )
         boton = QPushButton("Desde .pptx…")
         boton.clicked.connect(self.crear_plantilla)
         formulario.addRow("Plantilla:", self._con_boton(self.combo_plantilla, boton))
@@ -404,6 +431,10 @@ class FormularioMixin:
         self.combo_modelo = QComboBox()
         self.combo_modelo.setEditable(True)
         self.combo_modelo.setMinimumWidth(ANCHO_TEXTO)
+        self.combo_modelo.setToolTip(
+            "Modelo de Anthropic que redacta las diapositivas. Los grandes escriben mejor\n"
+            "y cuestan más; también se puede escribir el nombre de otro."
+        )
         for nombre, descripcion in MODELOS.items():
             self.combo_modelo.addItem(nombre)
             self.combo_modelo.setItemData(
@@ -414,7 +445,27 @@ class FormularioMixin:
         self.combo_modo = QComboBox()
         self.combo_modo.setMinimumWidth(ANCHO_TEXTO)
         voc.llenar(self.combo_modo, voc.MODOS)
+        self.combo_modo.setToolTip(
+            "Qué recibe el modelo: el documento entero (ve las figuras) o solo el texto,\n"
+            "que es más barato. En «Auto» lo decide el programa."
+        )
         formulario.addRow("Lectura:", self.combo_modo)
+
+        self.casilla_planificar = QCheckBox("Planificar antes de redactar")
+        self.casilla_planificar.setToolTip(
+            "Una primera llamada lee el documento entero y decide qué diapositivas hay\n"
+            "y qué no puede faltar; después se redacta siguiendo ese plan.\n"
+            "Cuesta más: el documento se lee una vez más."
+        )
+        formulario.addRow(self.casilla_planificar)
+
+        self.casilla_repaso = QCheckBox("Repasar el guion antes de montar")
+        self.casilla_repaso.setToolTip(
+            "Antes de montar el .pptx se abre el guion diapositiva a diapositiva: editar\n"
+            "el texto, reordenar, borrar, cambiar el tipo o quitar una figura. Lo que\n"
+            "sale de ahí se monta sin volver a llamar a la API, así que no cuesta nada."
+        )
+        formulario.addRow(self.casilla_repaso)
 
         # Lo que casi nunca se toca va plegado: el formulario cabe sin hueco y
         # lo importante (clave, modelo, lectura) se ve de un vistazo.
@@ -702,10 +753,12 @@ class FormularioMixin:
 
         self.boton_convertir = QPushButton("Convertir")
         self.boton_convertir.setDefault(True)
-        self.boton_convertir.setMinimumHeight(30)
+        self.boton_convertir.setMinimumHeight(36)
+        self.boton_convertir.setObjectName("botonConvertir")
         self.boton_convertir.clicked.connect(self.convertir)
         self.boton_guion = QPushButton("Solo el guion")
         self.boton_guion.setMinimumHeight(30)
+        self.boton_guion.setFlat(False)
         self.boton_guion.setToolTip(
             "Genera el guion en JSON para revisarlo; luego se monta sin gastar tokens"
         )
