@@ -296,7 +296,9 @@ def _revisar_ventana(modo: str) -> None:
     area = ventana.findChild(QScrollArea)
     comprobar(
         area.horizontalScrollBar().maximum() == 0 and area.verticalScrollBar().maximum() == 0,
-        f"[{modo}] el formulario entero cabe en la ventana inicial",
+        f"[{modo}] el formulario entero cabe en la ventana inicial "
+        f"(ventana {ventana.width()}×{ventana.height()}, sobra {area.horizontalScrollBar().maximum()} "
+        f"en horizontal y {area.verticalScrollBar().maximum()} en vertical)",
     )
 
     # b) Ninguna etiqueta visible se queda sin sitio para su texto.
