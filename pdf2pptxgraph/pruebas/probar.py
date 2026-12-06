@@ -3205,6 +3205,32 @@ def prueba_ecuaciones_en_linea() -> None:
     comprobar(len(imagenes) == 4, f"cada ecuación es una imagen: la de exposición y tres en línea ({len(imagenes)})")
 
 
+def prueba_agrupar_ecuaciones() -> None:
+    """Los trozos de una misma ecuación acaban en una sola región; las fórmulas en línea, no."""
+    print("\n37 bis) Agrupar los trozos de una ecuación")
+    t = 20.0
+    # Fracción: numerador y denominador apilados y centrados, con el miembro izquierdo al lado.
+    trozos = [
+        ((100, 100, 160, 124), t), ((166, 90, 226, 112), t), ((160, 114, 232, 136), t),
+    ]
+    grupos = app._agrupar_ecuaciones(trozos)
+    comprobar(len(grupos) == 1, f"miembro izquierdo + fracción = una región ({len(grupos)})")
+    # Sumatorio con su límite superior e inferior, centrados sobre el signo.
+    suma = [((300, 100, 330, 130), t), ((305, 80, 325, 98), t), ((303, 132, 327, 150), t)]
+    comprobar(len(app._agrupar_ecuaciones(suma)) == 1, "un sumatorio con sus límites es una sola")
+    # Dos fórmulas en línea separadas por una palabra: dos regiones.
+    palabras = [((200, 100, 260, 124), "entonces")]
+    en_linea = [((100, 100, 190, 124), t), ((270, 100, 360, 124), t)]
+    comprobar(len(app._agrupar_ecuaciones(en_linea, palabras)) == 2, "una palabra en medio las separa")
+    # Un signo suelto entre dos trozos de la misma ecuación no las separa.
+    signo = [((200, 100, 210, 124), "·")]
+    huecos = [((100, 100, 190, 124), t), ((218, 100, 300, 124), t)]
+    comprobar(len(app._agrupar_ecuaciones(huecos, signo)) == 1, "un punto de producto no las separa")
+    # Dos renglones de un párrafo que se rozan por una esquina no se mezclan.
+    renglones = [((643, 399, 713, 425), t), ((586, 423, 658, 449), t)]
+    comprobar(len(app._agrupar_ecuaciones(renglones)) == 2, "dos renglones que apenas se rozan siguen aparte")
+
+
 def prueba_ecuaciones_editables() -> None:
     """Copia desde PowerPoint con ecuaciones editables: OMML con imagen de reserva, y caída a imagen."""
     print("\n37) Ecuaciones editables (OMML)")
@@ -3410,6 +3436,7 @@ if __name__ == "__main__":
     prueba_planificar()
     prueba_fase_uno()
     prueba_ecuaciones_en_linea()
+    prueba_agrupar_ecuaciones()
     prueba_ecuaciones_editables()
 
     print("\n" + "═" * 70)

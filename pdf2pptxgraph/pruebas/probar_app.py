@@ -2539,6 +2539,43 @@ def _revisar_casilla_ecuaciones() -> None:
         ajustes.fijar("ecuaciones_editables", antes)
 
 
+def _revisar_nombre_de_salida() -> None:
+    print("\n38) El nombre de salida sigue al PDF elegido")
+    from PySide6.QtWidgets import QApplication
+    import ajustes as aj_
+    from ventana import Ventana
+    import pymupdf
+
+    QApplication.instance() or QApplication([])
+    pdfs = []
+    for nombre in ("primero.pdf", "segundo.pdf"):
+        ruta = SALIDAS / nombre
+        doc = pymupdf.open()
+        doc.new_page()
+        doc.save(str(ruta))
+        doc.close()
+        pdfs.append(ruta)
+    v = Ventana(aj_.Ajustes(), APP)
+    try:
+        v.campo_nombre.clear()
+        v.campo_pdf.setText(str(pdfs[0]))
+        v._al_cambiar_pdf()
+        comprobar(v.campo_nombre.text() == "primero.pptx", f"con el primer PDF: {v.campo_nombre.text()}")
+        v.campo_pdf.setText(str(pdfs[1]))
+        v._al_cambiar_pdf()
+        comprobar(v.campo_nombre.text() == "segundo.pptx", f"al elegir otro PDF se actualiza: {v.campo_nombre.text()}")
+        v.campo_nombre.setText("mi-clase.pptx")
+        v.campo_pdf.setText(str(pdfs[0]))
+        v._al_cambiar_pdf()
+        comprobar(v.campo_nombre.text() == "mi-clase.pptx", "un nombre escrito a mano no se pisa")
+        v.campo_nombre.clear()
+        v.campo_pdf.setText(str(pdfs[1]))
+        v._al_cambiar_pdf()
+        comprobar(v.campo_nombre.text() == "segundo.pptx", "si se vacía, vuelve a tomarse del PDF")
+    finally:
+        v.close()
+
+
 def _revisar_asistente() -> None:
     print("\n36) Asistente de primer uso")
     import ajustes as aj_
@@ -2906,6 +2943,7 @@ _revisar_prevision_diapositivas()
 _revisar_desde_pptx()
 _revisar_asistente()
 _revisar_casilla_ecuaciones()
+_revisar_nombre_de_salida()
 _revisar_sello_de_modificacion()
 
 

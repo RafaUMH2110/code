@@ -494,6 +494,9 @@ a pagarlo; `cache=False` en la configuración la salta.
   Slides y LibreOffice, la imagen.
 - Si el modelo no la lee con seguridad o el LaTeX no se convierte, esa fórmula se queda como
   imagen, como sin la opción.
+- Las ecuaciones que el PDF trae partidas en trozos (el miembro izquierdo y una fracción, un
+  sumatorio con sus límites, un paréntesis grande) se juntan en **una sola** ecuación. Las
+  fórmulas en línea separadas por palabras siguen siendo ecuaciones distintas.
 - La ecuación va en su propio cuadro, en su sitio. Dentro de una frase, el texto sigue partido en
   cuadros con la ecuación en el hueco.
 

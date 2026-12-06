@@ -2339,6 +2339,101 @@ def _se_tocan(una: Caja, otra: Caja, holgura: float) -> bool:
     )
 
 
+def _con_signos_sueltos(region: Caja, tamano: float, palabras: Sequence[tuple[Caja, str]]) -> Caja:
+    """
+    Amplía una ecuación aislada con los paréntesis grandes y signos sueltos que
+    la rodean y que no llegaron a contarse como fórmula. Si junto a la región
+    hay palabras, es una fórmula en línea y no se toca.
+    """
+    banda = (region[1], region[3])
+
+    def en_banda(c: Caja) -> bool:
+        return min(c[3], banda[1]) - max(c[1], banda[0]) > 0.4 * (c[3] - c[1])
+
+    alcance = 2.0 * tamano
+    for lado in (0, 1):
+        vecinas = [
+            (c, t) for c, t in palabras
+            if en_banda(c) and (
+                (c[2] <= region[0] and region[0] - c[2] <= alcance) if lado == 0
+                else (c[0] >= region[2] and c[0] - region[2] <= alcance)
+            )
+        ]
+        if not vecinas or any(sum(ch.isalnum() for ch in t) >= 1 and not _es_signo(t) for _c, t in vecinas):
+            continue
+        for c, t in vecinas:
+            if all(not ch.isalnum() for ch in t):
+                region = _union(region, c)
+    return region
+
+
+def _es_signo(texto: str) -> bool:
+    return all(not ch.isalnum() for ch in texto)
+
+
+def _agrupar_ecuaciones(
+    formulas: Sequence[tuple[Caja, float]], palabras: Sequence[tuple[Caja, str]] = ()
+) -> list[tuple[Caja, float]]:
+    """
+    Junta los trozos de una misma ecuación.
+
+    Una ecuación suele llegar partida en varias líneas de texto: el miembro
+    izquierdo y la fracción, un sumatorio y sus límites, el exponente... Se unen
+    los que están en la misma franja y a poca distancia (menos de ~0,7 veces el
+    tamaño de letra), los que se apilan alineados (fracciones, límites) y los
+    que se solapan. Si entre dos trozos de la misma franja hay un hueco algo
+    mayor pero solo hay signos sueltos (un paréntesis grande, un punto de
+    producto) también se unen. Las fórmulas en línea separadas por palabras
+    quedan aparte. `palabras` son las (caja, texto) de la página.
+    Devuelve (caja, tamaño medio de letra).
+    """
+    grupos: list[list[Any]] = [[c, t, 1] for c, t in formulas]  # caja, suma de tamaños, n
+
+    def juntar(a: list[Any], b: list[Any]) -> bool:
+        ca, cb = a[0], b[0]
+        tam = min(a[1] / a[2], b[1] / b[2]) or 12.0
+        alto_a, alto_b = ca[3] - ca[1], cb[3] - cb[1]
+        ancho_a, ancho_b = ca[2] - ca[0], cb[2] - cb[0]
+        sobre_v = min(ca[3], cb[3]) - max(ca[1], cb[1])
+        sobre_h = min(ca[2], cb[2]) - max(ca[0], cb[0])
+        if sobre_v > 0 and sobre_h > 0 and sobre_v * sobre_h >= 0.2 * min(alto_a * ancho_a, alto_b * ancho_b):
+            return True
+        hueco_h = -sobre_h
+        hueco_v = -sobre_v
+        if sobre_v >= 0.4 * max(0.1, min(alto_a, alto_b)):
+            if hueco_h <= 0.7 * tam:
+                return True
+            if hueco_h <= 1.8 * tam:
+                hueco = (min(ca[2], cb[2]), max(ca[1], cb[1]), max(ca[0], cb[0]), min(ca[3], cb[3]))
+                if not any(
+                    _solapan(hueco, caja_p) > 0 and sum(ch.isalpha() for ch in texto) >= 1
+                    and (len(texto) >= 2 or texto.lower() in {"y", "o", "e", "u", "a"})
+                    for caja_p, texto in palabras
+                ):
+                    return True
+        if sobre_h < 0.6 * max(0.1, min(ancho_a, ancho_b)) or hueco_v > 0.5 * tam:
+            return False
+        # Apilados de verdad (fracción, límites de un sumatorio): el estrecho
+        # queda centrado sobre el ancho. Dos renglones de un párrafo no.
+        centro_a, centro_b = (ca[0] + ca[2]) / 2, (cb[0] + cb[2]) / 2
+        return abs(centro_a - centro_b) <= 0.2 * max(ancho_a, ancho_b)
+
+    cambio = True
+    while cambio and len(grupos) > 1:
+        cambio = False
+        for i in range(len(grupos)):
+            for j in range(i + 1, len(grupos)):
+                if juntar(grupos[i], grupos[j]):
+                    a, b = grupos[i], grupos[j]
+                    grupos[i] = [_union(a[0], b[0]), a[1] + b[1], a[2] + b[2]]
+                    del grupos[j]
+                    cambio = True
+                    break
+            if cambio:
+                break
+    return [(g[0], float(g[1] / g[2]) or 12.0) for g in grupos]
+
+
 def _fusionar(cajas: Sequence[Caja], holgura: float) -> list[Caja]:
     """
     Une en un solo rectángulo los trozos que se tocan.
@@ -8567,20 +8662,28 @@ class _Copia:
         """
         if not formulas:
             return []
-        cajas = _fusionar([c for c, _t in formulas], holgura=3.0)
+        palabras = [
+            ((w[0], w[1], w[2], w[3]), str(w[4])) for w in pagina.get_text("words")
+        ]
+        grupos = _agrupar_ecuaciones(formulas, palabras)
         area_pagina = float(pagina.rect.width * pagina.rect.height)
         trazos = [
             tuple(d["rect"]) for d in pagina.get_drawings()
             if d["rect"].width * d["rect"].height < area_pagina * 0.05
         ]
         regiones: list[tuple[Caja, float]] = []
-        for caja in cajas:
+        for caja, tamano in grupos:
             region = caja
+            # Solo se absorben los trazos que casi caben dentro (barras de
+            # fracción, radicales): una flecha o un marco que pasa al lado no.
             for trazo in trazos:
-                if _solapan(region, trazo) > 0 or _se_tocan(region, trazo, 1.0):
+                if (
+                    trazo[0] >= region[0] - 3 and trazo[2] <= region[2] + 3
+                    and trazo[1] >= region[1] - 3 and trazo[3] <= region[3] + 3
+                ):
                     region = _union(region, trazo)
-            tamanos = [t for c, t in formulas if _solapan(caja, c) > 0] or [12.0]
-            regiones.append((region, float(sum(tamanos) / len(tamanos))))
+            region = _con_signos_sueltos(region, tamano, palabras)
+            regiones.append((region, tamano))
         return regiones
 
     def _recortar_ecuacion(self, pagina: Any, region: Caja) -> bytes | None:
