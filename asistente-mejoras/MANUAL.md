@@ -35,6 +35,7 @@ Los ajustes se aplican en capas: **valores por defecto < `asistente.toml` < argu
 | `seguridad.confirmar_ediciones` | `--auto` | `/auto on\|off` | Pedir o no confirmación antes de cada cambio. |
 | `proyecto.objetivo` | `--objetivo` | — | Carpeta del código a modificar. |
 | `agente.max_iteraciones` | — | — | Vueltas seguidas del modelo por cada mensaje tuyo. |
+| `terminal.nombre_usuario` | `--nombre` | `/nombre` | Nombre del indicador donde escribes (por defecto `rafa`, se ve como `rafa> `). |
 
 Si una respuesta se corta en el tope, el asistente lo avisa y descarta cualquier herramienta que haya quedado a medias: sube `/tokens` y escribe «sigue».
 
@@ -57,6 +58,7 @@ Si una respuesta se corta en el tope, el asistente lo avisa y descarta cualquier
 | `/ayuda` | Lista de órdenes |
 | `/analizar` | Analiza `documentos/` frente al código y propone el orden de trabajo |
 | `/config` | Ajustes actuales |
+| `/nombre [texto]` | Muestra o cambia el nombre del indicador de entrada |
 | `/modelo [id]` · `/modelos` | Muestra o cambia el modelo · lista el catálogo |
 | `/tokens [N]` · `/esfuerzo [nivel]` · `/presupuesto [USD]` | Muestra o cambia el ajuste |
 | `/auto [on\|off]` | Aplicar ediciones sin preguntar |
@@ -71,7 +73,7 @@ Si una respuesta se corta en el tope, el asistente lo avisa y descarta cualquier
 
 Mensajes de varias líneas: acaba la línea con `\` o abre y cierra con una línea que sea `"""`. Ctrl+C durante una respuesta la interrumpe sin cerrar el programa.
 
-Argumentos de arranque: `--config`, `--modelo`, `--max-tokens`, `--esfuerzo`, `--objetivo`, `--presupuesto`, `--auto`, `--sin-color`, `--reanudar ID|ultima`, `--desde-traspaso FICHERO`, `--analizar`, `--prompt "texto"` (una sola consulta y sale) y `--listar-modelos`.
+Argumentos de arranque: `--config`, `--modelo`, `--max-tokens`, `--esfuerzo`, `--objetivo`, `--presupuesto`, `--auto`, `--nombre`, `--sin-color`, `--reanudar ID|ultima`, `--desde-traspaso FICHERO`, `--analizar`, `--prompt "texto"` (una sola consulta y sale) y `--listar-modelos`.
 
 ## 6. Coste
 

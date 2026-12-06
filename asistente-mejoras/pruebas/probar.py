@@ -602,6 +602,22 @@ def prueba_bucle_interactivo() -> None:
             "tras /analizar se puede seguir y ver el coste",
         )
 
+        # El indicador usa el nombre configurado: «rafa» por defecto y cambiable con --nombre.
+        comprobar(Config().nombre_usuario == "rafa", "el nombre por defecto del indicador es «rafa»")
+        indicadores: list[str] = []
+
+        def entrada_registrando(indicador: str) -> str:
+            indicadores.append(indicador)
+            return "/salir"
+
+        terminal2 = Terminal(color=False, salida=io.StringIO(), entrada=entrada_registrando)
+        aplicacion.cargar_config = con_carpeta_de_prueba  # type: ignore[assignment]
+        try:
+            aplicacion.principal(["--sin-color", "--nombre", "Ana"], api=ApiFalsa([]), terminal=terminal2)
+        finally:
+            aplicacion.cargar_config = antes
+        comprobar(indicadores == ["Ana> "], "--nombre cambia el indicador de entrada")
+
 
 def main() -> int:
     for prueba in (

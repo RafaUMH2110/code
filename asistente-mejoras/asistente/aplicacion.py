@@ -55,6 +55,9 @@ def parsear(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--objetivo", help="carpeta del código a modificar (sustituye al workspace)")
     p.add_argument("--presupuesto", type=float, dest="presupuesto_usd", help="tope de gasto en dólares (0 = sin tope)")
     p.add_argument("--auto", action="store_true", help="aplicar las ediciones sin pedir confirmación")
+    p.add_argument(
+        "--nombre", help="nombre que se muestra en el indicador de entrada (por defecto, el de asistente.toml)"
+    )
     p.add_argument("--sin-color", action="store_true", help="salida sin colores")
     p.add_argument("--reanudar", metavar="ID", help="reanuda una sesión guardada («ultima» = la más reciente)")
     p.add_argument(
@@ -106,6 +109,7 @@ def principal(
                 "objetivo": args.objetivo,
                 "presupuesto_usd": args.presupuesto_usd,
                 "confirmar_ediciones": False if args.auto else None,
+                "nombre_usuario": args.nombre,
             },
         )
     except ErrorDeConfiguracion as exc:
@@ -166,7 +170,7 @@ def _bucle(terminal: Terminal, comandos: Comandos, agente: Agente) -> None:
     """Lee lo que escribe el usuario hasta /salir o Ctrl+D."""
     while True:
         try:
-            orden = terminal.leer_orden()
+            orden = terminal.leer_orden(f"{agente.cfg.nombre_usuario}> ")
         except EOFError:  # Ctrl+D
             terminal.escribir()
             return

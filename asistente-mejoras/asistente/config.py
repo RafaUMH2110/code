@@ -84,6 +84,10 @@ class Config:
     # ── [agente] ─────────────────────────────────────────────────────────────
     max_iteraciones: int = 40
 
+    # ── [terminal] ───────────────────────────────────────────────────────────
+    # Nombre que aparece en el indicador de entrada («rafa> »).
+    nombre_usuario: str = "rafa"
+
     # ── [registro] ───────────────────────────────────────────────────────────
     carpeta_sesiones: Path = CARPETA_ASISTENTE / "sesiones"
     max_resultado_log: int = 4_000
@@ -127,6 +131,7 @@ class Config:
             f"Confirmar ediciones: {'sí' if self.confirmar_ediciones else 'no'}",
             f"Presupuesto de la sesión: {f'${self.presupuesto_usd:.2f}' if self.presupuesto_usd else 'sin tope'}",
             f"Iteraciones máximas por mensaje: {self.max_iteraciones}",
+            f"Nombre en el indicador: {self.nombre_usuario}",
         ]
 
 
@@ -280,6 +285,10 @@ def cargar_config(
 
     cfg.max_iteraciones = int(datos.get("agente", {}).get("max_iteraciones", cfg.max_iteraciones))
 
+    cfg.nombre_usuario = (
+        str(datos.get("terminal", {}).get("nombre_usuario", cfg.nombre_usuario)).strip() or cfg.nombre_usuario
+    )
+
     registro = datos.get("registro", {})
     cfg.carpeta_sesiones = _ruta(carpeta_asistente, str(registro.get("carpeta", "sesiones")))
     cfg.max_resultado_log = int(registro.get("max_resultado_log", cfg.max_resultado_log))
@@ -291,6 +300,8 @@ def cargar_config(
             continue
         if clave == "esfuerzo":
             valor = None if str(valor).lower() in ("ninguno", "none") else str(valor).lower()
+        if clave == "nombre_usuario":
+            valor = str(valor).strip() or cfg.nombre_usuario
         if clave == "objetivo":
             valor = _ruta(Path.cwd(), str(valor))
         setattr(cfg, clave, valor)

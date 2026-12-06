@@ -22,6 +22,7 @@ AYUDA = """\
   /ayuda                 esta lista
   /analizar              analiza los documentos de «documentos/» frente al código y propone el orden de trabajo
   /config                muestra los ajustes actuales
+  /nombre [texto]        muestra o cambia el nombre del indicador de entrada
   /modelo [id]           muestra o cambia el modelo            (/modelos lista el catálogo de tu cuenta)
   /tokens [N]            muestra o cambia max_tokens (tope de salida por llamada)
   /esfuerzo [nivel]      low | medium | high | xhigh | max | ninguno
@@ -87,6 +88,12 @@ class Comandos:
             self.terminal.info(f"Modelo actual: {self.cfg.modelo}")
         elif self._cambiar("modelo", argumento):
             self.terminal.exito(f"Modelo: {self.cfg.modelo}")
+
+    def cmd_nombre(self, argumento: str) -> None:
+        if not argumento:
+            self.terminal.info(f"Nombre en el indicador: {self.cfg.nombre_usuario}")
+        elif self._cambiar("nombre_usuario", argumento):
+            self.terminal.exito(f"Indicador: {self.cfg.nombre_usuario}> ")
 
     def cmd_modelos(self, _: str) -> None:
         for identificador, nombre, precio in self.agente.cliente.listar_modelos():

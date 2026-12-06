@@ -80,6 +80,11 @@ aviso_contexto_tokens = 150000
 # mensaje tuyo antes de parar y devolverte el control.
 max_iteraciones = 40
 
+[terminal]
+# Nombre que se muestra en el indicador donde escribes («rafa> »).
+# También: --nombre en el arranque o /nombre en la sesión.
+nombre_usuario = "rafa"
+
 [registro]
 # Carpeta donde se guarda cada sesión (relativa a este fichero).
 carpeta = "sesiones"
