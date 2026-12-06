@@ -98,6 +98,9 @@ class Config:
     carpeta_sesiones: Path = CARPETA_ASISTENTE / "sesiones"
     max_resultado_log: int = 4_000
     max_diff_traspaso: int = 300
+    # Carpeta donde se guarda en Markdown lo que el modelo escribe en pantalla (un .md por
+    # turno). None = no guardar. Por defecto, ~/tmp/asistente-mejoras.
+    carpeta_markdown: Path | None = field(default_factory=lambda: Path("~/tmp/asistente-mejoras").expanduser())
 
     # ── Solo de esta ejecución (no vienen del .toml) ─────────────────────────
     color: bool | None = None  # None = automático (solo si la salida es una terminal)
@@ -161,6 +164,7 @@ class Config:
             f"Presupuesto de la sesión: {f'${self.presupuesto_usd:.2f}' if self.presupuesto_usd else 'sin tope'}",
             f"Iteraciones máximas por mensaje: {self.max_iteraciones}",
             f"Nombre en el indicador: {self.nombre_usuario}",
+            f"Markdown guardado en: {self.carpeta_markdown or '(no se guarda)'}",
             f"Python para las órdenes: {self.python_efectivo() or '(el del PATH: ' + (shutil.which('python3') or '¿?') + ')'}",
         ]
 
@@ -254,6 +258,13 @@ def cargar_env(carpeta: Path = CARPETA_ASISTENTE) -> None:
 # ══════════════════════════════════════════════════════════════════════════════
 #  Construcción de la configuración
 # ══════════════════════════════════════════════════════════════════════════════
+def carpeta_o_nada(base: Path, texto: str) -> Path | None:
+    """Una carpeta de salida: vacía o «no» significa «no guardar» (None)."""
+    if texto.strip().lower() in ("", "no", "off", "ninguna", "ninguno"):
+        return None
+    return _ruta(base, texto)
+
+
 def _ruta(base: Path, texto: str) -> Path:
     """Una ruta del .toml: absoluta tal cual, relativa respecto a la carpeta del asistente."""
     ruta = Path(texto).expanduser()
@@ -324,6 +335,8 @@ def cargar_config(
     cfg.carpeta_sesiones = _ruta(carpeta_asistente, str(registro.get("carpeta", "sesiones")))
     cfg.max_resultado_log = int(registro.get("max_resultado_log", cfg.max_resultado_log))
     cfg.max_diff_traspaso = int(registro.get("max_diff_traspaso", cfg.max_diff_traspaso))
+    if "carpeta_markdown" in registro:
+        cfg.carpeta_markdown = carpeta_o_nada(carpeta_asistente, str(registro["carpeta_markdown"]))
 
     # Línea de órdenes: solo cuenta lo que se haya indicado de verdad.
     for clave, valor in (cambios or {}).items():
@@ -331,6 +344,8 @@ def cargar_config(
             continue
         if clave == "esfuerzo":
             valor = None if str(valor).lower() in ("ninguno", "none") else str(valor).lower()
+        if clave == "carpeta_markdown":
+            valor = carpeta_o_nada(Path.cwd(), str(valor))
         if clave == "python_objetivo":
             valor = str(valor).strip() or "auto"
         if clave == "nombre_usuario":

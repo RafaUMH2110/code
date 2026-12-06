@@ -94,6 +94,10 @@ max_iteraciones = 40
 nombre_usuario = "rafa"
 
 [registro]
+# Carpeta donde se guarda, en ficheros .md (uno por turno), lo que el modelo escribe en
+# pantalla. «~» es tu carpeta personal; una ruta relativa cuenta desde esta carpeta; «no»
+# o vacío desactiva el guardado. También: --carpeta-markdown o /markdown en la sesión.
+carpeta_markdown = "~/tmp/asistente-mejoras"
 # Carpeta donde se guarda cada sesión (relativa a este fichero).
 carpeta = "sesiones"
 # Recorte de los resultados de herramientas en el registro de eventos.

@@ -54,6 +54,7 @@ Los ajustes se aplican en capas: **valores por defecto < `asistente.toml` < argu
 | `seguridad.confirmar_ediciones` | `--auto` | `/auto on\|off` | Pedir o no confirmación antes de cada cambio. |
 | `proyecto.objetivo` | `--objetivo` | — | Carpeta del código a modificar. |
 | `agente.max_iteraciones` | — | — | Vueltas seguidas del modelo por cada mensaje tuyo. |
+| `registro.carpeta_markdown` | `--carpeta-markdown` | `/markdown` | Carpeta donde se guarda en `.md` lo que escribe el modelo (por defecto `~/tmp/asistente-mejoras`; `no` desactiva el guardado). |
 | `seguridad.python_objetivo` | — | `/python` | Intérprete con el que se lanzan las órdenes: `auto` (por defecto, busca un `.venv` en el código objetivo o junto a él), `ninguno` (el `python3` del PATH) o una ruta. Debe ser un entorno con las dependencias del proyecto (anthropic, pypdf, PyQt, ruff…). |
 | `terminal.nombre_usuario` | `--nombre` | `/nombre` | Nombre del indicador donde escribes (por defecto `rafa`, se ve como `rafa> `). |
 
@@ -78,6 +79,7 @@ Si una respuesta se corta en el tope, el asistente lo avisa y descarta cualquier
 | `/ayuda` | Lista de órdenes |
 | `/analizar` | Analiza `documentos/` frente al código y propone el orden de trabajo |
 | `/config` | Ajustes actuales |
+| `/markdown [ruta\|no]` | Muestra o cambia la carpeta donde se guarda el Markdown |
 | `/python [ruta]` | Muestra o cambia el Python de las órdenes (`auto`, `-` = el del PATH, o una ruta) |
 | `/nombre [texto]` | Muestra o cambia el nombre del indicador de entrada |
 | `/modelo [id]` · `/modelos` | Muestra o cambia el modelo · lista el catálogo |
@@ -119,6 +121,8 @@ Cada ejecución crea `sesiones/AAAA-MM-DD_HHMMSS/`:
 | `traspaso.md` | Contexto, gasto, qué se pidió, decisiones, hecho y pendiente, ficheros modificados con sus diffs, órdenes lanzadas y última respuesta | Retomar el trabajo en otra conversación |
 | `cambios.patch` | Diff de todo lo modificado, con rutas relativas al código | `git apply` desde la carpeta del código |
 | `originales/` | Copia de cada fichero antes de su primera modificación | `/revertir` y el diff |
+
+**Markdown de las respuestas.** Aparte del registro, lo que el modelo escribe en pantalla se guarda en `~/tmp/asistente-mejoras/` (configurable), un fichero por turno: `AAAA-MM-DD_HHMMSS_tNN.md`, con el texto tal cual, incluidos sus comentarios entre herramientas. La carpeta se crea sola; una sesión reanudada sigue la numeración. Un fallo al escribir avisa una vez y no interrumpe. Cada guardado queda en `eventos.jsonl` como evento `markdown`.
 
 `traspaso.md` se reescribe al final de cada turno y al salir. **Para seguir con Claude en otra conversación**, pega el `traspaso.md` (y, si hace falta, el `cambios.patch`) al empezar. Para seguir con el asistente: `--reanudar ID` conserva la conversación exacta (cuesta más contexto) y `--desde-traspaso FICHERO` empieza de cero con solo el resumen (más barato).
 

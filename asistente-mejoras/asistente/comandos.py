@@ -10,11 +10,12 @@ modelo ya usa el valor nuevo.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from .agente import PETICION_ANALISIS, Agente
 from .cliente import ErrorDeApi
-from .config import ESFUERZOS, Config, ErrorDeConfiguracion
+from .config import ESFUERZOS, Config, ErrorDeConfiguracion, carpeta_o_nada
 
 AYUDA = """\
 Órdenes (todo lo que no empiece por «/» se envía al modelo):
@@ -22,6 +23,7 @@ AYUDA = """\
   /ayuda                 esta lista
   /analizar              analiza los documentos de «documentos/» frente al código y propone el orden de trabajo
   /config                muestra los ajustes actuales
+  /markdown [ruta|no]    muestra o cambia la carpeta donde se guarda en .md lo que escribe el modelo
   /python [ruta]         muestra o cambia el Python de las órdenes («auto» = busca un .venv, «-» = el del PATH)
   /nombre [texto]        muestra o cambia el nombre del indicador de entrada
   /modelo [id]           muestra o cambia el modelo            (/modelos lista el catálogo de tu cuenta)
@@ -104,6 +106,11 @@ class Comandos:
             self.terminal.info(f"Python para las órdenes: {actual()}  [ajuste: {self.cfg.python_objetivo}]")
         elif self._cambiar("python_objetivo", {"-": "ninguno"}.get(argumento, argumento)):
             self.terminal.exito(f"Python para las órdenes: {actual()}")
+
+    def cmd_markdown(self, argumento: str) -> None:
+        if argumento and not self._cambiar("carpeta_markdown", carpeta_o_nada(Path.cwd(), argumento)):
+            return
+        self.terminal.info(f"Markdown guardado en: {self.cfg.carpeta_markdown or '(no se guarda)'}")
 
     def cmd_modelos(self, _: str) -> None:
         for identificador, nombre, precio in self.agente.cliente.listar_modelos():

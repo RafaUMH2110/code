@@ -57,6 +57,11 @@ def parsear(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--presupuesto", type=float, dest="presupuesto_usd", help="tope de gasto en dólares (0 = sin tope)")
     p.add_argument("--auto", action="store_true", help="aplicar las ediciones sin pedir confirmación")
     p.add_argument(
+        "--carpeta-markdown",
+        metavar="RUTA",
+        help="carpeta donde se guarda en .md lo que escribe el modelo («no» = no guardar)",
+    )
+    p.add_argument(
         "--nombre", help="nombre que se muestra en el indicador de entrada (por defecto, el de asistente.toml)"
     )
     p.add_argument("--sin-color", action="store_true", help="salida sin colores")
@@ -82,6 +87,9 @@ def _banner(terminal: Terminal, cfg: Config, registro: Registro, agente: Agente)
     )
     terminal.info(f"Modelo:     {cfg.modelo} · max_tokens {cfg.max_tokens:,}")
     # El esfuerzo va en línea propia: es el ajuste que más cambia el coste y la calidad.
+    terminal.info(
+        f"Markdown:   {cfg.carpeta_markdown or '(no se guarda)'}  (lo que escribe el modelo; /markdown RUTA para cambiarlo)"
+    )
     terminal.info(
         f"Python:     {cfg.python_efectivo() or 'del PATH (' + (shutil.which('python3') or '¿?') + ')'}  (órdenes; /python RUTA para cambiarlo)"
     )
@@ -116,6 +124,7 @@ def principal(
                 "presupuesto_usd": args.presupuesto_usd,
                 "confirmar_ediciones": False if args.auto else None,
                 "nombre_usuario": args.nombre,
+                "carpeta_markdown": args.carpeta_markdown,
             },
         )
     except ErrorDeConfiguracion as exc:

@@ -38,6 +38,7 @@ from asistente.config import (  # noqa: E402
     objetivo_del_workspace,
 )
 from asistente.costes import Contador, Uso, coste_de  # noqa: E402
+from asistente.exportar import ExportadorMarkdown  # noqa: E402
 from asistente.herramientas import Herramientas  # noqa: E402
 from asistente.raices import ErrorDeRuta, Raices  # noqa: E402
 from asistente.registro import Registro  # noqa: E402
@@ -136,6 +137,7 @@ def crear_entorno(base: Path, toml_extra: str = "") -> Path:
         encoding="utf-8",
     )
     (asistente / "asistente.toml").write_text(
+        '[registro]\ncarpeta_markdown = "markdown"\n'  # dentro de la carpeta temporal, nunca en el ~ real
         '[proyecto]\nobjetivo = "workspace"\nespejos = [["cli/mod.py", "app/mod.py"]]\n'
         '[seguridad]\ncomandos_autorizados = ["python3 -c"]\ncomandos_permitidos = ["python3 pruebas/"]\n' + toml_extra,
         encoding="utf-8",
@@ -462,6 +464,13 @@ def prueba_agente() -> None:
             "{{" not in m.agente.sistema and "mod.py" in m.agente.sistema and "mejoras.md" in m.agente.sistema,
             "las instrucciones se rellenan (árbol y documentos)",
         )
+        # Markdown: un .md por turno con lo que escribió el modelo (todos sus textos, en orden).
+        md = sorted((m.cfg.carpeta_markdown or Path()).glob("sesion-prueba_t*.md"))
+        contenido_md = md[0].read_text(encoding="utf-8") if md else ""
+        comprobar(
+            len(md) == 1 and "Voy a leer." in contenido_md and "dos funciones" in contenido_md,
+            "el turno se guarda en un .md con lo que escribió el modelo",
+        )
         carpeta = m.registro.carpeta
         comprobar(
             all((carpeta / f).is_file() for f in ("eventos.jsonl", "estado.json", "traspaso.md", "cambios.patch")),
@@ -571,6 +580,52 @@ def prueba_comandos() -> None:
         comprobar(c.ejecutar("/salir") is False, "/salir termina")
 
 
+def prueba_markdown() -> None:
+    print("\n7b) Guardado del Markdown")
+    with tempfile.TemporaryDirectory() as tmp:
+        destino = Path(tmp) / "salida" / "md"  # la carpeta no existe: se crea
+        exportador = ExportadorMarkdown(destino, "2026-01-01_000000", consola()[0])
+        primera = exportador.guardar_turno(["Hola **mundo**", "", "  segundo texto  "])
+        segunda = exportador.guardar_turno(["Otro turno"])
+        comprobar(
+            primera is not None
+            and primera.name == "2026-01-01_000000_t01.md"
+            and primera.read_text(encoding="utf-8") == "Hola **mundo**\n\nsegundo texto\n",
+            "guarda el texto del turno tal cual, creando la carpeta",
+        )
+        comprobar(segunda is not None and segunda.name.endswith("_t02.md"), "los turnos se numeran")
+        comprobar(exportador.guardar_turno(["", "  "]) is None, "sin texto no se crea ningún fichero")
+        reanudado = ExportadorMarkdown(destino, "2026-01-01_000000", consola()[0])
+        comprobar(
+            (reanudado.guardar_turno(["Más"]) or Path()).name.endswith("_t03.md"),
+            "una sesión reanudada sigue la numeración sin pisar nada",
+        )
+        comprobar(
+            ExportadorMarkdown(None, "x", consola()[0]).guardar_turno(["a"]) is None, "con carpeta None no guarda"
+        )
+        # Un fallo de escritura avisa una sola vez y no interrumpe.
+        fichero = Path(tmp) / "es_un_fichero"
+        fichero.write_text("x", encoding="utf-8")
+        terminal, salida = consola()
+        roto = ExportadorMarkdown(fichero / "dentro", "s", terminal)
+        roto.guardar_turno(["a"])
+        roto.guardar_turno(["b"])
+        comprobar(salida.getvalue().count("No puedo guardar el Markdown") == 1, "un fallo de escritura avisa una vez")
+
+    @con_montaje([])
+    def _(m: Montaje) -> None:
+        comprobar(m.cfg.carpeta_markdown is not None, "la carpeta de Markdown viene del toml")
+        m.comandos.ejecutar("/markdown no")
+        comprobar(m.cfg.carpeta_markdown is None, "/markdown no desactiva el guardado")
+        m.comandos.ejecutar("/markdown /tmp/otra-carpeta-md")
+        comprobar(m.cfg.carpeta_markdown == Path("/tmp/otra-carpeta-md"), "/markdown RUTA cambia la carpeta")
+
+    comprobar(
+        Config().carpeta_markdown == Path("~/tmp/asistente-mejoras").expanduser(),
+        "por defecto: ~/tmp/asistente-mejoras",
+    )
+
+
 def prueba_aplicacion() -> None:
     print("\n8) Arranque completo (principal)")
     with tempfile.TemporaryDirectory() as tmp:
@@ -660,6 +715,7 @@ def main() -> int:
         prueba_cliente,
         prueba_agente,
         prueba_comandos,
+        prueba_markdown,
         prueba_aplicacion,
         prueba_bucle_interactivo,
     ):
