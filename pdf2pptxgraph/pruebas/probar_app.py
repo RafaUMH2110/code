@@ -2508,6 +2508,49 @@ def _revisar_prevision_diapositivas() -> None:
     v.close()
 
 
+def _revisar_asistente() -> None:
+    print("\n36) Asistente de primer uso")
+    import ajustes as aj_
+    from asistente import PASOS, DialogoAsistente, dependencias_opcionales
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    ajustes = aj_.Ajustes()
+    claves = ("asistente_visto", "carpeta_salidas", "autor_nombre")
+    antes = {k: ajustes.obtener(k) for k in claves}
+    try:
+        nombres = [n for n, _, _ in dependencias_opcionales()]
+        comprobar(nombres == ["PyMuPDF", "Pillow"], f"comprueba PyMuPDF y Pillow ({nombres})")
+        d = DialogoAsistente(None, ajustes, APP)
+        comprobar(d.paginas.count() == len(PASOS) == 3, "tiene tres pasos")
+        comprobar(not d.boton_atras.isEnabled() and d.boton_siguiente.text() == "Siguiente", "empieza por el primero")
+        d._ir(1)
+        d._ir(1)
+        comprobar(d.paginas.currentIndex() == 2 and d.boton_siguiente.text() == "Terminar", "el último paso dice «Terminar»")
+        d._ir(-1)
+        comprobar(d.paginas.currentIndex() == 1, "se puede volver atrás")
+        d._ir(1)
+        d.campo_carpeta.setText("/tmp/salidas-asistente")
+        d.campos_autor["autor_nombre"].setText("Prueba")
+        d._terminar()
+        comprobar(ajustes.obtener("asistente_visto") is True and ajustes.obtener("autor_nombre") == "Prueba"
+                  and str(ajustes.obtener("carpeta_salidas")) == "/tmp/salidas-asistente",
+                  "terminar guarda carpeta, firma y que ya se ha visto")
+        ajustes.fijar("asistente_visto", False)
+        DialogoAsistente(None, ajustes, APP)._saltar()
+        comprobar(ajustes.obtener("asistente_visto") is True, "saltar también lo da por visto")
+        from ventana import Ventana
+        v = Ventana(ajustes, APP)
+        ajustes.fijar("asistente_visto", True)
+        comprobar(v.asistente_si_toca() is False, "si ya se ha visto, no vuelve a salir")
+        ayuda = next(m for m in v.menuBar().findChildren(__import__("PySide6.QtWidgets", fromlist=["QMenu"]).QMenu)
+                     if m.title().replace("&", "") == "Ayuda")
+        comprobar(any(x.text().startswith("Asistente") for x in ayuda.actions()), "y está en el menú Ayuda")
+    finally:
+        for k, valor in antes.items():
+            ajustes.fijar(k, valor)
+
+
 def _revisar_sello_de_modificacion() -> None:
     """Test 35: main.py lleva la misma fecha en cabecera y constante, y no es del futuro."""
     print("\n35. Fecha de última modificación en main.py")
@@ -2830,6 +2873,7 @@ _revisar_diapositivas_con_libreoffice()
 _revisar_regenerar()
 _revisar_prevision_diapositivas()
 _revisar_desde_pptx()
+_revisar_asistente()
 _revisar_sello_de_modificacion()
 
 
