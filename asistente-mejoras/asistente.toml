@@ -1,0 +1,89 @@
+# ════════════════════════════════════════════════════════════════════════════
+#  Configuración del asistente de mejoras
+# ════════════════════════════════════════════════════════════════════════════
+# Orden de prioridad (de menos a más):
+#   valores por defecto del código  <  este fichero  <  argumentos de la línea
+#   de órdenes (--modelo, --max-tokens…)  <  órdenes dentro de la sesión (/modelo…).
+# Todo lo de aquí se puede cambiar también durante la sesión; ver /ayuda.
+
+[modelo]
+# Identificador del modelo. «--listar-modelos» (o /modelos) consulta el catálogo
+# real de tu cuenta.
+nombre = "claude-sonnet-5-5"
+# Tope de tokens de SALIDA por llamada (incluye el razonamiento). Si una respuesta
+# se corta, el asistente te lo dice: sube el tope con /tokens.
+max_tokens = 16000
+# Cuánto se esfuerza el modelo: low | medium | high | xhigh | max | ninguno.
+# («ninguno» no envía el parámetro; úsalo con modelos antiguos que no lo admitan.)
+esfuerzo = "high"
+
+[proyecto]
+# Código que el asistente lee y modifica. Dos formas:
+#   · "workspace": la primera carpeta de asistente-mejoras.code-workspace que no
+#     sea el propio asistente (o la que se llame «Objetivo…»).
+#   · una ruta (relativa a este fichero o absoluta): "../pdf2pptxgraph".
+objetivo = "workspace"
+# Carpeta (solo lectura) donde dejas los documentos de mejoras, análisis, notas…
+documentos = "documentos"
+# Ficheros que se meten en las instrucciones del modelo para que respete las
+# normas del repo (rutas relativas a este fichero).
+contexto = ["../CLAUDE.md", "../pdf2pptxgraph/README.md"]
+# Ficheros gemelos: lo que se edita en el primero se copia solo al segundo (rutas
+# relativas al código objetivo). En PDF2PPTXGraph el motor está duplicado y la CI
+# comprueba que las dos copias sean idénticas.
+espejos = [["cli/pdf_a_pptx.py", "app-macos/motor/pdf_a_pptx.py"]]
+# Patrones que el asistente no lista ni lee (se suman a los de siempre: .git,
+# .env, __pycache__, binarios, salidas de las pruebas…).
+ignorar = []
+
+[lectura]
+# Líneas por lectura de fichero y tamaño máximo de cualquier resultado que se le
+# devuelve al modelo (lo que sobre se recorta y se le avisa).
+max_lineas = 500
+max_caracteres_resultado = 20000
+
+[seguridad]
+# true: cada edición y cada fichero nuevo se enseña como diff y pide confirmación.
+confirmar_ediciones = true
+# Órdenes que el modelo puede lanzar. Se comparan por prefijo, sin shell (nada de
+# «&&» ni redirecciones). Las «autorizadas» se ejecutan sin preguntar; las
+# «permitidas» preguntan antes; cualquier otra se rechaza.
+comandos_autorizados = [
+  "ruff check",
+  "mypy",
+  "git status",
+  "git diff",
+  "git log",
+]
+comandos_permitidos = [
+  "python3 pruebas/",
+  "python pruebas/",
+  "bash app-macos/sellar_modificacion.sh",
+  "python3 scripts/mantenimiento-repos/auditar-repos.py",
+]
+# Variables de entorno añadidas al lanzar una orden (las pruebas de la app de
+# PDF2PPTXGraph necesitan Qt sin pantalla).
+[seguridad.entorno]
+QT_QPA_PLATFORM = "offscreen"
+
+[costes]
+# Tope de gasto por sesión en dólares. Al alcanzarlo el asistente se detiene y
+# pregunta. 0 = sin tope.
+presupuesto_usd = 5.0
+# Si lo rellenas (p. ej. 0.92 = 1 USD), el coste se muestra también en euros.
+cambio_eur = 0.0
+# Aviso cuando una llamada ya lleva tantos tokens de contexto (ver /compactar).
+aviso_contexto_tokens = 150000
+
+[agente]
+# Cuántas llamadas seguidas al modelo (con sus herramientas) puede hacer por cada
+# mensaje tuyo antes de parar y devolverte el control.
+max_iteraciones = 40
+
+[registro]
+# Carpeta donde se guarda cada sesión (relativa a este fichero).
+carpeta = "sesiones"
+# Recorte de los resultados de herramientas en el registro de eventos.
+max_resultado_log = 4000
+# Líneas máximas de cada diff dentro del traspaso (el diff completo va en cambios.patch).
+max_diff_traspaso = 300
