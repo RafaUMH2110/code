@@ -54,6 +54,13 @@ Desde la propia app: *Archivo → Preferencias… → Clave de API → Guardar e
 
 ---
 
+### Abrir el espacio de trabajo (recomendado)
+
+En `pdf2pptxgraph/` hay un espacio de trabajo `pdf2pptxgraph.code-workspace` que abre a la vez
+la app de macOS, la línea de órdenes, las pruebas y la app de Linux, cada una con su propio
+`.vscode/`. **File → Open Workspace from File…** y elige ese fichero. El intérprete es el
+`.venv` de `app-macos/`, así que crea ese entorno (paso anterior) antes de ejecutar nada.
+
 ## 2. Programar
 
 | Qué | Cómo |
