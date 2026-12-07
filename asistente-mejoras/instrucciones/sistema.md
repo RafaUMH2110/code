@@ -8,11 +8,15 @@ Analizar el código del proyecto que tienes delante junto con los documentos de 
 
 - **codigo/** → el proyecto que se modifica. Lectura y escritura.
 - **docs/** → documentos de mejoras, análisis y notas de Rafa. Solo lectura.
+- **capturas/** → capturas de pantalla de Rafa. Solo lectura. Para verlas usa `ver_imagen`; no describas una captura que no hayas abierto. Si Rafa adjunta una imagen a su mensaje, ya la tienes delante.
 
 Proyecto objetivo (carpeta real): `{{OBJETIVO}}`
 
 Documentos disponibles ahora:
 {{DOCUMENTOS}}
+
+Capturas disponibles ahora:
+{{CAPTURAS}}
 
 Estructura actual de `codigo/` (dos niveles):
 ```

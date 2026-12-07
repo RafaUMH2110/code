@@ -93,8 +93,25 @@ Si cambia `cli/pdf_a_pptx.py`, el asistente copia el resultado a su gemelo `app-
 | Entender algo | «Explícame cómo se agrupan las ecuaciones en el motor» |
 | Actualizar documentación | «Actualiza el manual de la app con lo que acabamos de cambiar» |
 | Pasar pruebas | «Ejecuta las pruebas y dime qué falla» |
+| Preguntar por una captura | `/imagen nombre.png ¿por qué se solapan estos dos elementos?` (ver §7 bis) |
 
 Mensajes largos: acaba la línea con `\` para seguir en la siguiente, o abre y cierra con una línea que sea `"""`. **Ctrl+C** interrumpe una respuesta sin cerrar el programa. **Ctrl+D** o `/salir` termina.
+
+## 7 bis. Consultas sobre capturas de pantalla
+
+Claude puede **ver** capturas y contestar sobre lo que se ve (un solapamiento en una ventana, un error en pantalla, un diseño).
+
+1. Guarda la captura en `documentos/capturas/` (o en la carpeta que hayas configurado en `asistente.toml`, `[imagenes] carpeta`). `/capturas` muestra la carpeta y las imágenes que hay.
+2. Pregunta con `/imagen`:
+   ```
+   rafa> /imagen Captura de pantalla 2026-12-07 a las 12.38.29.png ¿Por qué se solapan el texto y la miniatura?
+   ```
+   Los nombres con espacios no necesitan comillas. Si escribes `/imagen nombre.png` sin pregunta, la imagen queda lista y viaja con tu **siguiente** mensaje.
+3. Claude mira la imagen, busca la causa en el código y propone el cambio (que aprobarás como siempre).
+
+Desde la terminal: `./asistente-mejoras --imagen nombre.png --prompt "¿Qué error se ve?"`.
+
+Notas: formatos PNG, JPG, GIF y WebP, máximo 5 MB. Cada imagen cuesta como mucho unos 1.600 tokens de entrada; el asistente te enseña la estimación. Las imágenes no se guardan en el registro ni en el traspaso, y al reanudar una sesión hay que adjuntarlas otra vez.
 
 ## 8. Ajustes en caliente
 
@@ -109,7 +126,9 @@ No hace falta reiniciar: lo siguiente que envíes ya usa el valor nuevo.
 | Aplicar sin preguntar | `/auto on` · `/auto off` |
 | Python de las pruebas | `/python ~/Programas/PDF2PPTXGraph/.venv/bin/python` |
 | Carpeta del Markdown | `/markdown ~/tmp/otra` · `/markdown no` |
+| Carpeta de capturas | `/capturas ~/Capturas` |
 | Nombre del indicador | `/nombre Ana` |
+| **Colores** según el fondo de tu terminal | `/tema claro` · `/tema oscuro` · `/tema auto` |
 
 Para que un ajuste sea permanente, cámbialo en `asistente.toml` (está comentado). Antes de decidirlo, `/config` muestra todos los ajustes actuales.
 
@@ -202,14 +221,17 @@ El asistente edita ficheros pero **no hace commit ni sube nada**. Cuando termine
 |---|---|
 | «Falta la clave de API» | Crea `.env` desde `.env.example` o exporta `ANTHROPIC_API_KEY` |
 | Las pruebas fallan con «No module named …» | Entorno equivocado: §9 |
+| «No existe el intérprete … ¿Quisiste decir …?» | La ruta de `/python` se pegó dos veces. Usa la sugerida, o `/python` sin argumentos para ver la actual. |
 | «La respuesta se cortó en el tope» | `/tokens 32000` y escribe «sigue» |
 | «La orden … no está permitida» | Añade su prefijo a `comandos_permitidos` en `asistente.toml` |
 | El gasto sube rápido | `/compactar`, menos esfuerzo, otro modelo o la API por lotes |
+| No se leen bien los colores (texto gris o amarillo pálido) | `/tema claro` si tu terminal tiene fondo claro; `/tema oscuro` si es oscuro. Fíjalo en `asistente.toml` (`[terminal] tema`). |
+| «No existe la imagen …» o «no es una imagen» | La captura debe estar en la carpeta de capturas (`/capturas` la muestra), ser PNG, JPG, GIF o WebP y pesar menos de 5 MB |
 | Ves avisos de caracteres Unicode en VS Code | Ya están desactivados en el workspace del asistente |
 | No encuentra la carpeta del código | Revisa la segunda carpeta del `.code-workspace` o usa `--objetivo RUTA` |
 
 ## 16. Referencia rápida de órdenes
 
-`/ayuda` · `/analizar` · `/lote` · `/lotes` · `/recoger` · `/esperar` · `/cancelarlote` · `/config` · `/markdown` · `/python` · `/nombre` · `/modelo` · `/modelos` · `/tokens` · `/esfuerzo` · `/presupuesto` · `/auto` · `/coste` · `/documentos` · `/compactar` · `/traspaso` · `/revertir` · `/log` · `/limpiar` · `/salir`
+`/ayuda` · `/analizar` · `/lote` · `/lotes` · `/recoger` · `/esperar` · `/cancelarlote` · `/config` · `/markdown` · `/python` · `/nombre` · `/tema` · `/modelo` · `/modelos` · `/tokens` · `/esfuerzo` · `/presupuesto` · `/auto` · `/coste` · `/documentos` · `/compactar` · `/traspaso` · `/imagen` · `/capturas` · `/revertir` · `/log` · `/limpiar` · `/salir`
 
-Argumentos de arranque: `--modelo`, `--max-tokens`, `--esfuerzo`, `--presupuesto`, `--objetivo`, `--auto`, `--nombre`, `--carpeta-markdown`, `--sin-color`, `--reanudar`, `--desde-traspaso`, `--analizar`, `--prompt`, `--lote`, `--esperar`, `--lote-resultado`, `--lote-lista`, `--lote-cancelar`, `--listar-modelos`, `--version`.
+Argumentos de arranque: `--modelo`, `--max-tokens`, `--esfuerzo`, `--presupuesto`, `--objetivo`, `--auto`, `--nombre`, `--tema`, `--imagen`, `--carpeta-capturas`, `--carpeta-markdown`, `--sin-color`, `--reanudar`, `--desde-traspaso`, `--analizar`, `--prompt`, `--lote`, `--esperar`, `--lote-resultado`, `--lote-lista`, `--lote-cancelar`, `--listar-modelos`, `--version`.

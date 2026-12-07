@@ -23,6 +23,7 @@ from .config import Config
 from .costes import Contador
 from .exportar import ExportadorMarkdown
 from .herramientas import DEFINICIONES, Herramientas
+from .imagenes import TIPOS_IMAGEN, sin_imagenes
 from .raices import CODIGO, Raices
 from .registro import Registro
 from .terminal import Terminal
@@ -66,7 +67,9 @@ class Agente:
         self.sistema = self.construir_sistema()
         self._avisado_contexto = False
         self.exportador = ExportadorMarkdown(cfg.carpeta_markdown, registro.id, terminal)
-        self._textos_turno: list[str] = []  # lo que el modelo ha escrito en el turno en curso
+        self._textos_turno: list[str] = []
+        # Imágenes preparadas con /imagen o --imagen que viajarán con el próximo mensaje: (nombre, bloque).
+        self.adjuntos: list[tuple[str, dict[str, Any]]] = []  # lo que el modelo ha escrito en el turno en curso
 
     # ══════════════════════════════════════════════════════════════════════════
     #  Instrucciones del modelo
@@ -98,7 +101,15 @@ class Agente:
             .replace("{{ARBOL}}", self.raices.arbol(raiz, 2))
             .replace("{{NORMAS}}", "\n\n".join(normas) or "(sin ficheros de normas configurados)")
             .replace("{{ESPEJOS}}", espejos)
+            .replace("{{CAPTURAS}}", "\n".join(f"- capturas/{c}" for c in self.capturas()) or "- (ninguna todavía)")
         )
+
+    def capturas(self) -> list[str]:
+        """Nombres de las imágenes de la carpeta de capturas."""
+        carpeta = self.cfg.carpeta_capturas
+        if not carpeta.is_dir():
+            return []
+        return sorted(p.name for p in carpeta.iterdir() if p.is_file() and p.suffix.lower() in TIPOS_IMAGEN)
 
     def documentos(self) -> list[str]:
         """Nombres de los ficheros de la carpeta de documentos."""
@@ -112,8 +123,13 @@ class Agente:
     # ══════════════════════════════════════════════════════════════════════════
     def turno(self, texto: str) -> None:
         """Procesa un mensaje del usuario hasta que el modelo deja de pedir herramientas."""
-        self.registro.evento("usuario", texto=texto)
-        self.mensajes.append({"role": "user", "content": texto})
+        adjuntos, self.adjuntos = self.adjuntos, []  # las imágenes pendientes viajan con este mensaje
+        self.registro.evento("usuario", texto=texto, imagenes=[nombre for nombre, _ in adjuntos])
+        if adjuntos:
+            bloques = [bloque for _, bloque in adjuntos]
+            self.mensajes.append({"role": "user", "content": [*bloques, {"type": "text", "text": texto}]})
+        else:
+            self.mensajes.append({"role": "user", "content": texto})
         coste_inicial = self.contador.coste_total()
         self._textos_turno = []
         try:
@@ -160,13 +176,14 @@ class Agente:
         resultados = []
         for bloque in respuesta.herramientas:
             resultado = self.herramientas.ejecutar(bloque["name"], bloque.get("input", {}))
+            # Con imágenes, el resultado es una lista de bloques (texto + imagen); si no, solo texto.
+            contenido: Any = (
+                [{"type": "text", "text": resultado.texto}, *resultado.imagenes]
+                if resultado.imagenes
+                else resultado.texto
+            )
             resultados.append(
-                {
-                    "type": "tool_result",
-                    "tool_use_id": bloque["id"],
-                    "content": resultado.texto,
-                    "is_error": resultado.error,
-                }
+                {"type": "tool_result", "tool_use_id": bloque["id"], "content": contenido, "is_error": resultado.error}
             )
         return resultados
 
@@ -279,5 +296,7 @@ class Agente:
 
     def guardar(self) -> None:
         """Guarda el estado (para reanudar) y reescribe el traspaso."""
-        self.registro.guardar_estado(self.mensajes, self.contador)
-        self.registro.escribir_traspaso(self.mensajes, self.contador, self.resumen_modelo)
+        # Sin imágenes: en base64 harían enormes el estado y el traspaso, y no hacen falta para seguir.
+        mensajes = sin_imagenes(self.mensajes)
+        self.registro.guardar_estado(mensajes, self.contador)
+        self.registro.escribir_traspaso(mensajes, self.contador, self.resumen_modelo)

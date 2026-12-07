@@ -40,7 +40,7 @@ IGNORAR_SIEMPRE: Final[tuple[str, ...]] = (
     ".git", ".venv*", "venv", "__pycache__", "*.pyc", ".env", ".env.*", ".DS_Store",
     ".mypy_cache", ".ruff_cache", ".pytest_cache", "node_modules", "build", "dist",
     "salidas", "entradas", "sesiones",
-    "*.pdf", "*.pptx", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.icns", "*.ico",
+    "*.pdf", "*.pptx", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.icns", "*.ico",
     "*.zip", "*.dmg", "*.deb", "*.so", "*.dylib", "*.whl", "*.pkl", "*.sqlite*",
 )  # fmt: skip
 
@@ -93,6 +93,8 @@ class Config:
     # ── [terminal] ───────────────────────────────────────────────────────────
     # Nombre que aparece en el indicador de entrada («rafa> »).
     nombre_usuario: str = "rafa"
+    # Paleta de colores de las salidas: «claro» (fondo claro), «oscuro» o «auto».
+    tema: str = "claro"
 
     # ── [registro] ───────────────────────────────────────────────────────────
     carpeta_sesiones: Path = CARPETA_ASISTENTE / "sesiones"
@@ -101,6 +103,12 @@ class Config:
     # Carpeta donde se guarda en Markdown lo que el modelo escribe en pantalla (un .md por
     # turno). None = no guardar. Por defecto, ~/tmp/asistente-mejoras.
     carpeta_markdown: Path | None = field(default_factory=lambda: Path("~/tmp/asistente-mejoras").expanduser())
+
+    # ── [imagenes] ───────────────────────────────────────────────────────────
+    # Carpeta de capturas de pantalla (solo lectura; para el modelo es «capturas/»).
+    carpeta_capturas: Path = CARPETA_ASISTENTE / "documentos" / "capturas"
+    # Tamaño máximo de cada imagen en MB (la API no admite más de 5).
+    imagen_max_mb: float = 5.0
 
     # ── [lote] ───────────────────────────────────────────────────────────────
     carpeta_lotes: Path = CARPETA_ASISTENTE / "lotes"
@@ -128,6 +136,10 @@ class Config:
             raise ErrorDeConfiguracion("max_tokens debe estar entre 1000 y 128000.")
         if self.esfuerzo is not None and self.esfuerzo not in ESFUERZOS:
             raise ErrorDeConfiguracion(f"El esfuerzo debe ser uno de {', '.join(ESFUERZOS)} o «ninguno».")
+        if not 0.1 <= self.imagen_max_mb <= 5:
+            raise ErrorDeConfiguracion("imagenes.max_mb debe estar entre 0,1 y 5 (límite de la API).")
+        if self.tema not in ("claro", "oscuro", "auto"):
+            raise ErrorDeConfiguracion("terminal.tema debe ser «claro», «oscuro» o «auto».")
         if self.lote_max_caracteres < 10_000:
             raise ErrorDeConfiguracion("lote.max_caracteres debe ser al menos 10000.")
         if self.lote_espera_segundos < 1:
@@ -140,12 +152,23 @@ class Config:
             self.python_objetivo not in ("", "auto", "ninguno")
             and not Path(self.python_objetivo).expanduser().is_file()
         ):
-            raise ErrorDeConfiguracion(f"El intérprete indicado no existe: {self.python_objetivo}")
+            raise ErrorDeConfiguracion(mensaje_python_inexistente(self.python_objetivo, self.pythons_candidatos()))
         if not self.objetivo.is_dir():
             raise ErrorDeConfiguracion(
                 f"No encuentro la carpeta del código a modificar: {self.objetivo}\n"
                 "Revisa «objetivo» en asistente.toml o la carpeta del workspace."
             )
+
+    def pythons_candidatos(self) -> list[Path]:
+        """Los intérpretes de entornos virtuales que se encuentran en el código objetivo (para ayudar a elegir)."""
+        relativos = (Path(".venv/bin/python"), Path(".venv/Scripts/python.exe"), Path("venv/bin/python"))
+        encontrados: list[Path] = []
+        for base in (self.objetivo, self.objetivo.parent):
+            for relativo in relativos:
+                ruta = base / relativo
+                if ruta.is_file() and ruta not in encontrados:
+                    encontrados.append(ruta)
+        return encontrados
 
     def python_efectivo(self) -> Path | None:
         """
@@ -177,6 +200,8 @@ class Config:
             f"Presupuesto de la sesión: {f'${self.presupuesto_usd:.2f}' if self.presupuesto_usd else 'sin tope'}",
             f"Iteraciones máximas por mensaje: {self.max_iteraciones}",
             f"Nombre en el indicador: {self.nombre_usuario}",
+            f"Tema de colores: {self.tema}",
+            f"Capturas de pantalla en: {self.carpeta_capturas}",
             f"Markdown guardado en: {self.carpeta_markdown or '(no se guarda)'}",
             f"Python para las órdenes: {self.python_efectivo() or '(el del PATH: ' + (shutil.which('python3') or '¿?') + ')'}",
         ]
@@ -271,6 +296,39 @@ def cargar_env(carpeta: Path = CARPETA_ASISTENTE) -> None:
 # ══════════════════════════════════════════════════════════════════════════════
 #  Construcción de la configuración
 # ══════════════════════════════════════════════════════════════════════════════
+def ruta_probable(texto: str) -> str | None:
+    """
+    Si una ruta trae dos rutas pegadas («~/Programas//Users/rafa/…»), devuelve la última,
+    que casi siempre es la buena. Si no hay nada que corregir, devuelve None.
+    """
+    marca = max(texto.rfind("/Users/"), texto.rfind("/home/"), texto.rfind("/opt/"))
+    if marca <= 0:
+        return None
+    antes = texto[:marca]
+    # Hay una ruta pegada si lo que precede a la marca ya es una ruta que termina en «/».
+    if antes.endswith("/"):
+        return texto[marca:]
+    return None
+
+
+def mensaje_python_inexistente(texto: str, candidatos: list[Path]) -> str:
+    """Explica por qué no vale la ruta y qué intérpretes sí existen."""
+    lineas = [f"No existe el intérprete «{texto}»."]
+    probable = ruta_probable(texto)
+    if probable:
+        lineas.append(f"¿Quisiste decir «{probable}»? Parece que la ruta se pegó dos veces.")
+    if candidatos:
+        lineas.append("Intérpretes encontrados en el proyecto:")
+        lineas += [f"  {c}" for c in candidatos]
+        lineas.append("Usa uno de ellos con /python RUTA.")
+    else:
+        lineas.append(
+            "No encuentro ningún .venv en el código objetivo. Créalo con el Python del proyecto "
+            "(ver «Pruebas y entorno de Python» en el manual de uso) y vuelve a intentarlo."
+        )
+    return "\n".join(lineas)
+
+
 def carpeta_o_nada(base: Path, texto: str) -> Path | None:
     """Una carpeta de salida: vacía o «no» significa «no guardar» (None)."""
     if texto.strip().lower() in ("", "no", "off", "ninguna", "ninguno"):
@@ -344,12 +402,18 @@ def cargar_config(
         str(datos.get("terminal", {}).get("nombre_usuario", cfg.nombre_usuario)).strip() or cfg.nombre_usuario
     )
 
+    cfg.tema = str(datos.get("terminal", {}).get("tema", cfg.tema)).strip().lower() or cfg.tema
+
     registro = datos.get("registro", {})
     cfg.carpeta_sesiones = _ruta(carpeta_asistente, str(registro.get("carpeta", "sesiones")))
     cfg.max_resultado_log = int(registro.get("max_resultado_log", cfg.max_resultado_log))
     cfg.max_diff_traspaso = int(registro.get("max_diff_traspaso", cfg.max_diff_traspaso))
     if "carpeta_markdown" in registro:
         cfg.carpeta_markdown = carpeta_o_nada(carpeta_asistente, str(registro["carpeta_markdown"]))
+
+    imagenes = datos.get("imagenes", {})
+    cfg.carpeta_capturas = _ruta(carpeta_asistente, str(imagenes.get("carpeta", "documentos/capturas")))
+    cfg.imagen_max_mb = float(imagenes.get("max_mb", cfg.imagen_max_mb))
 
     lote = datos.get("lote", {})
     cfg.carpeta_lotes = _ruta(carpeta_asistente, str(lote.get("carpeta", "lotes")))
@@ -367,6 +431,10 @@ def cargar_config(
             valor = carpeta_o_nada(Path.cwd(), str(valor))
         if clave == "python_objetivo":
             valor = str(valor).strip() or "auto"
+        if clave == "carpeta_capturas":
+            valor = _ruta(Path.cwd(), str(valor))
+        if clave == "tema":
+            valor = str(valor).strip().lower()
         if clave == "nombre_usuario":
             valor = str(valor).strip() or cfg.nombre_usuario
         if clave == "objetivo":
