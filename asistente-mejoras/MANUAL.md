@@ -59,6 +59,7 @@ Los ajustes se aplican en capas: **valores por defecto < `asistente.toml` < argu
 | `lote.incluir` · `lote.max_caracteres` · `lote.espera_segundos` · `lote.carpeta` | — | — | Qué código lleva un lote (patrones de nombre), tope de caracteres (≈ 3,5 por token), segundos entre consultas al esperar y carpeta donde se guardan los lotes. |
 | `registro.carpeta_markdown` | `--carpeta-markdown` | `/markdown` | Carpeta donde se guarda en `.md` lo que escribe el modelo (por defecto `~/tmp/asistente-mejoras`; `no` desactiva el guardado). |
 | `seguridad.python_objetivo` | — | `/python` | Intérprete con el que se lanzan las órdenes: `auto` (por defecto, busca un `.venv` en el código objetivo o junto a él), `ninguno` (el `python3` del PATH) o una ruta. Debe ser un entorno con las dependencias del proyecto (anthropic, pypdf, PyQt, ruff…). |
+| `terminal.tema` | `--tema` | `/tema` | Paleta de colores: `claro` (por defecto, fondo claro o crema), `oscuro` o `auto` (según `COLORFGBG`, y claro si no existe). `NO_COLOR` o `--sin-color` quitan los colores. |
 | `terminal.nombre_usuario` | `--nombre` | `/nombre` | Nombre del indicador donde escribes (por defecto `rafa`, se ve como `rafa> `). |
 
 Si una respuesta se corta en el tope, el asistente lo avisa y descarta cualquier herramienta que haya quedado a medias: sube `/tokens` y escribe «sigue».

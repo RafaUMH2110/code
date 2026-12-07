@@ -93,6 +93,8 @@ class Config:
     # ── [terminal] ───────────────────────────────────────────────────────────
     # Nombre que aparece en el indicador de entrada («rafa> »).
     nombre_usuario: str = "rafa"
+    # Paleta de colores de las salidas: «claro» (fondo claro), «oscuro» o «auto».
+    tema: str = "claro"
 
     # ── [registro] ───────────────────────────────────────────────────────────
     carpeta_sesiones: Path = CARPETA_ASISTENTE / "sesiones"
@@ -128,6 +130,8 @@ class Config:
             raise ErrorDeConfiguracion("max_tokens debe estar entre 1000 y 128000.")
         if self.esfuerzo is not None and self.esfuerzo not in ESFUERZOS:
             raise ErrorDeConfiguracion(f"El esfuerzo debe ser uno de {', '.join(ESFUERZOS)} o «ninguno».")
+        if self.tema not in ("claro", "oscuro", "auto"):
+            raise ErrorDeConfiguracion("terminal.tema debe ser «claro», «oscuro» o «auto».")
         if self.lote_max_caracteres < 10_000:
             raise ErrorDeConfiguracion("lote.max_caracteres debe ser al menos 10000.")
         if self.lote_espera_segundos < 1:
@@ -188,6 +192,7 @@ class Config:
             f"Presupuesto de la sesión: {f'${self.presupuesto_usd:.2f}' if self.presupuesto_usd else 'sin tope'}",
             f"Iteraciones máximas por mensaje: {self.max_iteraciones}",
             f"Nombre en el indicador: {self.nombre_usuario}",
+            f"Tema de colores: {self.tema}",
             f"Markdown guardado en: {self.carpeta_markdown or '(no se guarda)'}",
             f"Python para las órdenes: {self.python_efectivo() or '(el del PATH: ' + (shutil.which('python3') or '¿?') + ')'}",
         ]
@@ -388,6 +393,8 @@ def cargar_config(
         str(datos.get("terminal", {}).get("nombre_usuario", cfg.nombre_usuario)).strip() or cfg.nombre_usuario
     )
 
+    cfg.tema = str(datos.get("terminal", {}).get("tema", cfg.tema)).strip().lower() or cfg.tema
+
     registro = datos.get("registro", {})
     cfg.carpeta_sesiones = _ruta(carpeta_asistente, str(registro.get("carpeta", "sesiones")))
     cfg.max_resultado_log = int(registro.get("max_resultado_log", cfg.max_resultado_log))
@@ -411,6 +418,8 @@ def cargar_config(
             valor = carpeta_o_nada(Path.cwd(), str(valor))
         if clave == "python_objetivo":
             valor = str(valor).strip() or "auto"
+        if clave == "tema":
+            valor = str(valor).strip().lower()
         if clave == "nombre_usuario":
             valor = str(valor).strip() or cfg.nombre_usuario
         if clave == "objetivo":

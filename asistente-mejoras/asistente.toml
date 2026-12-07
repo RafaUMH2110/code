@@ -92,6 +92,12 @@ max_iteraciones = 40
 # Nombre que se muestra en el indicador donde escribes («rafa> »).
 # También: --nombre en el arranque o /nombre en la sesión.
 nombre_usuario = "rafa"
+# Colores de las salidas según el fondo de tu terminal:
+#   "claro"  = fondo claro o crema (colores oscuros y gris medio, bien legibles)
+#   "oscuro" = fondo oscuro (colores clásicos)
+#   "auto"   = lo deduce de COLORFGBG si tu terminal lo define; si no, claro
+# También: --tema al arrancar o /tema en la sesión.
+tema = "claro"
 
 [registro]
 # Carpeta donde se guarda, en ficheros .md (uno por turno), lo que el modelo escribe en

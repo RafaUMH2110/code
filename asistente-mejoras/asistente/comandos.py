@@ -32,6 +32,7 @@ AYUDA = """\
   /config                muestra los ajustes actuales
   /markdown [ruta|no]    muestra o cambia la carpeta donde se guarda en .md lo que escribe el modelo
   /python [ruta]         muestra o cambia el Python de las órdenes («auto» = busca un .venv, «-» = el del PATH)
+  /tema [claro|oscuro|auto]  paleta de colores según el fondo de tu terminal
   /nombre [texto]        muestra o cambia el nombre del indicador de entrada
   /modelo [id]           muestra o cambia el modelo            (/modelos lista el catálogo de tu cuenta)
   /tokens [N]            muestra o cambia max_tokens (tope de salida por llamada)
@@ -119,6 +120,12 @@ class Comandos:
             self.terminal.error(mensaje_python_inexistente(argumento, self.cfg.pythons_candidatos()))
         elif self._cambiar("python_objetivo", {"-": "ninguno"}.get(argumento, argumento)):
             self.terminal.exito(f"Python para las órdenes: {actual()}")
+
+    def cmd_tema(self, argumento: str) -> None:
+        if argumento and not self._cambiar("tema", argumento):
+            return
+        self.terminal.tema = self.cfg.tema
+        self.terminal.exito(f"Tema de colores: {self.cfg.tema}  (claro | oscuro | auto)")
 
     def cmd_markdown(self, argumento: str) -> None:
         if argumento and not self._cambiar("carpeta_markdown", carpeta_o_nada(Path.cwd(), argumento)):

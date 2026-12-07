@@ -110,6 +110,7 @@ No hace falta reiniciar: lo siguiente que envíes ya usa el valor nuevo.
 | Python de las pruebas | `/python ~/Programas/PDF2PPTXGraph/.venv/bin/python` |
 | Carpeta del Markdown | `/markdown ~/tmp/otra` · `/markdown no` |
 | Nombre del indicador | `/nombre Ana` |
+| **Colores** según el fondo de tu terminal | `/tema claro` · `/tema oscuro` · `/tema auto` |
 
 Para que un ajuste sea permanente, cámbialo en `asistente.toml` (está comentado). Antes de decidirlo, `/config` muestra todos los ajustes actuales.
 
@@ -206,11 +207,12 @@ El asistente edita ficheros pero **no hace commit ni sube nada**. Cuando termine
 | «La respuesta se cortó en el tope» | `/tokens 32000` y escribe «sigue» |
 | «La orden … no está permitida» | Añade su prefijo a `comandos_permitidos` en `asistente.toml` |
 | El gasto sube rápido | `/compactar`, menos esfuerzo, otro modelo o la API por lotes |
+| No se leen bien los colores (texto gris o amarillo pálido) | `/tema claro` si tu terminal tiene fondo claro; `/tema oscuro` si es oscuro. Fíjalo en `asistente.toml` (`[terminal] tema`). |
 | Ves avisos de caracteres Unicode en VS Code | Ya están desactivados en el workspace del asistente |
 | No encuentra la carpeta del código | Revisa la segunda carpeta del `.code-workspace` o usa `--objetivo RUTA` |
 
 ## 16. Referencia rápida de órdenes
 
-`/ayuda` · `/analizar` · `/lote` · `/lotes` · `/recoger` · `/esperar` · `/cancelarlote` · `/config` · `/markdown` · `/python` · `/nombre` · `/modelo` · `/modelos` · `/tokens` · `/esfuerzo` · `/presupuesto` · `/auto` · `/coste` · `/documentos` · `/compactar` · `/traspaso` · `/revertir` · `/log` · `/limpiar` · `/salir`
+`/ayuda` · `/analizar` · `/lote` · `/lotes` · `/recoger` · `/esperar` · `/cancelarlote` · `/config` · `/markdown` · `/python` · `/nombre` · `/tema` · `/modelo` · `/modelos` · `/tokens` · `/esfuerzo` · `/presupuesto` · `/auto` · `/coste` · `/documentos` · `/compactar` · `/traspaso` · `/revertir` · `/log` · `/limpiar` · `/salir`
 
-Argumentos de arranque: `--modelo`, `--max-tokens`, `--esfuerzo`, `--presupuesto`, `--objetivo`, `--auto`, `--nombre`, `--carpeta-markdown`, `--sin-color`, `--reanudar`, `--desde-traspaso`, `--analizar`, `--prompt`, `--lote`, `--esperar`, `--lote-resultado`, `--lote-lista`, `--lote-cancelar`, `--listar-modelos`, `--version`.
+Argumentos de arranque: `--modelo`, `--max-tokens`, `--esfuerzo`, `--presupuesto`, `--objetivo`, `--auto`, `--nombre`, `--tema`, `--carpeta-markdown`, `--sin-color`, `--reanudar`, `--desde-traspaso`, `--analizar`, `--prompt`, `--lote`, `--esperar`, `--lote-resultado`, `--lote-lista`, `--lote-cancelar`, `--listar-modelos`, `--version`.

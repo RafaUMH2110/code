@@ -18,8 +18,19 @@ from typing import TextIO
 with contextlib.suppress(ImportError):  # el historial con flechas funciona donde exista readline (no en Windows)
     import readline  # noqa: F401
 
-# Códigos ANSI. Se aplican solo si la salida es una terminal (ver `Terminal.color`).
-_ESTILOS = {
+# Paletas de colores. Un tema = qué código ANSI lleva cada estilo.
+#
+# El problema de los colores «clásicos» (31, 32, 33…) y del atenuado (SGR 2) es que se
+# diseñaron para fondo oscuro: sobre un fondo claro el amarillo y el verde casi no se ven y
+# el atenuado deja el texto en un gris pálido. Por eso hay dos paletas:
+#
+#   claro   colores oscuros y saturados (paleta de 256 colores) y un gris medio para lo
+#           secundario, en lugar de «tenue». Contraste alto sobre fondo blanco o crema.
+#   oscuro  los colores clásicos del terminal y el atenuado normal.
+#
+# «negrita» es igual en ambos. Con tema «auto» se elige según COLORFGBG (que fijan iTerm2
+# y otras terminales); si no existe, se usa el claro.
+_PALETA_OSCURA = {
     "tenue": "2",
     "negrita": "1",
     "rojo": "31",
@@ -29,6 +40,27 @@ _ESTILOS = {
     "magenta": "35",
     "cian": "36",
 }
+_PALETA_CLARA = {
+    "tenue": "38;5;241",  # gris medio: se lee bien y sigue siendo secundario
+    "negrita": "1",
+    "rojo": "38;5;124",  # rojo ladrillo
+    "verde": "38;5;22",  # verde bosque
+    "amarillo": "38;5;94",  # ocre oscuro (el amarillo puro no se lee sobre claro)
+    "azul": "38;5;19",
+    "magenta": "38;5;90",  # morado
+    "cian": "38;5;24",  # azul petróleo
+}
+PALETAS = {"claro": _PALETA_CLARA, "oscuro": _PALETA_OSCURA}
+
+
+def tema_automatico() -> str:
+    """«oscuro» o «claro» según COLORFGBG («primer plano;fondo», colores ANSI 0-15); claro si no se sabe."""
+    try:
+        fondo = int(os.environ.get("COLORFGBG", "").split(";")[-1])
+    except ValueError:
+        return "claro"
+    return "oscuro" if fondo in (0, 1, 2, 3, 4, 5, 6, 8) else "claro"
+
 
 LINEA = "─" * 72
 
@@ -41,6 +73,7 @@ class Terminal:
         color: bool | None = None,
         salida: TextIO | None = None,
         entrada: Callable[[str], str] | None = None,
+        tema: str = "claro",
     ) -> None:
         self.salida = salida or sys.stdout
         if color is None:
@@ -48,12 +81,14 @@ class Terminal:
             color = salida is None and sys.stdout.isatty() and "NO_COLOR" not in os.environ
         self.color = color
         self._entrada = entrada or input
+        self.tema = tema  # «claro», «oscuro» o «auto»; se puede cambiar en cualquier momento
 
     # ── Escritura básica ─────────────────────────────────────────────────────
     def _pintar(self, texto: str, *estilos: str) -> str:
         if not self.color or not estilos:
             return texto
-        codigos = ";".join(_ESTILOS[e] for e in estilos)
+        paleta = PALETAS[tema_automatico() if self.tema == "auto" else self.tema]
+        codigos = ";".join(paleta[e] for e in estilos)
         return f"\033[{codigos}m{texto}\033[0m"
 
     def escribir(self, texto: str = "", *estilos: str, fin: str = "\n") -> None:

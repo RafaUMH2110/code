@@ -81,6 +81,9 @@ def parsear(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument(
         "--nombre", help="nombre que se muestra en el indicador de entrada (por defecto, el de asistente.toml)"
     )
+    p.add_argument(
+        "--tema", choices=["claro", "oscuro", "auto"], help="paleta de colores según el fondo de tu terminal"
+    )
     p.add_argument("--sin-color", action="store_true", help="salida sin colores")
     p.add_argument("--reanudar", metavar="ID", help="reanuda una sesión guardada («ultima» = la más reciente)")
     p.add_argument(
@@ -141,12 +144,15 @@ def principal(
                 "presupuesto_usd": args.presupuesto_usd,
                 "confirmar_ediciones": False if args.auto else None,
                 "nombre_usuario": args.nombre,
+                "tema": args.tema,
                 "carpeta_markdown": args.carpeta_markdown,
             },
         )
     except ErrorDeConfiguracion as exc:
         terminal.error(str(exc))
         return 2
+
+    terminal.tema = cfg.tema  # la paleta definitiva (el toml y --tema mandan sobre el valor inicial)
 
     # ── 2. Piezas ────────────────────────────────────────────────────────────
     contador = Contador(cambio_eur=cfg.cambio_eur)

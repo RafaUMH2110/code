@@ -43,7 +43,7 @@ from asistente.herramientas import Herramientas  # noqa: E402
 from asistente.lotes import Lotes  # noqa: E402
 from asistente.raices import ErrorDeRuta, Raices  # noqa: E402
 from asistente.registro import Registro  # noqa: E402
-from asistente.terminal import Terminal  # noqa: E402
+from asistente.terminal import PALETAS, Terminal, tema_automatico  # noqa: E402
 
 FALLOS: list[str] = []
 
@@ -619,6 +619,34 @@ def prueba_comandos() -> None:
         comprobar(c.ejecutar("/salir") is False, "/salir termina")
 
 
+def prueba_colores() -> None:
+    print("\n7d) Colores de la salida")
+    claro = io.StringIO()
+    Terminal(color=True, salida=claro, tema="claro").tenue("secundario")
+    oscuro = io.StringIO()
+    Terminal(color=True, salida=oscuro, tema="oscuro").tenue("secundario")
+    comprobar(
+        "\033[38;5;241m" in claro.getvalue() and "\033[2m" not in claro.getvalue(),
+        "tema claro: gris medio, no atenuado",
+    )
+    comprobar("\033[2m" in oscuro.getvalue(), "tema oscuro: atenuado clásico")
+    for estilo in ("rojo", "verde", "amarillo", "azul", "magenta", "cian", "tenue", "negrita"):
+        comprobar(estilo in PALETAS["claro"] and estilo in PALETAS["oscuro"], f"ambas paletas definen «{estilo}»")
+    comprobar("\033[33m" not in claro.getvalue(), "el tema claro no usa el amarillo puro")
+    os.environ["COLORFGBG"] = "15;0"
+    comprobar(tema_automatico() == "oscuro", "COLORFGBG con fondo 0 → oscuro")
+    os.environ["COLORFGBG"] = "0;15"
+    comprobar(tema_automatico() == "claro", "COLORFGBG con fondo 15 → claro")
+    os.environ.pop("COLORFGBG")
+    comprobar(tema_automatico() == "claro", "sin COLORFGBG → claro")
+    try:
+        Config(tema="verde").validar()
+        comprobar(False, "un tema desconocido se rechaza")
+    except ErrorDeConfiguracion:
+        comprobar(True, "un tema desconocido se rechaza")
+    comprobar(Config().tema == "claro", "el tema por defecto es claro")
+
+
 def prueba_markdown() -> None:
     print("\n7b) Guardado del Markdown")
     with tempfile.TemporaryDirectory() as tmp:
@@ -890,6 +918,7 @@ def main() -> int:
         prueba_cliente,
         prueba_agente,
         prueba_comandos,
+        prueba_colores,
         prueba_markdown,
         prueba_lotes,
         prueba_aplicacion,
