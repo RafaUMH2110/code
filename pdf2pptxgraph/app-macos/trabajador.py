@@ -211,6 +211,25 @@ def configuracion_de(p: Peticion) -> nucleo.Config:
     return cfg
 
 
+def preparar_entorno(p: Peticion) -> None:
+    """
+    Aplica a los ajustes globales del motor lo que diga la petición.
+
+    La comparten `Trabajador` y la cola de una carpeta (`cola.TrabajadorCola`):
+    sin esto último, una cola ignoraba la autoría y las carpetas de plantillas y
+    de salidas de las preferencias hasta que hubiera una conversión suelta antes.
+    """
+    # La clave NO se escribe en el entorno: pisar ANTHROPIC_API_KEY haría
+    # que la lista de claves disponibles mostrara dos nombres con el mismo
+    # valor. Va en Config.clave, que el motor acepta tal cual.
+    if p.autoria:
+        nucleo.AUTORIA.update(p.autoria)
+    if p.carpeta_plantillas:
+        nucleo.DIR_PLANTILLAS = p.carpeta_plantillas
+    if p.carpeta_salidas:
+        nucleo.DIR_SALIDAS = p.carpeta_salidas
+
+
 class Rehacedor(QObject):
     """
     Pide otra versión de una diapositiva concreta, sin bloquear la ventana.
@@ -341,16 +360,7 @@ class Trabajador(QObject):
 
     def _preparar_entorno(self) -> None:
         """Aplica a los ajustes globales del motor lo que diga la petición."""
-        p = self.peticion
-        # La clave NO se escribe en el entorno: pisar ANTHROPIC_API_KEY haría
-        # que la lista de claves disponibles mostrara dos nombres con el mismo
-        # valor. Va en Config.clave, que el motor acepta tal cual.
-        if p.autoria:
-            nucleo.AUTORIA.update(p.autoria)
-        if p.carpeta_plantillas:
-            nucleo.DIR_PLANTILLAS = p.carpeta_plantillas
-        if p.carpeta_salidas:
-            nucleo.DIR_SALIDAS = p.carpeta_salidas
+        preparar_entorno(self.peticion)
 
     def _configuracion(self) -> nucleo.Config:
         """La Config de esta petición, con el botón de cancelar enchufado."""
@@ -407,7 +417,9 @@ class Trabajador(QObject):
             # `resolver_salida` lo lleve a la carpeta de salidas, igual que al
             # .pptx; con la ruta completa del PDF se quedaría junto al PDF.
             destino = p.salida.with_suffix(".json") if p.salida else Path(cfg.pdf.with_suffix(".json").name)
-            ruta_guion = nucleo.guardar_guion(guion, nucleo.resolver_salida(destino, cfg.pdf.with_suffix(".json")))
+            ruta_guion = nucleo.guardar_guion(
+                guion, nucleo.en_carpeta_json(nucleo.resolver_salida(destino, cfg.pdf.with_suffix(".json")))
+            )
             self.registro.emit(f"Guion guardado en {ruta_guion}")
 
         if p.parar_en_guion and p.tarea != "guion":
@@ -454,6 +466,9 @@ class Trabajador(QObject):
         self.total = max(1, min(hasta, info.paginas) - desde + 1) + 1
         self.registro.emit(f"PDF2PPTXGraph {nucleo.VERSION}")
         con_ecuaciones = cfg.ecuaciones_editables
+        if self.peticion.regenerar:
+            cfg.cache = False
+            self.registro.emit("↻ Regenerar: no se reutiliza lo que el modelo ya leyó de las ecuaciones.")
         self.registro.emit(
             f"Copiando «{cfg.pdf.name}» diapositiva a diapositiva, "
             + ("leyendo las ecuaciones con el modelo" if con_ecuaciones else "sin usar la API")

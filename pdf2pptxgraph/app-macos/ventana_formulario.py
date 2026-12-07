@@ -6,7 +6,6 @@ Se mezcla en `Ventana` (ventana.py); todos los métodos usan `self` de la ventan
 
 from __future__ import annotations
 
-
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import (
     QKeySequence,
@@ -35,12 +34,10 @@ from PySide6.QtWidgets import (
 import ajustes as aj
 import estilo
 import vocabulario as voc
+from campo_texto import CampoTexto, EtiquetaAjustada
 from motor import MODELOS
-from campo_texto import CampoTexto
-from vista_plantilla import VistaPlantilla
-
-
 from ventana_comun import ANCHO_CORTO, ANCHO_RUTA, ANCHO_TEXTO, _fuente_monoespaciada
+from vista_plantilla import VistaPlantilla
 
 
 class FormularioMixin:
@@ -57,6 +54,7 @@ class FormularioMixin:
         self.division = division
         self.setCentralWidget(division)
 
+        self._crear_zona_de_cola()
         # Estado permanente a la derecha de la barra inferior: de dónde sale la
         # clave de la API. Es lo primero que se pregunta uno cuando algo falla.
         self.etiqueta_clave = QLabel()
@@ -367,7 +365,8 @@ class FormularioMixin:
 
         self.vista_plantilla = VistaPlantilla()
         formulario.addRow(self.vista_plantilla)
-        self.descripcion_plantilla = self._ayuda("")
+        self.descripcion_plantilla = EtiquetaAjustada()
+        estilo.atenuar(self.descripcion_plantilla)
         formulario.addRow(self.descripcion_plantilla)
         self.combo_plantilla.currentTextChanged.connect(self._refrescar_vista_plantilla)
 
@@ -778,9 +777,17 @@ class FormularioMixin:
         self.boton_regenerar.setToolTip(
             "Repite todo el proceso con el mismo PDF y las opciones actuales, sin reutilizar\n"
             "la caché ni ningún guion anterior. Vuelve a llamar a la API y cuesta lo mismo\n"
-            "que una conversión nueva."
+            "que una conversión nueva. Con «El PDF viene de un PowerPoint» repite la copia\n"
+            "sin reutilizar lo que el modelo leyó de las ecuaciones."
         )
         self.boton_regenerar.clicked.connect(self.regenerar)
+        self.boton_borrar_cache = QPushButton("Borrar caché")
+        self.boton_borrar_cache.setMinimumHeight(30)
+        self.boton_borrar_cache.setToolTip(
+            "Borra lo guardado de conversiones anteriores y las ecuaciones que el modelo ya leyó.\n"
+            "No toca ninguna presentación ni ningún guion; repetir una conversión volverá a costar."
+        )
+        self.boton_borrar_cache.clicked.connect(self.vaciar_cache)
         self.boton_cancelar = QPushButton("Cancelar")
         self.boton_cancelar.setMinimumHeight(30)
         self.boton_cancelar.setEnabled(False)
@@ -792,6 +799,7 @@ class FormularioMixin:
         fila.addWidget(self.boton_regenerar, 1)
         fila.addWidget(self.boton_cancelar, 1)
         caja.addLayout(fila)
+        caja.addWidget(self.boton_borrar_cache)
 
         self.prevision = QLabel()
         self.prevision.setWordWrap(True)
@@ -852,4 +860,13 @@ class FormularioMixin:
         fila.addWidget(self.boton_diapositivas)
         fila.addStretch(1)
         caja.addLayout(fila)
+        # Aparte de los otros tres: cuatro botones en una fila ensanchan el panel y el
+        # formulario de la izquierda pierde su segunda columna en pantallas de ~1400 px.
+        self.boton_borrar_registro = QPushButton("Borrar texto")
+        self.boton_borrar_registro.setToolTip("Vacía el registro de la conversión")
+        self.boton_borrar_registro.clicked.connect(self.registro.clear)
+        fila_borrar = QHBoxLayout()
+        fila_borrar.addStretch(1)
+        fila_borrar.addWidget(self.boton_borrar_registro)
+        caja.addLayout(fila_borrar)
         return panel

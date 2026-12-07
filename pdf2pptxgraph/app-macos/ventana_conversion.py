@@ -205,21 +205,13 @@ class ConversionMixin:
                 )
                 return
             peticion.tarea = "copiar"
+            peticion.regenerar = regenerar
             peticion.pdf = Path(pdf).expanduser()
             self._guardar_valores()
             self._arrancar(peticion, "Copiando las diapositivas")
             return
         if not peticion.clave_api:
-            if (
-                QMessageBox.question(
-                    self,
-                    "Sin clave de API",
-                    "No hay ninguna clave configurada, así que no se puede convertir.\n\n"
-                    "¿Abro las preferencias para ponerla?",
-                )
-                == QMessageBox.StandardButton.Yes
-            ):
-                self.preferencias()
+            self._avisar_sin_clave()
             return
         peticion.tarea = tarea
         peticion.regenerar = regenerar
@@ -235,7 +227,7 @@ class ConversionMixin:
         if self._ocupado():
             return
         ruta, _ = QFileDialog.getOpenFileName(
-            self, "Elige un guion", self._carpeta_de_partida(), "Guiones (*.json)"
+            self, "Elige un guion", self._carpeta_de_guiones(), "Guiones (*.json)"
         )
         if not ruta:
             return
@@ -355,7 +347,8 @@ class ConversionMixin:
         self.boton_convertir.setEnabled(not trabajando)
         copiar = self.casilla_desde_pptx.isChecked()
         self.boton_guion.setEnabled(not trabajando and not copiar)
-        self.boton_regenerar.setEnabled(not trabajando and not copiar)
+        self.boton_regenerar.setEnabled(not trabajando)
+        self.boton_borrar_cache.setEnabled(not trabajando)
         self.boton_cancelar.setEnabled(trabajando)
 
     def _html_de_linea(self, linea: str) -> str:

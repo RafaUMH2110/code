@@ -45,6 +45,12 @@ class MenusMixin:
         self.menu_recientes.aboutToShow.connect(self._rellenar_recientes)
         archivo.addSeparator()
         archivo.addAction(self._accion("Convertir una carpeta…", self.convertir_carpeta, "Ctrl+Shift+F"))
+        # Activa solo cuando la última carpeta dejó PDF sin convertir (ventana_cola.py).
+        self.accion_repetir_carpeta = self._accion(
+            "Repetir los de la carpeta que no salieron", self.repetir_carpeta
+        )
+        self.accion_repetir_carpeta.setEnabled(False)
+        archivo.addAction(self.accion_repetir_carpeta)
         archivo.addAction(self._accion("Construir desde un guion…", self.desde_guion, "Ctrl+Shift+O"))
         archivo.addSeparator()
         archivo.addAction(self._accion("Abrir la carpeta de salidas", self.abrir_carpeta_salidas))
@@ -59,7 +65,7 @@ class MenusMixin:
         archivo.addAction(
             self._accion("Historial de conversiones…", self.ver_historial, "Ctrl+Shift+H")
         )
-        archivo.addAction(self._accion("Vaciar la caché…", self.vaciar_cache))
+        archivo.addAction(self._accion("Borrar la caché…", self.vaciar_cache))
         archivo.addSeparator()
         archivo.addAction(
             self._accion("Preferencias…", self.preferencias, "Ctrl+,", QAction.MenuRole.PreferencesRole)

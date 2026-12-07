@@ -2308,6 +2308,7 @@ def liberar_documentos() -> None:
     _huellas_repetidas.clear()
     _lectores.clear()
     _SVG_DE_PNG.clear()
+    _ROTULO_DE_PNG.clear()
     _EXTRACTOS.clear()
 
 
@@ -3541,6 +3542,32 @@ def svg_de_figura(png: bytes) -> bytes | None:
     return _SVG_DE_PNG.get(_clave_png(png))
 
 
+# El rótulo («Figura 3: …») de cada figura entregada, por la huella de sus bytes, para
+# el texto alternativo. Igual que el SVG, viaja aparte porque `imagen_de_pagina` solo
+# devuelve bytes. Aquí sí vale una figura recortada: sigue siendo la misma figura.
+_ROTULO_DE_PNG: dict[str, str] = {}
+ALT_MAXIMO: Final[int] = 250  # caracteres; más largo, los lectores de pantalla lo cortan
+
+
+def rotulo_de_figura(datos: bytes) -> str:
+    """El rótulo que llevaba esa figura en el PDF; cadena vacía si no tenía."""
+    return _ROTULO_DE_PNG.get(_clave_png(datos), "")
+
+
+def texto_alternativo(datos: bytes, titulo: str = "") -> str:
+    """
+    El texto alternativo de una figura, para lectores de pantalla.
+
+    Su rótulo en el PDF si lo tenía («Figura 2.2: Clases de direcciones IP»); si no,
+    una frase con el título de la diapositiva. Nunca vacío ni demasiado largo.
+    """
+    texto = " ".join(rotulo_de_figura(datos).split())
+    if not texto:
+        titulo = " ".join(titulo.split())
+        texto = f"Figura de «{titulo}»" if titulo else "Figura"
+    return texto if len(texto) <= ALT_MAXIMO else texto[: ALT_MAXIMO - 1].rstrip() + "…"
+
+
 def svg_de_region(ruta: Path, numero: int, caja: Caja, contrasena: str | None = None) -> bytes | None:
     """
     La región de una página como SVG, con el texto convertido en trazos.
@@ -3658,7 +3685,10 @@ def imagen_de_pagina(
             svg = svg_de_region(ruta, figura.pagina, figura.caja, contrasena)
             if svg:
                 _SVG_DE_PNG[_clave_png(figura.datos)] = svg
-        return recortar_imagen(figura.datos, recorte) if recorte else figura.datos
+        entregada = recortar_imagen(figura.datos, recorte) if recorte else figura.datos
+        if figura.rotulo:
+            _ROTULO_DE_PNG[_clave_png(entregada)] = figura.rotulo
+        return entregada
     return None
 
 
@@ -6542,6 +6572,47 @@ def vaciar_cache() -> int:
     return cuantas
 
 
+def vaciar_cache_ecuaciones() -> bool:
+    """Borra lo que el modelo ya leyó de las ecuaciones. True si había algo."""
+    ruta = _ruta_cache_ecuaciones()
+    try:
+        if ruta.is_file():
+            ruta.unlink()
+            return True
+    except OSError as exc:
+        log.debug("No he podido borrar la caché de ecuaciones: %s", exc)
+    return False
+
+
+def hay_cache_ecuaciones() -> bool:
+    return _ruta_cache_ecuaciones().is_file()
+
+
+def en_carpeta_json(ruta: Path) -> Path:
+    """
+    Lleva un guion nuevo a la carpeta «json» de al lado de la presentación.
+
+    «salidas/tema.json» → «salidas/json/tema.json». Si ya está en una carpeta
+    llamada «json» no se anida otra vez. La carpeta se crea al llamar.
+    """
+    ruta = ruta.expanduser()
+    if ruta.parent.name.lower() == "json":
+        destino = ruta
+    else:
+        destino = ruta.parent / "json" / ruta.name
+    try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        log.debug("No puedo crear %s: %s", destino.parent, exc)
+        return ruta
+    return destino
+
+
+def _ruta_de_guion_nuevo(ruta: Path) -> Path:
+    """`--guion-salida`: un nombre suelto va a «json/»; una ruta con carpeta se respeta."""
+    return en_carpeta_json(ruta) if len(ruta.parts) == 1 else ruta
+
+
 def tamano_cache() -> tuple[int, float]:
     """Cuántas conversiones guardadas y cuántos MB ocupan."""
     carpeta = carpeta_cache()
@@ -7513,7 +7584,9 @@ class ConstructorPptx:
         ancho = self.ancho - 2 * self.margen
         puntos = diapositiva.puntos
         if not puntos:
-            self._insertar_figura(slide, figura, self.margen, y, ancho, alto, diapositiva.pagina)
+            self._insertar_figura(
+                slide, figura, self.margen, y, ancho, alto, diapositiva.pagina, diapositiva.titulo
+            )
             return
         proporcion = _proporcion(figura) or 1.0
         legible = min(16, self.p.tam("cuerpo"))
@@ -7537,12 +7610,12 @@ class ConstructorPptx:
         if ancho_texto >= ancho:
             self._insertar_figura(
                 slide, figura, self.margen, y + alto_texto + 0.15, ancho,
-                alto - alto_texto - 0.15, diapositiva.pagina,
+                alto - alto_texto - 0.15, diapositiva.pagina, diapositiva.titulo,
             )
         else:
             self._insertar_figura(
                 slide, figura, self.margen + ancho_texto + 0.35, y, ancho - ancho_texto - 0.35,
-                alto, diapositiva.pagina,
+                alto, diapositiva.pagina, diapositiva.titulo,
             )
 
     def _texto_sobre(self, slide, puntos: Sequence[Punto], y: float, alto: float) -> tuple[float, float]:
@@ -7814,9 +7887,23 @@ class ConstructorPptx:
         self._pie(slide, oscuro=oscuro)
 
     def _insertar_figura(
-        self, slide, datos: bytes, x: float, y: float, ancho: float, alto: float, pagina: int = 0
+        self,
+        slide,
+        datos: bytes,
+        x: float,
+        y: float,
+        ancho: float,
+        alto: float,
+        pagina: int = 0,
+        titulo: str = "",
     ) -> None:
-        """Coloca una imagen dentro del hueco dado, conservando su proporción."""
+        """
+        Coloca una imagen dentro del hueco dado, conservando su proporción.
+
+        Lleva texto alternativo: el rótulo que tenía en el PDF o, si no, el `titulo`
+        de la diapositiva.
+        """
+        alternativo = texto_alternativo(datos, titulo)
         proporcion = _proporcion(datos)
         ancho_final = min(ancho, alto / proporcion) if proporcion else ancho
         alto_final = ancho_final * proporcion
@@ -7841,6 +7928,7 @@ class ConstructorPptx:
         except Exception as exc:  # noqa: BLE001 - imagen que python-pptx no acepta
             log.debug("No he podido insertar una figura: %s", exc, exc_info=True)
             return
+        imagen._element.nvPicPr.cNvPr.set("descr", alternativo)
         if svg:
             self._adjuntar_svg(slide, imagen, svg)
 
@@ -10006,7 +10094,7 @@ def _convertir_uno(cfg: Config) -> ResultadoDeFichero:
     guion = generar_guion(cliente, cfg, info, modo)
 
     if cfg.guion_salida:
-        destino = guardar_guion(guion, cfg.guion_salida)
+        destino = guardar_guion(guion, _ruta_de_guion_nuevo(cfg.guion_salida))
         log.info("Guion guardado en %s", destino)
 
     constructor = ConstructorPptx(cfg)
@@ -10030,11 +10118,38 @@ def _convertir_uno(cfg: Config) -> ResultadoDeFichero:
     )
 
 
+CARPETA_PPTX: Final[str] = "pptx"
+
+# Por PDF: (figuras descartadas, figuras elegidas por página), ambas por huella.
+FigurasPorPdf = dict[Path, tuple[set[int], dict[int, int]]]
+
+
+def _con_figuras_de(cfg: Config, ruta: Path, figuras_por_pdf: FigurasPorPdf | None, **cambios: Any) -> Config:
+    """La Config de un PDF de la cola: sus cambios y, si las tiene, sus decisiones de figuras."""
+    if figuras_por_pdf and ruta in figuras_por_pdf:
+        excluidas, elegidas = figuras_por_pdf[ruta]
+        cambios["figuras_excluidas"] = set(excluidas)
+        cambios["figuras_elegidas"] = dict(elegidas)
+    return replace(cfg, pdf=ruta, **cambios)
+
+
+def carpeta_de_presentaciones(carpeta: Path) -> Path:
+    """`carpeta/pptx`, creándola si no existe: ahí van los .pptx de una carpeta entera."""
+    destino = carpeta.expanduser() / CARPETA_PPTX
+    try:
+        destino.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ErrorDeUso(f"No puedo crear la carpeta «{destino}»: {exc}") from exc
+    return destino
+
+
 def convertir_carpeta(
     cfg: Config,
     rutas: Sequence[Path],
     progreso: Callable[[int, int, Path], None] | None = None,
     al_acabar: Callable[[ResultadoDeFichero], None] | None = None,
+    carpeta: Path | None = None,
+    figuras_por_pdf: FigurasPorPdf | None = None,
 ) -> list[ResultadoDeFichero]:
     """
     Convierte varios PDF seguidos, sin que uno malo se lleve a los demás.
@@ -10043,9 +10158,17 @@ def convertir_carpeta(
     modo que el coste y los avisos no se mezclan entre uno y otro. Un fallo se
     anota y se sigue: en una cola de diez, pararse en el tercero sería lo peor
     que podría pasar.
+
+    Si se da la `carpeta` elegida, todos los .pptx se escriben en `carpeta/pptx`
+    (que se crea si falta), también con subcarpetas. Sin ella, rige
+    `resolver_salida`.
+
+    `figuras_por_pdf` lleva, por PDF, las figuras descartadas y las elegidas
+    (huellas, como en la galería); los PDF que no estén usan las de `cfg`.
     """
+    destino = carpeta_de_presentaciones(carpeta) if carpeta is not None else None
     if cfg.modo_lote:
-        return _convertir_carpeta_por_lotes(cfg, rutas, progreso, al_acabar)
+        return _convertir_carpeta_por_lotes(cfg, rutas, progreso, al_acabar, destino, figuras_por_pdf)
 
     resultados: list[ResultadoDeFichero] = []
     gastado_cola = 0.0  # dólares de los PDF ya convertidos, para el tope de coste
@@ -10056,12 +10179,13 @@ def convertir_carpeta(
             progreso(numero, len(rutas), ruta)
         log.info("\n[%d/%d] %s", numero, len(rutas), ruta.name)
 
-        suyo = replace(
+        suyo = _con_figuras_de(
             cfg,
-            pdf=ruta,
+            ruta,
+            figuras_por_pdf,
             # Cada uno con su nombre; si se fijó uno a mano, se ignora: no se
             # pueden escribir diez presentaciones sobre el mismo fichero.
-            salida=None,
+            salida=destino / f"{ruta.stem}.pptx" if destino is not None else None,
             guion_salida=cfg.guion_salida.parent / f"{ruta.stem}.json" if cfg.guion_salida else None,
             contador=Contador(),
             coste_previo=gastado_cola,
@@ -10092,6 +10216,8 @@ def _convertir_carpeta_por_lotes(
     rutas: Sequence[Path],
     progreso: Callable[[int, int, Path], None] | None,
     al_acabar: Callable[[ResultadoDeFichero], None] | None,
+    destino: Path | None = None,
+    figuras_por_pdf: FigurasPorPdf | None = None,
 ) -> list[ResultadoDeFichero]:
     """
     Lo mismo que `convertir_carpeta`, pero con la Batch API: mitad de precio.
@@ -10123,7 +10249,13 @@ def _convertir_carpeta_por_lotes(
         if guion is None:
             resultado = ResultadoDeFichero(pdf=ruta, error="No he podido generar su guion.")
         else:
-            suyo = replace(cfg, pdf=ruta, salida=None, contador=Contador())
+            suyo = _con_figuras_de(
+                cfg,
+                ruta,
+                figuras_por_pdf,
+                salida=destino / f"{ruta.stem}.pptx" if destino is not None else None,
+                contador=Contador(),
+            )
             try:
                 constructor = ConstructorPptx(suyo)
                 constructor.construir(guion)
@@ -10184,7 +10316,7 @@ def ejecutar_carpeta(cfg: Config, args: argparse.Namespace) -> int:
     print()
 
     inicio = time.monotonic()
-    resultados = convertir_carpeta(cfg, rutas)
+    resultados = convertir_carpeta(cfg, rutas, carpeta=cfg.pdf)
     log.info(
         "\n%s · %.0f s",
         resumen_de_carpeta(resultados),
@@ -10233,7 +10365,7 @@ def _ejecutar(cfg: Config) -> int:
     guion = generar_guion(cliente, cfg, info, modo)
 
     if cfg.guion_salida:
-        destino = guardar_guion(guion, cfg.guion_salida)
+        destino = guardar_guion(guion, _ruta_de_guion_nuevo(cfg.guion_salida))
         log.info("Guion guardado en %s", destino)
 
     constructor = ConstructorPptx(cfg)

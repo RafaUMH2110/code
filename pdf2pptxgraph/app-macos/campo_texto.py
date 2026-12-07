@@ -11,7 +11,7 @@ barra de desplazamiento cuando el texto lo supera.
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QPlainTextEdit, QSizePolicy, QWidget
+from PySide6.QtWidgets import QLabel, QPlainTextEdit, QSizePolicy, QWidget
 
 
 class CampoTexto(QPlainTextEdit):
@@ -53,3 +53,31 @@ class CampoTexto(QPlainTextEdit):
         cursor = self.textCursor()
         cursor.movePosition(cursor.MoveOperation.Start)
         self.setTextCursor(cursor)  # se lee desde el principio, no desde el final
+
+
+class EtiquetaAjustada(QLabel):
+    """
+    Etiqueta con ajuste de línea que siempre reserva el alto de su texto.
+
+    Dentro de un grupo con política vertical `Maximum` y un `QFormLayout`, el
+    alto por ancho no siempre se recalcula al cambiar el texto, y la etiqueta
+    acaba pisada por la miniatura de encima. Aquí el alto mínimo se fija a mano
+    cada vez que cambia el ancho o el texto.
+    """
+
+    def __init__(self, texto: str = "") -> None:
+        super().__init__(texto)
+        self.setWordWrap(True)
+
+    def _reservar(self) -> None:
+        ancho = self.width()
+        if ancho > 0:
+            self.setMinimumHeight(self.heightForWidth(ancho))
+
+    def setText(self, texto: str) -> None:  # noqa: N802 - nombre de Qt
+        super().setText(texto)
+        self._reservar()
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
+        super().resizeEvent(evento)
+        self._reservar()

@@ -1189,9 +1189,8 @@ def _revisar_cola_y_cache() -> None:
     dialogo = DialogoCola(None, carpeta, peticion)
     comprobar(dialogo.tabla.rowCount() == 3, f"tres PDF del primer nivel ({dialogo.tabla.rowCount()})")
     comprobar("3 PDF" in dialogo.estado.text(), f"y lo dice ({dialogo.estado.text()[:40]!r})")
-    comprobar(dialogo.tabla.item(0, 1).text() == "en cola", "todos empiezan en cola")
-    comprobar(dialogo.boton_convertir.isEnabled(), "y se puede arrancar")
-    comprobar(not dialogo.boton_fallidos.isEnabled(), "«repetir los que fallaron» aún no")
+    comprobar(dialogo.tabla.item(0, 1).text() == "", "los del primer nivel no llevan subcarpeta")
+    comprobar(dialogo.boton_convertir.isEnabled(), "y se puede aceptar")
 
     dialogo.casilla_recursivo.setChecked(True)
     comprobar(dialogo.tabla.rowCount() == 4, f"con subcarpetas, cuatro ({dialogo.tabla.rowCount()})")
@@ -1224,28 +1223,20 @@ def _revisar_cola_y_cache() -> None:
     comprobar(any(not r.bien for r in acabados), "y el roto fuera")
     comprobar(finales and len(finales[0]) == 3, "el final trae la lista entera")
 
-    # c) La tabla recoge lo que va llegando.
-    for resultado in acabados:
-        dialogo._al_terminar_uno(resultado)
-    estados = [dialogo.tabla.item(f, 1).text() for f in range(dialogo.tabla.rowCount())]
-    comprobar(sum(1 for e in estados if e.startswith("✓")) == 2, f"dos filas en verde ({estados})")
-    comprobar(any(e.startswith("⚠") for e in estados), "y una señalada")
-    comprobar(dialogo.tabla.item(1, 2).text().isdigit() or dialogo.tabla.item(0, 2).text().isdigit(),
-              "con sus diapositivas")
-    comprobar("2 de 3" in dialogo.estado.text(), f"y el resumen al día ({dialogo.estado.text()[:60]!r})")
-
-    dialogo._al_acabar_hilo()
-    comprobar(dialogo.boton_fallidos.isEnabled(), "ahora sí se puede repetir lo fallido")
+    # c) El diálogo solo prepara: no lanza hilos y deja la lista en `rutas`.
+    comprobar(dialogo.hilo is None if hasattr(dialogo, "hilo") else True, "no lanza ningún hilo")
+    comprobar(len(dialogo.rutas) == 3, "y `rutas` trae los tres")
     dialogo.close()
 
     # d) Parar deja de empezar ficheros nuevos.
     parable = TrabajadorCola(peticion, dialogo.rutas)
     parable.parar()
     paradas: list = []
+    parable.detenido.connect(lambda: paradas.append("detenido"))
     parable.terminado.connect(paradas.append)
     base.ClienteFalso.libreto_global = []
     parable.ejecutar()
-    comprobar(paradas and paradas[0] == [], f"parado de antemano, no convierte nada ({paradas})")
+    comprobar(paradas == ["detenido"], f"parado de antemano, avisa de que se detuvo y no convierte ({paradas})")
 
     # e) La petición lleva la caché, y la ventana sabe vaciarla.
     ajustes = aj.Ajustes()
@@ -1264,6 +1255,7 @@ def _revisar_cola_y_cache() -> None:
 
     # f) Se pueden excluir ficheros de la cola.
     from PySide6.QtCore import Qt as _Qt
+    from PySide6.QtWidgets import QDialog as _QDialog
 
     d = DialogoCola(None, carpeta, peticion)
     nombres = [d.tabla.item(f, 0).text() for f in range(d.tabla.rowCount())]
@@ -1271,67 +1263,59 @@ def _revisar_cola_y_cache() -> None:
         all(d.tabla.item(f, 0).checkState() == _Qt.CheckState.Checked for f in range(3)),
         "todos vienen marcados",
     )
-    comprobar(len(d.incluidas()) == 3 and not d.excluidas, "y ninguno está excluido")
+    comprobar(len(d.rutas) == 3 and not d.excluidos, "y ninguno está excluido")
     comprobar(d.boton_convertir.text() == "Convertir", "el botón no cuenta si entran todos")
 
     fila_roto = nombres.index("roto.pdf")
     d.tabla.item(fila_roto, 0).setCheckState(_Qt.CheckState.Unchecked)
-    comprobar([r.name for r in d.incluidas()] == sorted(n for n in nombres if n != "roto.pdf"),
-              f"desmarcar uno lo saca ({[r.name for r in d.incluidas()]})")
-    comprobar(d.tabla.item(fila_roto, 1).text() == "excluido", "y la fila lo dice")
+    comprobar(
+        [r.name for r in d.rutas] == [n for n in nombres if n != "roto.pdf"],
+        f"desmarcar uno lo saca ({[r.name for r in d.rutas]})",
+    )
     comprobar("2 de 3" in d.estado.text(), f"y el resumen cuenta 2 de 3 ({d.estado.text()[:60]!r})")
-    comprobar(d.boton_convertir.text() == "Convertir (2)", f"el botón muestra cuántos ({d.boton_convertir.text()!r})")
+    comprobar(
+        d.boton_convertir.text() == "Convertir (2)", f"el botón muestra cuántos ({d.boton_convertir.text()!r})"
+    )
 
     # Lo excluido sobrevive a volver a listar (subcarpetas) y a quitarlas.
     d.casilla_recursivo.setChecked(True)
     comprobar(d.tabla.rowCount() == 4, "con subcarpetas, cuatro")
     fila = [d.tabla.item(f, 0).text() for f in range(4)].index("roto.pdf")
     comprobar(d.tabla.item(fila, 0).checkState() == _Qt.CheckState.Unchecked, "el roto sigue desmarcado")
-    comprobar(len(d.incluidas()) == 3, f"y entran los otros tres ({len(d.incluidas())})")
+    comprobar(len(d.rutas) == 3, f"y entran los otros tres ({len(d.rutas)})")
     d.casilla_recursivo.setChecked(False)
 
     # Botones de selección.
     d.boton_quitar.click()
-    comprobar(not d.incluidas() and not d.boton_convertir.isEnabled(), "«Quitar todos» deja sin nada y apaga Convertir")
+    comprobar(not d.rutas and not d.boton_convertir.isEnabled(), "«Quitar todos» deja sin nada y apaga Convertir")
     comprobar("excluido" in d.estado.text(), f"y avisa ({d.estado.text()[:60]!r})")
     d.boton_marcar.click()
-    comprobar(len(d.incluidas()) == 3 and d.boton_convertir.isEnabled(), "«Marcar todos» los devuelve")
+    comprobar(len(d.rutas) == 3 and d.boton_convertir.isEnabled(), "«Marcar todos» los devuelve")
     d.tabla.item(0, 0).setCheckState(_Qt.CheckState.Unchecked)
     d.boton_invertir.click()
-    comprobar([r.name for r in d.incluidas()] == [d.rutas[0].name], "«Invertir» deja solo el que estaba fuera")
+    comprobar([r.name for r in d.rutas] == [nombres[0]], "«Invertir» deja solo el que estaba fuera")
 
-    # El botón de verdad arranca con los incluidos, no con el booleano de `clicked`.
-    recibidos: list = []
-    d.convertir = lambda rutas=None: recibidos.append(rutas)  # type: ignore[method-assign]
-    d.boton_convertir.click()
-    comprobar(recibidos == [None], f"el botón llama a convertir() sin argumentos ({recibidos})")
-    del d.convertir
-
-    # Una conversión real solo toca lo incluido.
+    # Aceptar deja en `rutas` solo lo incluido, que es lo que recoge la ventana principal.
     d.boton_marcar.click()
     d.tabla.item(fila_roto, 0).setCheckState(_Qt.CheckState.Unchecked)
+    d.boton_convertir.click()
+    comprobar(d.result() == _QDialog.DialogCode.Accepted, "«Convertir» acepta el diálogo")
+    comprobar(sorted(r.name for r in d.rutas) == ["dos.pdf", "uno.pdf"], f"y entrega solo lo incluido ({d.rutas})")
+
+    # Una conversión real con esas rutas solo toca lo incluido.
     base.ClienteFalso.libreto_global = []
     anterior = nucleo.DIR_SALIDAS
     nucleo.DIR_SALIDAS = SALIDAS / "cola-salidas"
     nucleo.DIR_SALIDAS.mkdir(exist_ok=True)
     try:
-        d.boton_convertir.click()
-        comprobar(not d.boton_marcar.isEnabled() and not d.boton_invertir.isEnabled(),
-                  "mientras convierte no se cambia la selección")
-        comprobar(d.hilo is not None, "hay una cola en marcha")
-        d.hilo.wait(60000)
-        from PySide6.QtWidgets import QApplication as _QA
-
-        for _ in range(50):
-            _QA.processEvents()
+        trabajador = TrabajadorCola(peticion, d.rutas, carpeta, d.decisiones)
+        hechos: list = []
+        trabajador.listo.connect(hechos.append)
+        trabajador.ejecutar()
     finally:
         nucleo.DIR_SALIDAS = anterior
-    comprobar(sorted(d.resultados) == ["dos.pdf", "uno.pdf"], f"solo se convirtieron los incluidos ({sorted(d.resultados)})")
-    comprobar(d.tabla.item(fila_roto, 1).text() == "excluido", "el excluido sigue como excluido")
-    comprobar(d.boton_marcar.isEnabled(), "al acabar, la selección vuelve a estar libre")
-    comprobar("2 de 2" in d.estado.text(), f"y el resumen cuenta lo convertido ({d.estado.text()[:60]!r})")
+    comprobar(sorted(r.pdf.name for r in hechos) == ["dos.pdf", "uno.pdf"], f"solo se convirtieron los incluidos ({[r.pdf.name for r in hechos]})")
     d.close()
-
 
 _revisar_extras()
 _revisar_repaso()
