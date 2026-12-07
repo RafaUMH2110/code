@@ -382,6 +382,19 @@ def prueba_herramientas() -> None:
             comprobar(True, "un python_objetivo inexistente se rechaza")
         m.cfg.python_objetivo = "auto"
 
+        # Una ruta pegada dos veces se explica y se sugiere la buena; no se cambia el ajuste.
+        from asistente.config import ruta_probable
+
+        comprobar(
+            ruta_probable("~/Programas//Users/rafa/Programas/x/.venv") == "/Users/rafa/Programas/x/.venv",
+            "una ruta pegada dos veces sugiere la última",
+        )
+        comprobar(ruta_probable("~/Programas/x/.venv/bin/python") is None, "una ruta normal no se toca")
+        antes_python = m.cfg.python_objetivo
+        m.comandos.ejecutar("/python ~/Programas//Users/rafa/no-existe/.venv/bin/python")
+        comprobar(m.cfg.python_objetivo == antes_python, "una ruta inexistente no cambia el ajuste")
+        comprobar("¿Quisiste decir" in m.salida.getvalue(), "y se explica con la ruta sugerida")
+
         # Modo «auto»: sin .venv se usa el PATH; con un .venv dentro del código objetivo se elige ese.
         comprobar(m.cfg.python_efectivo() is None, "auto sin .venv usa el del PATH")
         falso = m.cfg.objetivo / ".venv" / "bin" / "python"

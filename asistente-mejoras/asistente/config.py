@@ -140,12 +140,23 @@ class Config:
             self.python_objetivo not in ("", "auto", "ninguno")
             and not Path(self.python_objetivo).expanduser().is_file()
         ):
-            raise ErrorDeConfiguracion(f"El intérprete indicado no existe: {self.python_objetivo}")
+            raise ErrorDeConfiguracion(mensaje_python_inexistente(self.python_objetivo, self.pythons_candidatos()))
         if not self.objetivo.is_dir():
             raise ErrorDeConfiguracion(
                 f"No encuentro la carpeta del código a modificar: {self.objetivo}\n"
                 "Revisa «objetivo» en asistente.toml o la carpeta del workspace."
             )
+
+    def pythons_candidatos(self) -> list[Path]:
+        """Los intérpretes de entornos virtuales que se encuentran en el código objetivo (para ayudar a elegir)."""
+        relativos = (Path(".venv/bin/python"), Path(".venv/Scripts/python.exe"), Path("venv/bin/python"))
+        encontrados: list[Path] = []
+        for base in (self.objetivo, self.objetivo.parent):
+            for relativo in relativos:
+                ruta = base / relativo
+                if ruta.is_file() and ruta not in encontrados:
+                    encontrados.append(ruta)
+        return encontrados
 
     def python_efectivo(self) -> Path | None:
         """
@@ -271,6 +282,39 @@ def cargar_env(carpeta: Path = CARPETA_ASISTENTE) -> None:
 # ══════════════════════════════════════════════════════════════════════════════
 #  Construcción de la configuración
 # ══════════════════════════════════════════════════════════════════════════════
+def ruta_probable(texto: str) -> str | None:
+    """
+    Si una ruta trae dos rutas pegadas («~/Programas//Users/rafa/…»), devuelve la última,
+    que casi siempre es la buena. Si no hay nada que corregir, devuelve None.
+    """
+    marca = max(texto.rfind("/Users/"), texto.rfind("/home/"), texto.rfind("/opt/"))
+    if marca <= 0:
+        return None
+    antes = texto[:marca]
+    # Hay una ruta pegada si lo que precede a la marca ya es una ruta que termina en «/».
+    if antes.endswith("/"):
+        return texto[marca:]
+    return None
+
+
+def mensaje_python_inexistente(texto: str, candidatos: list[Path]) -> str:
+    """Explica por qué no vale la ruta y qué intérpretes sí existen."""
+    lineas = [f"No existe el intérprete «{texto}»."]
+    probable = ruta_probable(texto)
+    if probable:
+        lineas.append(f"¿Quisiste decir «{probable}»? Parece que la ruta se pegó dos veces.")
+    if candidatos:
+        lineas.append("Intérpretes encontrados en el proyecto:")
+        lineas += [f"  {c}" for c in candidatos]
+        lineas.append("Usa uno de ellos con /python RUTA.")
+    else:
+        lineas.append(
+            "No encuentro ningún .venv en el código objetivo. Créalo con el Python del proyecto "
+            "(ver «Pruebas y entorno de Python» en el manual de uso) y vuelve a intentarlo."
+        )
+    return "\n".join(lineas)
+
+
 def carpeta_o_nada(base: Path, texto: str) -> Path | None:
     """Una carpeta de salida: vacía o «no» significa «no guardar» (None)."""
     if texto.strip().lower() in ("", "no", "off", "ninguna", "ninguno"):

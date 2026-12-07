@@ -202,6 +202,7 @@ El asistente edita ficheros pero **no hace commit ni sube nada**. Cuando termine
 |---|---|
 | «Falta la clave de API» | Crea `.env` desde `.env.example` o exporta `ANTHROPIC_API_KEY` |
 | Las pruebas fallan con «No module named …» | Entorno equivocado: §9 |
+| «No existe el intérprete … ¿Quisiste decir …?» | La ruta de `/python` se pegó dos veces. Usa la sugerida, o `/python` sin argumentos para ver la actual. |
 | «La respuesta se cortó en el tope» | `/tokens 32000` y escribe «sigue» |
 | «La orden … no está permitida» | Añade su prefijo a `comandos_permitidos` en `asistente.toml` |
 | El gasto sube rápido | `/compactar`, menos esfuerzo, otro modelo o la API por lotes |

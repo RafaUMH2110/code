@@ -15,7 +15,7 @@ from typing import Any
 
 from .agente import PETICION_ANALISIS, Agente
 from .cliente import ErrorDeApi
-from .config import ESFUERZOS, Config, ErrorDeConfiguracion, carpeta_o_nada
+from .config import ESFUERZOS, Config, ErrorDeConfiguracion, carpeta_o_nada, mensaje_python_inexistente
 from .lotes import Lotes
 
 AYUDA = """\
@@ -114,6 +114,9 @@ class Comandos:
 
         if not argumento:
             self.terminal.info(f"Python para las órdenes: {actual()}  [ajuste: {self.cfg.python_objetivo}]")
+        elif argumento not in ("-", "ninguno", "auto") and not Path(argumento).expanduser().is_file():
+            # Antes de intentar guardar, se explica la ruta mal escrita y los intérpretes válidos.
+            self.terminal.error(mensaje_python_inexistente(argumento, self.cfg.pythons_candidatos()))
         elif self._cambiar("python_objetivo", {"-": "ninguno"}.get(argumento, argumento)):
             self.terminal.exito(f"Python para las órdenes: {actual()}")
 
