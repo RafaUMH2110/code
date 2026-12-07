@@ -148,6 +148,19 @@ for f in "${NUEVOS[@]+"${NUEVOS[@]}"}" "${CAMBIADOS[@]+"${CAMBIADOS[@]}"}"; do
     esac
   done
 done
+# Claves de API: nunca se suben. Se busca en lo elegido y, si aparece algo, se pide quitarlo (no se imprime).
+PATRON_CLAVES='(sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+CON_CLAVE=()
+for f in "${ELEGIDOS[@]+"${ELEGIDOS[@]}"}"; do
+  grep -Eq "$PATRON_CLAVES" "$LOCAL/$f" 2>/dev/null && CON_CLAVE+=("$f")
+done
+if [ ${#CON_CLAVE[@]} -gt 0 ]; then
+  echo
+  echo "✗ Estos ficheros contienen algo que parece una clave de API o privada y NO se suben:" >&2
+  for f in "${CON_CLAVE[@]}"; do echo "    $f" >&2; done
+  echo "  Pasa la clave a .env (que el repo ignora), deja un valor de ejemplo en el fichero y vuelve a ejecutar." >&2
+  git -C "$CLON" checkout -q "$RAMA_ORIGINAL"; exit 1
+fi
 [ ${#ELEGIDOS[@]} -gt 0 ] || { echo "No has elegido nada."; git -C "$CLON" checkout -q "$RAMA_ORIGINAL"; exit 0; }
 
 # ── Rama, commit, push y PR ──────────────────────────────────────────────────
