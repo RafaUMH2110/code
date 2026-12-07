@@ -18,6 +18,7 @@ Reglas: nombres de fichero en minúsculas y con guiones, en Markdown, con la fec
 
 | Documento | De qué trata |
 |---|---|
+| [`trabajar-con-el-clon-y-vscode.md`](trabajar-con-el-clon-y-vscode.md) | Flujo de trabajo con el clon del repo, VS Code (espacios de trabajo, intérpretes) y el asistente de mejoras, de principio a fin. Redactado el 2026-12-07 |
 | [`guia-parches-git.md`](guia-parches-git.md) | Cómo funcionan los parches en git y GitHub: crearlos, aplicarlos (`git apply` / `git am`), errores típicos y flujo seguro |
 | [`scripts-traspaso.md`](scripts-traspaso.md) | Traspaso del trabajo sobre `scripts/` (instaladores, informe del colector por SSH, convenciones). Foto del 2026-11-08 |
 | [`publicar-apps-rpuertoumh.md`](publicar-apps-rpuertoumh.md) | Publicar apps en `RafaUMH2110/apps` desde tu terminal cuando una sesión de Claude no tiene push, y crear repos nuevos. Redactado el 2026-10-16 |

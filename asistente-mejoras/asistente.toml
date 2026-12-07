@@ -22,7 +22,10 @@ esfuerzo = "high"
 #   · "workspace": la primera carpeta de asistente-mejoras.code-workspace que no
 #     sea el propio asistente (o la que se llame «Objetivo…»).
 #   · una ruta (relativa a este fichero o absoluta): "../pdf2pptxgraph".
-objetivo = "workspace"
+# Con el clon del repo, el código a modificar es su carpeta hermana (ruta relativa).
+# Con "workspace" el asistente elegiría la primera carpeta de code.code-workspace que no
+# sea él mismo, que es la raíz del repo: por eso se fija la ruta.
+objetivo = "../pdf2pptxgraph"
 # Carpeta (solo lectura) donde dejas los documentos de mejoras, análisis, notas…
 documentos = "documentos"
 # Ficheros que se meten en las instrucciones del modelo para que respete las
