@@ -13,6 +13,12 @@ Dos decisiones que la hacen útil de verdad:
 - **Repetir solo los que fallaron** no vuelve a pagar los que salieron bien,
   porque lo generado está en la caché del motor.
 
+**Se puede excluir ficheros.** Cada PDF lleva una casilla: desmarcada, no se convierte.
+Una carpeta de asignatura suele traer PDF que no interesan (el enunciado antiguo, un
+formulario, un duplicado), y convertirlos cuesta dinero. Hay botones para marcar,
+quitar e invertir todos, y la barra espaciadora marca o desmarca los seleccionados. Lo
+excluido se recuerda al incluir o no las subcarpetas.
+
 La conversión va en su propio hilo, como todo lo que llama a la API, y el botón
 de parar deja terminar el fichero en curso en vez de cortarlo a la mitad.
 """
@@ -45,6 +51,7 @@ from motor import pdf_a_pptx as nucleo
 
 COLUMNAS = ("PDF", "Estado", "Diap.", "Coste", "Tiempo")
 ESPERANDO = "en cola"
+EXCLUIDO = "excluido"
 
 
 class TrabajadorCola(QObject):
@@ -98,6 +105,11 @@ class DialogoCola(QDialog):
         self.carpeta = carpeta
         self.peticion = peticion
         self.rutas: list[Path] = []
+        # PDF que el usuario ha desmarcado. Se guarda la ruta (no la fila) para que sobreviva
+        # a volver a listar la carpeta, p. ej. al marcar o desmarcar «subcarpetas».
+        self.excluidas: set[Path] = set()
+        self._cargando = False  # True mientras se rellena la tabla: sus cambios no son del usuario
+        self._en_cola: list[Path] = []  # los PDF de la conversión en curso o de la última
         self.resultados: dict[str, Any] = {}
         self.hilo: QThread | None = None
         self.trabajador: TrabajadorCola | None = None
@@ -150,7 +162,31 @@ class DialogoCola(QDialog):
         self.tabla.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.tabla.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.tabla.doubleClicked.connect(self.abrir_carpeta_salida)
+        self.tabla.itemChanged.connect(self._al_marcar)
         caja.addWidget(self.tabla, 1)
+
+        self.boton_marcar = QPushButton("Marcar todos")
+        self.boton_quitar = QPushButton("Quitar todos")
+        self.boton_invertir = QPushButton("Invertir")
+        for boton in (self.boton_marcar, self.boton_quitar, self.boton_invertir):
+            boton.setAutoDefault(False)
+        self.boton_marcar.clicked.connect(lambda: self._marcar_todos(True))
+        self.boton_quitar.clicked.connect(lambda: self._marcar_todos(False))
+        self.boton_invertir.clicked.connect(self._invertir)
+        self.boton_marcar.setToolTip("Incluye todos los PDF en la conversión.")
+        self.boton_quitar.setToolTip("Excluye todos; luego marca solo los que quieras.")
+        self.boton_invertir.setToolTip("Lo marcado pasa a excluido y lo excluido, a marcado.")
+        fila_seleccion = QHBoxLayout()
+        fila_seleccion.setContentsMargins(0, 0, 0, 0)
+        etiqueta = QLabel(
+            "Desmarca los PDF que no quieras convertir (Espacio marca o desmarca los seleccionados):"
+        )
+        estilo.atenuar(etiqueta)
+        fila_seleccion.addWidget(etiqueta)
+        fila_seleccion.addStretch(1)
+        for boton in (self.boton_marcar, self.boton_quitar, self.boton_invertir):
+            fila_seleccion.addWidget(boton)
+        caja.addLayout(fila_seleccion)
 
         self.barra = QProgressBar()
         self.barra.setVisible(False)
@@ -174,7 +210,7 @@ class DialogoCola(QDialog):
         self.boton_convertir = botones.addButton(
             "Convertir", QDialogButtonBox.ButtonRole.AcceptRole
         )
-        self.boton_convertir.clicked.connect(self.convertir)
+        self.boton_convertir.clicked.connect(self._al_pulsar_convertir)
         self.boton_cerrar = botones.addButton("Cerrar", QDialogButtonBox.ButtonRole.RejectRole)
         botones.rejected.connect(self.reject)
         caja.addWidget(botones)
@@ -194,19 +230,73 @@ class DialogoCola(QDialog):
             self.estado.setText(str(exc))
             return
         self.resultados.clear()
+        self._cargando = True
         self.tabla.setRowCount(len(self.rutas))
         for fila, ruta in enumerate(self.rutas):
             nombre = QTableWidgetItem(ruta.name)
             nombre.setToolTip(str(ruta))
+            nombre.setFlags(nombre.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            excluida = ruta in self.excluidas
+            nombre.setCheckState(Qt.CheckState.Unchecked if excluida else Qt.CheckState.Checked)
             self.tabla.setItem(fila, 0, nombre)
-            self.tabla.setItem(fila, 1, QTableWidgetItem(ESPERANDO))
+            self.tabla.setItem(fila, 1, QTableWidgetItem(EXCLUIDO if excluida else ESPERANDO))
             for columna in (2, 3, 4):
                 celda = QTableWidgetItem("")
                 celda.setTextAlignment(
                     Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                 )
                 self.tabla.setItem(fila, columna, celda)
+        self._cargando = False
         self._actualizar_estado()
+
+    # ── Qué ficheros entran ─────────────────────────────────────────────────
+
+    def incluidas(self) -> list[Path]:
+        """Los PDF que se convertirán: todos los de la lista menos los desmarcados."""
+        return [ruta for ruta in self.rutas if ruta not in self.excluidas]
+
+    @Slot(QTableWidgetItem)
+    def _al_marcar(self, celda: QTableWidgetItem) -> None:
+        """El usuario marcó o desmarcó la casilla de un PDF."""
+        if self._cargando or celda.column() != 0 or not 0 <= celda.row() < len(self.rutas):
+            return
+        ruta = self.rutas[celda.row()]
+        if celda.checkState() == Qt.CheckState.Checked:
+            self.excluidas.discard(ruta)
+            etiqueta = ESPERANDO
+        else:
+            self.excluidas.add(ruta)
+            etiqueta = EXCLUIDO
+        # Solo se reescribe el estado de lo que aún no se ha convertido.
+        estado = self.tabla.item(celda.row(), 1)
+        if estado is not None and estado.text() in (ESPERANDO, EXCLUIDO):
+            self._cargando = True
+            estado.setText(etiqueta)
+            self._cargando = False
+        self._actualizar_estado()
+
+    def _poner_casillas(self, valor_de: Any) -> None:
+        """Pone cada casilla según `valor_de(ruta) -> bool` (True = incluir)."""
+        if self.hilo is not None:
+            return
+        self._cargando = True
+        for fila, ruta in enumerate(self.rutas):
+            incluir = bool(valor_de(ruta))
+            celda = self.tabla.item(fila, 0)
+            if celda is not None:
+                celda.setCheckState(Qt.CheckState.Checked if incluir else Qt.CheckState.Unchecked)
+            (self.excluidas.discard if incluir else self.excluidas.add)(ruta)
+            estado = self.tabla.item(fila, 1)
+            if estado is not None and estado.text() in (ESPERANDO, EXCLUIDO):
+                estado.setText(ESPERANDO if incluir else EXCLUIDO)
+        self._cargando = False
+        self._actualizar_estado()
+
+    def _marcar_todos(self, valor: bool) -> None:
+        self._poner_casillas(lambda _ruta: valor)
+
+    def _invertir(self) -> None:
+        self._poner_casillas(lambda ruta: ruta in self.excluidas)
 
     def _actualizar_estado(self) -> None:
         if not self.rutas:
@@ -218,13 +308,27 @@ class DialogoCola(QDialog):
             self.estado.setText(f"No hay ningún PDF en «{self.carpeta.name}» {donde}.")
             self.boton_convertir.setEnabled(False)
             return
-        self.boton_convertir.setEnabled(self.hilo is None)
+        incluidas = len(self.incluidas())
+        self.boton_convertir.setEnabled(self.hilo is None and incluidas > 0)
+        if self.hilo is None:
+            self.boton_convertir.setText(
+                "Convertir" if incluidas == len(self.rutas) else f"Convertir ({incluidas})"
+            )
         if not self.resultados:
+            if incluidas == len(self.rutas):
+                cuantos = f"<b>{len(self.rutas)} PDF</b>"
+            else:
+                cuantos = f"<b>{incluidas} de {len(self.rutas)} PDF</b> (el resto, excluidos)"
             texto = (
-                f"<b>{len(self.rutas)} PDF</b> en «{self.carpeta.name}». Se convierten con los "
+                f"{cuantos} en «{self.carpeta.name}». Se convierten con los "
                 "parámetros que tengas puestos en la ventana: modelo, plantilla, idioma, "
                 "figuras y todo lo demás."
             )
+            if incluidas == 0:
+                texto = (
+                    f"Has excluido los {len(self.rutas)} PDF de «{self.carpeta.name}»: "
+                    "marca al menos uno para convertir."
+                )
             if self.casilla_lote.isChecked():
                 texto += (
                     " <b>Por lotes:</b> se manda todo junto y se recoge cuando esté, "
@@ -236,7 +340,7 @@ class DialogoCola(QDialog):
         mal = len(self.resultados) - bien
         total = sum(r.coste or 0.0 for r in self.resultados.values() if r.bien)
         cifra = f"{total:.2f} $".replace(".", ",") if total >= 0.01 else "menos de 0,01 $"
-        texto = f"<b>{bien} de {len(self.rutas)}</b> convertidos · {cifra}"
+        texto = f"<b>{bien} de {len(self._en_cola) or len(self.incluidas())}</b> convertidos · {cifra}"
         if mal:
             color = estilo.color("aviso", self).name()
             texto += f" · <span style='color:{color}'>{mal} con problemas</span>"
@@ -244,14 +348,23 @@ class DialogoCola(QDialog):
 
     # ── La conversión ───────────────────────────────────────────────────────
 
+    def _al_pulsar_convertir(self) -> None:
+        """
+        El botón no se conecta directamente a `convertir`: la señal `clicked` lleva un booleano
+        (`checked`) y PySide lo pasaría como `rutas`; `False is not None`, y la cola saldría
+        sin hacer nada ni avisar.
+        """
+        self.convertir()
+
     def convertir(self, rutas: list[Path] | None = None) -> None:
-        """Arranca la cola. Con `rutas`, solo esas."""
+        """Arranca la cola. Con `rutas`, solo esas; si no, todos los PDF que no estén excluidos."""
         if self.hilo is not None:
             self._parar()
             return
-        pendientes = rutas if rutas is not None else list(self.rutas)
+        pendientes = rutas if rutas is not None else self.incluidas()
         if not pendientes:
             return
+        self._en_cola = list(pendientes)
 
         for ruta in pendientes:
             self._poner_estado(ruta, ESPERANDO, limpiar=True)
@@ -264,6 +377,7 @@ class DialogoCola(QDialog):
         self.boton_cerrar.setEnabled(False)
         self.casilla_recursivo.setEnabled(False)
         self.casilla_lote.setEnabled(False)
+        self._bloquear_seleccion(True)
 
         self.hilo = QThread(self)
         self.trabajador = TrabajadorCola(self.peticion, pendientes)
@@ -277,6 +391,22 @@ class DialogoCola(QDialog):
         self.trabajador.fallo.connect(self.hilo.quit)
         self.hilo.finished.connect(self._al_acabar_hilo)
         self.hilo.start()
+
+    def _bloquear_seleccion(self, bloqueada: bool) -> None:
+        """Mientras se convierte no se cambia qué entra: los botones y las casillas se apagan."""
+        for boton in (self.boton_marcar, self.boton_quitar, self.boton_invertir):
+            boton.setEnabled(not bloqueada)
+        self._cargando = True
+        for fila in range(len(self.rutas)):
+            celda = self.tabla.item(fila, 0)
+            if celda is not None:
+                banderas = celda.flags()
+                celda.setFlags(
+                    banderas & ~Qt.ItemFlag.ItemIsUserCheckable
+                    if bloqueada
+                    else banderas | Qt.ItemFlag.ItemIsUserCheckable
+                )
+        self._cargando = False
 
     def _al_cambiar_lote(self, puesto: bool) -> None:
         """La casilla viaja en la petición, que es lo que ve el motor."""
@@ -363,6 +493,7 @@ class DialogoCola(QDialog):
         self.boton_cerrar.setEnabled(True)
         self.casilla_recursivo.setEnabled(True)
         self.casilla_lote.setEnabled(True)
+        self._bloquear_seleccion(False)
         self.boton_fallidos.setEnabled(
             any(not r.bien for r in self.resultados.values())
         )
