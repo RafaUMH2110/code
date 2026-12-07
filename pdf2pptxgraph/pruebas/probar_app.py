@@ -1262,6 +1262,76 @@ def _revisar_cola_y_cache() -> None:
     comprobar(cuantas == 1, f"la caché sabe lo que tiene ({cuantas}, {megas:.3f} MB)")
     comprobar(nucleo.vaciar_cache() == 1, "y se vacía")
 
+    # f) Se pueden excluir ficheros de la cola.
+    from PySide6.QtCore import Qt as _Qt
+
+    d = DialogoCola(None, carpeta, peticion)
+    nombres = [d.tabla.item(f, 0).text() for f in range(d.tabla.rowCount())]
+    comprobar(
+        all(d.tabla.item(f, 0).checkState() == _Qt.CheckState.Checked for f in range(3)),
+        "todos vienen marcados",
+    )
+    comprobar(len(d.incluidas()) == 3 and not d.excluidas, "y ninguno está excluido")
+    comprobar(d.boton_convertir.text() == "Convertir", "el botón no cuenta si entran todos")
+
+    fila_roto = nombres.index("roto.pdf")
+    d.tabla.item(fila_roto, 0).setCheckState(_Qt.CheckState.Unchecked)
+    comprobar([r.name for r in d.incluidas()] == sorted(n for n in nombres if n != "roto.pdf"),
+              f"desmarcar uno lo saca ({[r.name for r in d.incluidas()]})")
+    comprobar(d.tabla.item(fila_roto, 1).text() == "excluido", "y la fila lo dice")
+    comprobar("2 de 3" in d.estado.text(), f"y el resumen cuenta 2 de 3 ({d.estado.text()[:60]!r})")
+    comprobar(d.boton_convertir.text() == "Convertir (2)", f"el botón muestra cuántos ({d.boton_convertir.text()!r})")
+
+    # Lo excluido sobrevive a volver a listar (subcarpetas) y a quitarlas.
+    d.casilla_recursivo.setChecked(True)
+    comprobar(d.tabla.rowCount() == 4, "con subcarpetas, cuatro")
+    fila = [d.tabla.item(f, 0).text() for f in range(4)].index("roto.pdf")
+    comprobar(d.tabla.item(fila, 0).checkState() == _Qt.CheckState.Unchecked, "el roto sigue desmarcado")
+    comprobar(len(d.incluidas()) == 3, f"y entran los otros tres ({len(d.incluidas())})")
+    d.casilla_recursivo.setChecked(False)
+
+    # Botones de selección.
+    d.boton_quitar.click()
+    comprobar(not d.incluidas() and not d.boton_convertir.isEnabled(), "«Quitar todos» deja sin nada y apaga Convertir")
+    comprobar("excluido" in d.estado.text(), f"y avisa ({d.estado.text()[:60]!r})")
+    d.boton_marcar.click()
+    comprobar(len(d.incluidas()) == 3 and d.boton_convertir.isEnabled(), "«Marcar todos» los devuelve")
+    d.tabla.item(0, 0).setCheckState(_Qt.CheckState.Unchecked)
+    d.boton_invertir.click()
+    comprobar([r.name for r in d.incluidas()] == [d.rutas[0].name], "«Invertir» deja solo el que estaba fuera")
+
+    # El botón de verdad arranca con los incluidos, no con el booleano de `clicked`.
+    recibidos: list = []
+    d.convertir = lambda rutas=None: recibidos.append(rutas)  # type: ignore[method-assign]
+    d.boton_convertir.click()
+    comprobar(recibidos == [None], f"el botón llama a convertir() sin argumentos ({recibidos})")
+    del d.convertir
+
+    # Una conversión real solo toca lo incluido.
+    d.boton_marcar.click()
+    d.tabla.item(fila_roto, 0).setCheckState(_Qt.CheckState.Unchecked)
+    base.ClienteFalso.libreto_global = []
+    anterior = nucleo.DIR_SALIDAS
+    nucleo.DIR_SALIDAS = SALIDAS / "cola-salidas"
+    nucleo.DIR_SALIDAS.mkdir(exist_ok=True)
+    try:
+        d.boton_convertir.click()
+        comprobar(not d.boton_marcar.isEnabled() and not d.boton_invertir.isEnabled(),
+                  "mientras convierte no se cambia la selección")
+        comprobar(d.hilo is not None, "hay una cola en marcha")
+        d.hilo.wait(60000)
+        from PySide6.QtWidgets import QApplication as _QA
+
+        for _ in range(50):
+            _QA.processEvents()
+    finally:
+        nucleo.DIR_SALIDAS = anterior
+    comprobar(sorted(d.resultados) == ["dos.pdf", "uno.pdf"], f"solo se convirtieron los incluidos ({sorted(d.resultados)})")
+    comprobar(d.tabla.item(fila_roto, 1).text() == "excluido", "el excluido sigue como excluido")
+    comprobar(d.boton_marcar.isEnabled(), "al acabar, la selección vuelve a estar libre")
+    comprobar("2 de 2" in d.estado.text(), f"y el resumen cuenta lo convertido ({d.estado.text()[:60]!r})")
+    d.close()
+
 
 _revisar_extras()
 _revisar_repaso()

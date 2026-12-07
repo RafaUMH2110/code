@@ -504,6 +504,13 @@ ventana.
 Una fila por fichero, con su estado, diapositivas, coste y tiempo. Doble clic
 abre la carpeta donde quedó esa presentación.
 
+- **Se pueden excluir ficheros.** Cada PDF lleva una casilla, marcada por norma;
+  desmarca los que no quieras convertir (el enunciado antiguo, un duplicado…) y
+  no se convierten ni se pagan. **Espacio** marca o desmarca los seleccionados, y
+  **Marcar todos**, **Quitar todos** e **Invertir** cambian la lista de golpe. El
+  botón pasa a **Convertir (N)** con los que entran y se apaga si no queda
+  ninguno. Lo excluido se recuerda al marcar o desmarcar *Incluir las
+  subcarpetas*, y mientras se convierte la selección queda bloqueada.
 - **Un fichero que falla no para la cola.** Se anota y se sigue.
 - **Repetir los que fallaron** reintenta solo esos; los que salieron bien están
   en la caché y no se vuelven a pagar.
