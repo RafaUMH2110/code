@@ -5,7 +5,7 @@
 
 Para cuando trabajas en una carpeta **sin git** (por ejemplo `~/Programas/pdf2pptxgraph/`, obtenida descomprimiendo zips y modificada después con el asistente de mejoras) y quieres saber qué has cambiado respecto al repo y subirlo sin perder nada.
 
-Sin `--subir` es de **solo lectura**. Nunca borra ficheros, nunca toca `main` (trabaja siempre en una rama `local/…`) y excluye `.venv`, `__pycache__`, cachés, `salidas/`, `build/`, `dist/`, `.env`, `config.ini` y bases de datos.
+Sin `--subir` es de **solo lectura**. Nunca borra ficheros, nunca toca `main` (trabaja siempre en una rama `local/…`) y excluye `.venv`, `__pycache__`, cachés, `salidas/`, `build/`, `dist/`, `.empaquetado/`, `.env`, `config.ini`, bases de datos, `historial.jsonl` (tu historial), `*.icns` y todo lo que el `.gitignore` del repo ignora. Si algo falla antes del commit, deja el clon como estaba. **No sube ficheros que contengan algo parecido a una clave de API** (Anthropic, OpenAI, Google, GitHub, AWS o claves privadas): hay que pasarla a `.env`.
 
 ## Uso
 

@@ -80,18 +80,21 @@ DESTINO="$CLON/$SUB"
 listar() {  # listar DIR → rutas relativas de los ficheros, ordenadas, sin lo excluido
   (cd "$1" && find . \( -name .venv -o -name '.venv*' -o -name __pycache__ -o -name .ruff_cache \
       -o -name .mypy_cache -o -name .pytest_cache -o -name salidas -o -name build -o -name dist \
-      -o -name .git \) -prune -o -type f ! -name '*.pyc' ! -name .DS_Store ! -name .env \
-      ! -name config.ini ! -name '*.db' ! -name '*.sqlite*' -print | sed 's|^\./||' | LC_ALL=C sort)
+      -o -name .git -o -name .empaquetado \) -prune -o -type f ! -name '*.pyc' ! -name .DS_Store ! -name .env \
+      ! -name config.ini ! -name '*.db' ! -name '*.sqlite*' \
+      ! -name historial.jsonl ! -name '*.icns' -print | sed 's|^\./||' | LC_ALL=C sort)
 }
 
 # ── Diferencias ──────────────────────────────────────────────────────────────
 NUEVOS=(); CAMBIADOS=(); SOLO_REPO=(); IGNORADOS=()
 EN_LOCAL="$(mktemp)"; EN_REPO="$(mktemp)"; trap 'rm -f "$EN_LOCAL" "$EN_REPO"' EXIT
 listar "$LOCAL" > "$EN_LOCAL"; listar "$DESTINO" > "$EN_REPO"
-while IFS= read -r f; do NUEVOS+=("$f"); done < <(LC_ALL=C comm -23 "$EN_LOCAL" "$EN_REPO")
+# Lo que el .gitignore del repo ignora (build/, *.spec…) nunca se compara ni se sube.
+no_ignorado() { ! git -C "$CLON" check-ignore -q -- "$SUB/$1"; }
+while IFS= read -r f; do no_ignorado "$f" && NUEVOS+=("$f"); done < <(LC_ALL=C comm -23 "$EN_LOCAL" "$EN_REPO")
 while IFS= read -r f; do SOLO_REPO+=("$f"); done < <(LC_ALL=C comm -13 "$EN_LOCAL" "$EN_REPO")
 while IFS= read -r f; do
-  cmp -s "$LOCAL/$f" "$DESTINO/$f" || CAMBIADOS+=("$f")
+  cmp -s "$LOCAL/$f" "$DESTINO/$f" || { no_ignorado "$f" && CAMBIADOS+=("$f"); }
 done < <(LC_ALL=C comm -12 "$EN_LOCAL" "$EN_REPO")
 
 # Con --base, un fichero igual al del commit base no lo tocaste tú.
@@ -145,11 +148,34 @@ for f in "${NUEVOS[@]+"${NUEVOS[@]}"}" "${CAMBIADOS[@]+"${CAMBIADOS[@]}"}"; do
     esac
   done
 done
+# Claves de API: nunca se suben. Se busca en lo elegido y, si aparece algo, se pide quitarlo (no se imprime).
+PATRON_CLAVES='(sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+CON_CLAVE=()
+for f in "${ELEGIDOS[@]+"${ELEGIDOS[@]}"}"; do
+  grep -Eq "$PATRON_CLAVES" "$LOCAL/$f" 2>/dev/null && CON_CLAVE+=("$f")
+done
+if [ ${#CON_CLAVE[@]} -gt 0 ]; then
+  echo
+  echo "✗ Estos ficheros contienen algo que parece una clave de API o privada y NO se suben:" >&2
+  for f in "${CON_CLAVE[@]}"; do echo "    $f" >&2; done
+  echo "  Pasa la clave a .env (que el repo ignora), deja un valor de ejemplo en el fichero y vuelve a ejecutar." >&2
+  git -C "$CLON" checkout -q "$RAMA_ORIGINAL"; exit 1
+fi
 [ ${#ELEGIDOS[@]} -gt 0 ] || { echo "No has elegido nada."; git -C "$CLON" checkout -q "$RAMA_ORIGINAL"; exit 0; }
 
 # ── Rama, commit, push y PR ──────────────────────────────────────────────────
 NOMBRE="local/$SUB-$(date +%Y%m%d-%H%M)"
 git -C "$CLON" checkout -q -b "$NOMBRE"
+COMMIT_HECHO=0
+deshacer() {  # si algo falla antes del commit, el clon vuelve a main y la rama se borra
+  if [ "$COMMIT_HECHO" -eq 0 ]; then
+    echo "✗ Algo falló: dejo el clon como estaba (rama $NOMBRE descartada)." >&2
+    git -C "$CLON" reset -q --hard HEAD 2>/dev/null || true
+    git -C "$CLON" checkout -q main 2>/dev/null || true
+    git -C "$CLON" branch -D "$NOMBRE" -q 2>/dev/null || true
+  fi
+}
+trap 'rm -f "$EN_LOCAL" "$EN_REPO"; deshacer' EXIT
 for f in "${ELEGIDOS[@]}"; do
   mkdir -p "$(dirname "$DESTINO/$f")"
   cp -p "$LOCAL/$f" "$DESTINO/$f"
@@ -161,6 +187,7 @@ git -C "$CLON" commit -q -m "$SUB: cambios hechos en local (${#ELEGIDOS[@]} fich
 $LISTA
 
 Subido con scripts/subir-cambios-locales."
+COMMIT_HECHO=1
 echo; echo "✓ Commit creado en la rama $NOMBRE (${#ELEGIDOS[@]} ficheros)"
 if [ "$PUSH" -eq 0 ]; then echo "Con --sin-push: no se sube nada. Clon: $CLON"; exit 0; fi
 git -C "$CLON" push -q -u origin "$NOMBRE"
