@@ -7,7 +7,7 @@ Aplicación de escritorio en **PySide6/Qt 6** que envuelve el motor de [`pdf2ppt
 | | |
 |---|---|
 | Motor | copia propia en `motor/pdf_a_pptx.py` (ver [convenciones](#convención-app-autocontenida)) |
-| Interfaz | `ventana.py` (ventana) y sus mezclas `ventana_*.py` (formulario, menús, valores, perfiles, acciones, previsión, conversión, estado) + `dialogos.py` (preferencias, nueva plantilla, bloques, historial, acerca de) + `repaso.py` (repaso del guion) + `galeria.py` (figuras del PDF) + `asistente.py` (configuración de primer uso) + `cola.py` (convertir una carpeta) + `editor_plantilla.py` (editor de plantillas) |
+| Interfaz | `ventana.py` (ventana) y sus mezclas `ventana_*.py` (formulario, menús, valores, perfiles, acciones, previsión, conversión, cola de carpetas, estado) + `dialogos.py` (preferencias, nueva plantilla, bloques, historial, acerca de) + `repaso.py` (repaso del guion) + `galeria.py` (figuras del PDF) + `asistente.py` (configuración de primer uso) + `cola.py` (convertir una carpeta) + `editor_plantilla.py` (editor de plantillas) |
 | Trabajo en segundo plano | `trabajador.py` (`QThread`, cancelable; también el rehacer de una diapositiva) |
 | Preferencias y clave de API | `ajustes.py` (`QSettings` + Llavero de macOS) |
 | Colores y tema | `estilo.py` (derivados de la paleta del sistema: claro y oscuro) |
@@ -44,7 +44,7 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 - La fila «Además» escribe, junto al `.pptx`, un guion de clase con las notas del ponente y la página de origen de cada diapositiva, y un resumen de lo expuesto listo para publicar. No cuestan ninguna llamada más.
 - En el panel de repaso, «Usar una imagen mía…» sustituye la figura del PDF por un fichero tuyo (se guarda la ruta, así que si lo rehaces sale la versión nueva) y «Recortar…» deja marcar con el ratón el trozo que interesa; la miniatura enseña siempre lo que va a acabar en el `.pptx`.
 - **Archivo → Historial de conversiones…** (`Ctrl+Shift+H`) enseña qué se convirtió, con qué modelo, cuánto costó y dónde quedó, con el total del mes; doble clic en una fila abre su carpeta.
-- **Archivo → Convertir una carpeta…** (`Ctrl+Shift+F`) convierte todos los PDF de una carpeta seguidos, con una fila por fichero: estado, diapositivas, coste y tiempo. Un fichero que falla no para la cola, y hay un botón para repetir solo los que fallaron. La casilla «Enviar por lotes» lo manda por la Batch API: la mitad de precio, sin respuesta inmediata.
+- **Archivo → Convertir una carpeta…** (`Ctrl+Shift+F`) convierte todos los PDF de una carpeta seguidos. Una ventana previa lista los PDF y se cierra al pulsar «Convertir»; el avance se ve abajo a la izquierda, en la barra de estado (actividad y barra de progreso), y el detalle fichero a fichero en el registro de la ventana principal. Un fichero que falla no para la cola, y **Archivo → Repetir los de la carpeta que no salieron** reintenta solo esos. La casilla «Enviar por lotes» lo manda por la Batch API: la mitad de precio, sin respuesta inmediata.
 - **Plantillas → Editar la plantilla elegida…** (`Ctrl+Shift+E`) abre el editor: colores con selector, tipografías, tamaños, estilo y viñetas, con la miniatura en vivo y el contraste de cada pareja de colores medido contra el mínimo de la WCAG.
 - Lo generado se guarda en una caché local: una conversión que se corta a la mitad se reanuda sin volver a pagar los lotes ya hechos, y repetirla igual (otra plantilla, otro nombre) no cuesta nada. **Archivo → Vaciar la caché…** la limpia.
 - Permite generar solo el guion (JSON) para revisarlo antes de gastar tokens montando el `.pptx`, y luego construir desde ese guion sin volver a llamar a la API.
@@ -74,13 +74,14 @@ app-macos/
 ├── ventana_acciones.py       ← abrir, copiar, carpetas y diálogos
 ├── ventana_prevision.py     ← previsión de coste y tiempo, avisos de coste
 ├── ventana_conversion.py   ← lanzar la conversión y seguirla por señales
+├── ventana_cola.py           ← lo mismo para una carpeta: barra de estado, registro y repetir
 ├── ventana_estado.py          ← tema, línea de estado y reloj
 ├── ventana_comun.py          ← versión, nombres fijos y anchos de campo
 ├── dialogos.py                ← preferencias · nueva plantilla · acerca de
 ├── repaso.py                   ← panel para corregir el guion antes de montarlo
 ├── galeria.py                   ← galería de figuras del PDF: descartar, elegir y recortar
 ├── asistente.py                 ← asistente de primer uso: dependencias, clave y carpeta
-├── cola.py                      ← convertir una carpeta entera, con su estado por fichero
+├── cola.py                      ← convertir una carpeta: ventana previa y trabajador de la cola
 ├── editor_plantilla.py          ← editor de plantillas con vista previa y contraste
 ├── vista_resultado.py           ← «Ver diapositivas…»: miniaturas del resultado con la plantilla
 ├── trabajador.py               ← QThread que ejecuta el motor sin congelar la interfaz

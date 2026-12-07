@@ -242,7 +242,7 @@ quien la abra con esa tipografía la verá como toca.
 ## 5. El panel de trabajo
 
 **Los cuatro botones.** *Convertir* hace todo; *Solo el guion* para en el JSON, sin
-montar nada; *Regenerar* repite todo el proceso con el mismo PDF y las opciones
+montar nada; *Regenerar* (también con «El PDF viene de un PowerPoint», donde no reutiliza lo leído de las ecuaciones) repite todo el proceso con el mismo PDF y las opciones
 que haya ahora (por si has cambiado alguna), **sin reutilizar la caché ni ningún
 guion anterior**: borra lo guardado de esa conversión, vuelve a pedirlo todo a la
 API y cuesta lo mismo que una conversión nueva (guarda lo nuevo en la caché);
@@ -501,23 +501,50 @@ conversión ya ha pagado lo caro.
 carpeta y los convierte seguidos con los parámetros que tengas puestos en la
 ventana.
 
-Una fila por fichero, con su estado, diapositivas, coste y tiempo. Doble clic
-abre la carpeta donde quedó esa presentación.
+La ventana que se abre solo **prepara**: lista los PDF que va a convertir (y en
+qué subcarpeta está cada uno) y deja marcar «Incluir las subcarpetas» y «Enviar
+por lotes». Al pulsar **Convertir** esa ventana se cierra y la conversión sigue
+en la ventana principal.
 
-- **Se pueden excluir ficheros.** Cada PDF lleva una casilla, marcada por norma;
-  desmarca los que no quieras convertir (el enunciado antiguo, un duplicado…) y
-  no se convierten ni se pagan. **Espacio** marca o desmarca los seleccionados, y
-  **Marcar todos**, **Quitar todos** e **Invertir** cambian la lista de golpe. El
-  botón pasa a **Convertir (N)** con los que entran y se apaga si no queda
-  ninguno. Lo excluido se recuerda al marcar o desmarcar *Incluir las
-  subcarpetas*, y mientras se convierte la selección queda bloqueada.
-- **Un fichero que falla no para la cola.** Se anota y se sigue.
-- **Repetir los que fallaron** reintenta solo esos; los que salieron bien están
-  en la caché y no se vuelven a pagar.
+**Dónde quedan las presentaciones.** Todas se guardan en
+`<carpeta elegida>/pptx`, con el nombre de cada PDF; la carpeta `pptx` se crea si
+no existe. Vale aunque tengas una carpeta de salidas en las preferencias, y con
+las subcarpetas también: hay una sola `pptx`, en la carpeta elegida (si dos PDF se
+llaman igual, el segundo sale como `nombre-1.pptx`).
+
+**Figuras de cada PDF.** La columna **Figuras** de la ventana tiene un botón
+**Ver figuras…** por PDF. Abre la galería (§7.1) de ese PDF para descartar las que
+no quieras o elegir la buena de una página. El botón resume lo decidido
+(«2 descartada(s)»), y cada decisión vale solo para su PDF. Al aceptar se activa
+la casilla «Figuras» de la conversión. La galería usa la contraseña y el rango de
+páginas del formulario principal. «Repetir los de la carpeta que no salieron»
+conserva estas decisiones.
+
+Mientras convierte:
+
+- **Abajo a la izquierda, en la barra de estado**, qué se está haciendo
+  («Convirtiendo 3 de 7 · tema2.pdf») y una barra con los ficheros hechos.
+- **En el registro** de la derecha, todo lo que cuenta el motor fichero a
+  fichero (✓ los que salen, ⚠ los que fallan) y, al final, el resumen: cuántos
+  se han convertido, cuánto ha costado y cuánto ha tardado.
+- Mientras dura, el resto de conversiones están bloqueadas y **Cancelar** (el de
+  siempre) la para.
+
+Detalles:
+
+- **Un fichero que falla no para la cola.** Se anota en el registro y se sigue.
+- **Archivo → Repetir los de la carpeta que no salieron** reintenta solo esos
+  (y los que quedaron sin hacer si cancelaste), con los mismos parámetros; los
+  que salieron bien están en la caché y no se vuelven a pagar. Solo está activo
+  cuando la última carpeta dejó algo sin convertir.
 - Solo el primer nivel por norma; **Incluir las subcarpetas** baja a ellas. Se
   saltan los ocultos y los temporales.
-- **Parar** deja terminar el fichero en curso en vez de cortarlo, para no dejar
-  un `.pptx` a medias.
+- **Cancelar** deja terminar el fichero en curso en vez de cortarlo, para no dejar
+  un `.pptx` a medias. Lo ya convertido se conserva.
+- Si hay **tope de coste** en las preferencias y se alcanza, la cola se para y el
+  registro lo dice, con lo que llevas gastado.
+- En modo lote, hasta que el envío vuelve la barra de estado cuenta en qué ronda
+  va; después avanza fichero a fichero, mientras se montan las presentaciones.
 
 ### 7.7 Modo lote
 
@@ -561,7 +588,8 @@ bloques, páginas, tamaño de lote, tope de diapositivas, preguntas… y el PDF,
 entra por su **contenido**: renombrarlo no invalida nada, editarlo sí. También
 la invalida una versión de la app que le pida las cosas al modelo de otra manera.
 
-**Archivo → Vaciar la caché…** la limpia, diciendo antes cuánto ocupa.
+**Borrar caché** (botón bajo los de conversión, o **Archivo → Borrar la caché…**) la limpia, diciendo
+antes cuánto ocupa. Incluye las ecuaciones que el modelo ya leyó. No toca presentaciones ni guiones.
 
 ### 7.10 Editor de plantillas
 
@@ -741,11 +769,12 @@ escribes un identificador que no está en la tabla, el número sale marcado como
 | Abrir PDF… | `Cmd+O` | |
 | Abrir reciente | | Los últimos PDF convertidos |
 | Convertir una carpeta… | `Cmd+Shift+F` | §7.6 |
+| Repetir los de la carpeta que no salieron | — | §7.6 |
 | Construir desde un guion… | `Cmd+Shift+O` | Monta un `.pptx` desde un JSON, sin llamar a la API |
 | Abrir la carpeta de salidas | | En el Finder |
 | Mostrar el resultado en el Finder | `Cmd+Shift+J` | La última presentación |
 | Historial de conversiones… | `Cmd+Shift+H` | §7.8 |
-| Vaciar la caché… | | §7.9 |
+| Borrar la caché… | | §7.9 |
 | Preferencias… | `Cmd+,` | §10 |
 | Salir | `Cmd+Q` | |
 
@@ -973,3 +1002,12 @@ El menú **Ver → Mostrar el registro** (Ctrl+L) pliega el registro para dejar 
 Con menos de unos 1000 px de ancho útil, los grupos del formulario pasan de dos
 columnas a una sola, y no hace falta desplazar en horizontal. **Convertir** es
 el botón destacado; *Solo el guion*, *Regenerar* y *Cancelar* son secundarios.
+
+
+## Carpeta «json»
+
+Los guiones nuevos (*Solo el guion*, o la casilla de guardar el guion) se escriben en una carpeta
+**`json/`** dentro de la de salida, junto a las presentaciones: `salidas/tema.pptx` y
+`salidas/json/tema.json`. *Montar desde un guion…* empieza a buscar ahí si existe. Con la CLI, un
+`--guion-salida guion.json` suelto también va a `json/guion.json`; si pones una ruta con carpeta, se
+respeta tal cual.

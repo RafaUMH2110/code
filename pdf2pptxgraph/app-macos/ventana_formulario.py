@@ -43,6 +43,34 @@ from vista_plantilla import VistaPlantilla
 from ventana_comun import ANCHO_CORTO, ANCHO_RUTA, ANCHO_TEXTO, _fuente_monoespaciada
 
 
+class EtiquetaAjustada(QLabel):
+    """
+    Etiqueta con ajuste de línea que siempre reserva el alto de su texto.
+
+    Dentro de un grupo con política vertical `Maximum` y un `QFormLayout`, el
+    alto por ancho no siempre se recalcula al cambiar el texto, y la etiqueta
+    acaba pisada por la miniatura de encima. Aquí el alto mínimo se fija a mano
+    cada vez que cambia el ancho o el texto.
+    """
+
+    def __init__(self, texto: str = "") -> None:
+        super().__init__(texto)
+        self.setWordWrap(True)
+
+    def _reservar(self) -> None:
+        ancho = self.width()
+        if ancho > 0:
+            self.setMinimumHeight(self.heightForWidth(ancho))
+
+    def setText(self, texto: str) -> None:  # noqa: N802 - nombre de Qt
+        super().setText(texto)
+        self._reservar()
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
+        super().resizeEvent(evento)
+        self._reservar()
+
+
 class FormularioMixin:
     """Construcción de la interfaz: el formulario de parámetros y el panel de trabajo."""
 
@@ -57,6 +85,7 @@ class FormularioMixin:
         self.division = division
         self.setCentralWidget(division)
 
+        self._crear_zona_de_cola()
         # Estado permanente a la derecha de la barra inferior: de dónde sale la
         # clave de la API. Es lo primero que se pregunta uno cuando algo falla.
         self.etiqueta_clave = QLabel()
@@ -64,6 +93,36 @@ class FormularioMixin:
         self.statusBar().addPermanentWidget(self.etiqueta_clave)
         self._accesibilidad()
         self.aplicar_letras()
+
+    def _crear_zona_de_cola(self) -> None:
+        """
+        Actividad y progreso de convertir una carpeta, en la esquina izquierda de la barra de estado.
+
+        El contenedor se queda siempre puesto y lo que se oculta o se enseña son sus
+        hijos: `QStatusBar` vuelve a hacer `show()` de sus widgets normales cada vez
+        que caduca un mensaje temporal, y un contenedor oculto reaparecería solo.
+        La barra es siempre determinada (nunca rango 0-0): ver el comentario de
+        `_arrancar` sobre la animación de la barra ocupada.
+        """
+        self.barra_cola = QProgressBar()
+        self.barra_cola.setFixedWidth(180)
+        self.barra_cola.setMaximumHeight(14)
+        self.barra_cola.setTextVisible(True)
+        self.barra_cola.setFormat("%v de %m")
+        self.barra_cola.setAccessibleName("Progreso de la conversión de la carpeta")
+        self.barra_cola.setVisible(False)
+        self.actividad_cola = QLabel()
+        self.actividad_cola.setAccessibleName("Actividad de la conversión de la carpeta")
+        # Ignorada en horizontal: un nombre de PDF largo no debe ensanchar la ventana.
+        self.actividad_cola.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.actividad_cola.setVisible(False)
+        zona = QWidget()
+        fila = QHBoxLayout(zona)
+        fila.setContentsMargins(0, 0, 0, 0)
+        fila.setSpacing(8)
+        fila.addWidget(self.barra_cola)
+        fila.addWidget(self.actividad_cola, 1)
+        self.statusBar().addWidget(zona, 1)
 
     def aplicar_letras(self) -> None:
         """
@@ -367,7 +426,8 @@ class FormularioMixin:
 
         self.vista_plantilla = VistaPlantilla()
         formulario.addRow(self.vista_plantilla)
-        self.descripcion_plantilla = self._ayuda("")
+        self.descripcion_plantilla = EtiquetaAjustada()
+        estilo.atenuar(self.descripcion_plantilla)
         formulario.addRow(self.descripcion_plantilla)
         self.combo_plantilla.currentTextChanged.connect(self._refrescar_vista_plantilla)
 
@@ -778,9 +838,17 @@ class FormularioMixin:
         self.boton_regenerar.setToolTip(
             "Repite todo el proceso con el mismo PDF y las opciones actuales, sin reutilizar\n"
             "la caché ni ningún guion anterior. Vuelve a llamar a la API y cuesta lo mismo\n"
-            "que una conversión nueva."
+            "que una conversión nueva. Con «El PDF viene de un PowerPoint» repite la copia\n"
+            "sin reutilizar lo que el modelo leyó de las ecuaciones."
         )
         self.boton_regenerar.clicked.connect(self.regenerar)
+        self.boton_borrar_cache = QPushButton("Borrar caché")
+        self.boton_borrar_cache.setMinimumHeight(30)
+        self.boton_borrar_cache.setToolTip(
+            "Borra lo guardado de conversiones anteriores y las ecuaciones que el modelo ya leyó.\n"
+            "No toca ninguna presentación ni ningún guion; repetir una conversión volverá a costar."
+        )
+        self.boton_borrar_cache.clicked.connect(self.vaciar_cache)
         self.boton_cancelar = QPushButton("Cancelar")
         self.boton_cancelar.setMinimumHeight(30)
         self.boton_cancelar.setEnabled(False)
@@ -792,6 +860,7 @@ class FormularioMixin:
         fila.addWidget(self.boton_regenerar, 1)
         fila.addWidget(self.boton_cancelar, 1)
         caja.addLayout(fila)
+        caja.addWidget(self.boton_borrar_cache)
 
         self.prevision = QLabel()
         self.prevision.setWordWrap(True)
@@ -851,5 +920,9 @@ class FormularioMixin:
         fila.addWidget(self.boton_finder)
         fila.addWidget(self.boton_diapositivas)
         fila.addStretch(1)
+        self.boton_borrar_registro = QPushButton("Borrar texto")
+        self.boton_borrar_registro.setToolTip("Vacía el registro de la conversión")
+        self.boton_borrar_registro.clicked.connect(self.registro.clear)
+        fila.addWidget(self.boton_borrar_registro)
         caja.addLayout(fila)
         return panel

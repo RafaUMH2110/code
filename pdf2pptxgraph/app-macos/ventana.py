@@ -19,6 +19,7 @@ vive en mezclas (`ventana_*.py`), cada una con una responsabilidad:
 - `ventana_acciones`   · abrir, copiar, carpetas y diálogos
 - `ventana_prevision`  · previsión de coste y tiempo, avisos de coste
 - `ventana_conversion` · lanzar la conversión y seguirla por señales
+- `ventana_cola`       · lo mismo para una carpeta entera (barra de estado y registro)
 - `ventana_estado`     · tema, línea de estado y reloj
 - `ventana_comun`      · versión, nombres fijos y anchos
 
@@ -44,6 +45,7 @@ from trabajador import ComprobadorClave, Trabajador
 
 
 from ventana_acciones import AccionesMixin
+from ventana_cola import ColaMixin
 from ventana_comun import VERSION, SIN_PERFIL, SIN_PLANTILLA  # noqa: F401 - se reexportan
 from ventana_conversion import ConversionMixin
 from ventana_estado import EstadoMixin
@@ -62,6 +64,7 @@ class Ventana(
     AccionesMixin,
     PrevisionMixin,
     ConversionMixin,
+    ColaMixin,
     EstadoMixin,
     QMainWindow,
 ):
