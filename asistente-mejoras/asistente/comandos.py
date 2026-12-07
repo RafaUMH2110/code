@@ -10,13 +10,16 @@ modelo ya usa el valor nuevo.
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from typing import Any
 
 from .agente import PETICION_ANALISIS, Agente
 from .cliente import ErrorDeApi
 from .config import ESFUERZOS, Config, ErrorDeConfiguracion, carpeta_o_nada, mensaje_python_inexistente
+from .imagenes import ErrorDeImagen, preparar_imagen
 from .lotes import Lotes
+from .raices import CAPTURAS, ErrorDeRuta
 
 AYUDA = """\
 Órdenes (todo lo que no empiece por «/» se envía al modelo):
@@ -41,6 +44,8 @@ AYUDA = """\
   /auto [on|off]         aplicar las ediciones sin preguntar (on) o preguntando (off)
   /coste                 gasto de la sesión, desglosado por modelo
   /documentos            lista los documentos disponibles en «docs/»
+  /imagen RUTA [pregunta]  adjunta una captura (de la carpeta de capturas) a tu mensaje; sin pregunta, a tu próximo mensaje
+  /capturas [ruta]       muestra o cambia la carpeta de capturas y lista las imágenes
   /compactar             sustituye la conversación por un resumen (menos contexto, menos coste)
   /traspaso [resumen]    reescribe traspaso.md; con «resumen», el modelo añade un resumen (cuesta una llamada)
   /revertir <ruta>       devuelve un fichero a como estaba al empezar la sesión
@@ -199,6 +204,74 @@ class Comandos:
             self.terminal.aviso(
                 f"Sin tarifa para: {', '.join(sorted(contador.sin_tarifa))} (añádela a PRECIOS en costes.py)."
             )
+
+    # ── Imágenes ─────────────────────────────────────────────────────────────
+    def preparar_adjunto(self, texto: str) -> bool:
+        """
+        Prepara una imagen para el próximo mensaje. Un nombre suelto se busca en la carpeta de
+        capturas. Devuelve False (y lo explica) si no se puede.
+        """
+        nombre = texto.strip()
+        primera = nombre.replace("\\", "/").lstrip("/").partition("/")[0]
+        if primera not in self.agente.raices.carpetas:
+            nombre = f"{CAPTURAS}/{nombre}"
+        try:
+            ruta = self.agente.raices.resolver(nombre)
+            imagen = preparar_imagen(ruta.absoluta, ruta.para_el_modelo, self.cfg.imagen_max_mb)
+        except (ErrorDeImagen, ErrorDeRuta) as exc:
+            self.terminal.error(str(exc))
+            return False
+        self.agente.adjuntos.append((imagen.ruta_modelo, imagen.bloque()))
+        self.agente.registro.evento(
+            "imagen_adjuntada", ruta=imagen.ruta_modelo, bytes=imagen.bytes, tokens=imagen.tokens_estimados
+        )
+        self.terminal.exito(f"Imagen lista: {imagen.descripcion()}")
+        return True
+
+    def cmd_imagen(self, argumento: str) -> None:
+        """/imagen RUTA [pregunta]: con pregunta la envía ya; sin ella, queda para tu próximo mensaje."""
+        if not argumento:
+            self.terminal.error("Uso: /imagen nombre.png [pregunta]   (las capturas están en: /capturas)")
+            return
+        try:
+            partes = shlex.split(argumento)  # admite comillas: /imagen "Captura de pantalla 12.38.png" ¿qué ves?
+        except ValueError:
+            partes = argumento.split(maxsplit=1)
+        # Los nombres de las capturas de macOS llevan espacios: si no hay comillas, se prueba con el
+        # nombre más largo que exista y el resto es la pregunta.
+        nombre, pregunta = partes[0], " ".join(partes[1:])
+        if not argumento.lstrip().startswith(('"', "'")):
+            palabras = argumento.split()
+            for n in range(len(palabras), 0, -1):
+                candidato = " ".join(palabras[:n])
+                if self._existe_captura(candidato):
+                    nombre, pregunta = candidato, " ".join(palabras[n:])
+                    break
+        if not self.preparar_adjunto(nombre):
+            return
+        if pregunta:
+            self.agente.turno(pregunta)
+        else:
+            self.terminal.info("Escribe ahora tu pregunta sobre la imagen: viajará con ella.")
+
+    def _existe_captura(self, texto: str) -> bool:
+        primera = texto.replace("\\", "/").lstrip("/").partition("/")[0]
+        if primera not in self.agente.raices.carpetas:
+            texto = f"{CAPTURAS}/{texto}"
+        try:
+            return self.agente.raices.resolver(texto).absoluta.is_file()
+        except ErrorDeRuta:
+            return False
+
+    def cmd_capturas(self, argumento: str) -> None:
+        if argumento and not self._cambiar("carpeta_capturas", argumento):
+            return
+        self.terminal.info(f"Carpeta de capturas: {self.cfg.carpeta_capturas}")
+        capturas = self.agente.capturas()
+        if not capturas:
+            self.terminal.info("  (no hay imágenes: deja aquí tus capturas y usa /imagen nombre.png)")
+        for nombre in capturas:
+            self.terminal.info(f"  capturas/{nombre}")
 
     def cmd_documentos(self, _: str) -> None:
         documentos = self.agente.documentos()

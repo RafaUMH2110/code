@@ -111,6 +111,14 @@ max_resultado_log = 4000
 # Líneas máximas de cada diff dentro del traspaso (el diff completo va en cambios.patch).
 max_diff_traspaso = 300
 
+[imagenes]
+# Carpeta de capturas de pantalla (solo lectura). Para el modelo es «capturas/». Deja aquí
+# tus capturas y pregunta por ellas: /imagen nombre.png ¿por qué se solapa este texto?
+# Ruta relativa a este fichero o absoluta. También: --carpeta-capturas o /capturas RUTA.
+carpeta = "documentos/capturas"
+# Tamaño máximo de cada imagen en MB (la API no admite más de 5).
+max_mb = 5.0
+
 [lote]
 # API por LOTES de Anthropic (Message Batches): cuesta la mitad, pero el resultado no es
 # inmediato (casi siempre menos de una hora; como máximo 24). Es un único envío SIN

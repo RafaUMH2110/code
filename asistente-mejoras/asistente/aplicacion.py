@@ -79,6 +79,14 @@ def parsear(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--lote-lista", action="store_true", help="lista los lotes enviados y su estado")
     p.add_argument("--lote-cancelar", metavar="ID", help="cancela un lote en curso")
     p.add_argument(
+        "--imagen",
+        action="append",
+        default=[],
+        metavar="RUTA",
+        help="adjunta una captura (de la carpeta de capturas) al primer mensaje; se puede repetir",
+    )
+    p.add_argument("--carpeta-capturas", metavar="RUTA", help="carpeta donde están las capturas de pantalla")
+    p.add_argument(
         "--nombre", help="nombre que se muestra en el indicador de entrada (por defecto, el de asistente.toml)"
     )
     p.add_argument(
@@ -113,6 +121,7 @@ def _banner(terminal: Terminal, cfg: Config, registro: Registro, agente: Agente)
     terminal.info(
         f"Python:     {cfg.python_efectivo() or 'del PATH (' + (shutil.which('python3') or '¿?') + ')'}  (órdenes; /python RUTA para cambiarlo)"
     )
+    terminal.info(f"Capturas:   {cfg.carpeta_capturas}  ({len(agente.capturas())} imágenes; /imagen nombre.png)")
     terminal.info(f"Esfuerzo:   {cfg.esfuerzo or 'ninguno'}  (cámbialo con /esfuerzo {'|'.join(ESFUERZOS)}|ninguno)")
     tope = f"${cfg.presupuesto_usd:.2f}" if cfg.presupuesto_usd else "sin tope"
     terminal.info(f"Gasto:      tope {tope} · tarifas de {FECHA_TARIFA}")
@@ -144,6 +153,7 @@ def principal(
                 "presupuesto_usd": args.presupuesto_usd,
                 "confirmar_ediciones": False if args.auto else None,
                 "nombre_usuario": args.nombre,
+                "carpeta_capturas": args.carpeta_capturas,
                 "tema": args.tema,
                 "carpeta_markdown": args.carpeta_markdown,
             },
@@ -191,6 +201,11 @@ def principal(
                 "Retomamos un trabajo anterior. Este es su traspaso; léelo, comprueba en el código lo que haga "
                 "falta y dime en pocas líneas dónde estamos y cuál es el siguiente paso:\n\n" + texto
             )
+        # Las imágenes de --imagen viajan con el primer mensaje (--prompt, --analizar o el primero que escribas).
+        for ruta_imagen in args.imagen:
+            if not comandos.preparar_adjunto(ruta_imagen):
+                return _terminar(terminal, agente)
+
         # API por lotes: cada opción hace una cosa y termina (no entra en el diálogo).
         if args.lote_lista:
             comandos.ejecutar("/lotes")

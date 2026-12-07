@@ -26,12 +26,13 @@ import shutil
 import subprocess
 import zipfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from xml.etree import ElementTree
 
 from .config import Config
-from .raices import CODIGO, ErrorDeRuta, Raices, RutaResuelta
+from .imagenes import ErrorDeImagen, preparar_imagen
+from .raices import CAPTURAS, CODIGO, ErrorDeRuta, Raices, RutaResuelta
 from .registro import TIPOS_NOTA, Edicion, Nota, Orden, Registro
 from .terminal import Terminal
 
@@ -42,6 +43,7 @@ class Resultado:
 
     texto: str
     error: bool = False
+    imagenes: list[dict[str, Any]] = field(default_factory=list)  # bloques de imagen para el modelo
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -79,6 +81,19 @@ DEFINICIONES: list[dict[str, Any]] = [
                 "desde": {"type": "integer", "description": "Primera línea (empieza en 1)."},
                 "hasta": {"type": "integer", "description": "Última línea."},
             },
+            "required": ["ruta"],
+        },
+    },
+    {
+        "name": "ver_imagen",
+        "description": (
+            "Abre una imagen (captura de pantalla) para verla. Las capturas están en «capturas/» "
+            "(PNG, JPG, GIF o WebP); también sirve una imagen de «docs/» o «codigo/». Úsala cuando "
+            "Rafa hable de una captura o de lo que se ve en pantalla: no supongas su contenido."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"ruta": _ruta_param("Imagen a ver, p. ej. «capturas/diseno.png».")},
             "required": ["ruta"],
         },
     },
@@ -183,6 +198,7 @@ class Herramientas:
         self._despacho: dict[str, Callable[[dict[str, Any]], Resultado]] = {
             "listar": self._listar,
             "leer": self._leer,
+            "ver_imagen": self._ver_imagen,
             "buscar": self._buscar,
             "editar": self._editar,
             "crear": self._crear,
@@ -213,6 +229,7 @@ class Herramientas:
             error=resultado.error,
             resultado=self.registro.recortado(resultado.texto),
             caracteres=len(resultado.texto),
+            imagenes=len(resultado.imagenes),  # el contenido de la imagen no se guarda en el registro
         )
         return resultado
 
@@ -289,6 +306,20 @@ class Herramientas:
         if hasta < total:
             pie += f" Sigue: pide «desde»={hasta + 1}."
         return Resultado(f"{ruta.para_el_modelo}\n{cuerpo}{pie}")
+
+    def _ver_imagen(self, e: dict[str, Any]) -> Resultado:
+        """Devuelve la imagen como contenido visual (más una línea de texto que la describe)."""
+        texto = str(e["ruta"]).strip()
+        primera = texto.replace("\\", "/").lstrip("/").partition("/")[0]
+        if primera not in self.raices.carpetas:
+            texto = f"{CAPTURAS}/{texto}"  # un nombre suelto se busca en la carpeta de capturas
+        ruta = self.raices.resolver(texto)
+        try:
+            imagen = preparar_imagen(ruta.absoluta, ruta.para_el_modelo, self.cfg.imagen_max_mb)
+        except ErrorDeImagen as exc:
+            return Resultado(str(exc), error=True)
+        self.terminal.tenue(f"    {imagen.descripcion()}")
+        return Resultado(f"Imagen {imagen.descripcion()}.", imagenes=[imagen.bloque()])
 
     def _buscar(self, e: dict[str, Any]) -> Resultado:
         try:

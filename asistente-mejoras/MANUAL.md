@@ -16,6 +16,7 @@ El modelo **no ve el disco**: solo ve dos carpetas virtuales.
 |---|---|---|
 | `codigo/…` | El proyecto a modificar (PDF2PPTXGraph) | Lectura y escritura, con confirmación |
 | `docs/…` | La carpeta `documentos/` del asistente | Solo lectura |
+| `capturas/…` | La carpeta de capturas (`documentos/capturas/` por defecto) | Solo lectura; es la única raíz donde se ven las imágenes |
 
 ## 2. Puesta en marcha
 
@@ -57,6 +58,7 @@ Los ajustes se aplican en capas: **valores por defecto < `asistente.toml` < argu
 | `proyecto.objetivo` | `--objetivo` | — | Carpeta del código a modificar. |
 | `agente.max_iteraciones` | — | — | Vueltas seguidas del modelo por cada mensaje tuyo. |
 | `lote.incluir` · `lote.max_caracteres` · `lote.espera_segundos` · `lote.carpeta` | — | — | Qué código lleva un lote (patrones de nombre), tope de caracteres (≈ 3,5 por token), segundos entre consultas al esperar y carpeta donde se guardan los lotes. |
+| `imagenes.carpeta` · `imagenes.max_mb` | `--carpeta-capturas` | `/capturas` | Carpeta de capturas de pantalla (por defecto `documentos/capturas`; para el modelo, `capturas/`, solo lectura) y tamaño máximo por imagen (5 MB, límite de la API). |
 | `registro.carpeta_markdown` | `--carpeta-markdown` | `/markdown` | Carpeta donde se guarda en `.md` lo que escribe el modelo (por defecto `~/tmp/asistente-mejoras`; `no` desactiva el guardado). |
 | `seguridad.python_objetivo` | — | `/python` | Intérprete con el que se lanzan las órdenes: `auto` (por defecto, busca un `.venv` en el código objetivo o junto a él), `ninguno` (el `python3` del PATH) o una ruta. Debe ser un entorno con las dependencias del proyecto (anthropic, pypdf, PyQt, ruff…). |
 | `terminal.tema` | `--tema` | `/tema` | Paleta de colores: `claro` (por defecto, fondo claro o crema), `oscuro` o `auto` (según `COLORFGBG`, y claro si no existe). `NO_COLOR` o `--sin-color` quitan los colores. |
@@ -96,6 +98,8 @@ Si una respuesta se corta en el tope, el asistente lo avisa y descarta cualquier
 | `/recoger [ID]` | Descarga el resultado de un lote terminado (por defecto, el último) |
 | `/esperar [ID]` | Espera a que termine y muestra el resultado (Ctrl+C deja de esperar) |
 | `/cancelarlote ID` | Cancela un lote en curso |
+| `/imagen RUTA [pregunta]` | Adjunta una captura de la carpeta de capturas a tu mensaje; sin pregunta, a tu próximo mensaje |
+| `/capturas [ruta]` | Muestra o cambia la carpeta de capturas y lista las imágenes |
 | `/compactar` | Sustituye la conversación por un resumen |
 | `/traspaso [resumen]` | Reescribe `traspaso.md` |
 | `/revertir <ruta>` | Devuelve un fichero a como estaba al empezar la sesión (y su gemelo) |
@@ -127,6 +131,22 @@ Dentro de una sesión: `/lote [petición]`, `/lotes`, `/recoger [ID]`, `/esperar
 3. **Recoger.** Enseña la respuesta, la guarda en `lotes/<id>/respuesta.md` y en la carpeta de Markdown, anota el gasto y, dentro de una sesión, la añade a la conversación para poder seguir hablando de ella. Recogerla otra vez usa la copia local y **no vuelve a contar el gasto**.
 
 El gasto por lotes aparece en `/coste` como «modelo (lotes)», con el descuento ya aplicado. Un lote caducado o cancelado no se cobra. `max_tokens`, el modelo y el esfuerzo son los de la sesión; ajústalos antes de enviar. Los límites de tamaño de un lote los fija Anthropic y cambian: si la API rechaza el lote por tamaño, baja `lote.max_caracteres`.
+
+## 5 ter. Capturas de pantalla
+
+El modelo puede **ver imágenes** (PNG, JPG, GIF y WebP). Deja la captura en `documentos/capturas/` (la ruta se cambia en `asistente.toml`, sección `[imagenes]`, con `--carpeta-capturas` o con `/capturas RUTA`) y hazle la consulta:
+
+```
+rafa> /imagen "Captura de pantalla 2026-12-07 a las 12.38.29.png" ¿Por qué se solapan el texto y la miniatura?
+rafa> /imagen diseno.png          ← la deja lista; escribe después tu pregunta
+```
+
+- Un nombre suelto se busca en la carpeta de capturas; los nombres con espacios funcionan con o sin comillas.
+- También puede abrirla el propio modelo con la herramienta `ver_imagen` si le dices cómo se llama.
+- Con `--imagen nombre.png` (repetible) se adjunta al primer mensaje del arranque, también con `--prompt`.
+- Se rechaza lo que no sea imagen, lo que pese más de `imagenes.max_mb` (5 MB como máximo) y cualquier ruta fuera de las carpetas permitidas.
+- **Coste:** una imagen cuenta ≈ ancho × alto / 750 tokens de entrada, con un tope de ≈ 1.600 (la API reduce las grandes). Al adjuntarla se muestra la estimación. No se pueden enviar por lotes.
+- **Registro y traspaso:** no guardan la imagen (en base64 serían enormes), solo una nota. Al reanudar una sesión el modelo recuerda su análisis, pero no vuelve a ver la captura: adjúntala de nuevo si hace falta.
 
 ## 6. Coste
 

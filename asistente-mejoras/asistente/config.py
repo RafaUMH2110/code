@@ -40,7 +40,7 @@ IGNORAR_SIEMPRE: Final[tuple[str, ...]] = (
     ".git", ".venv*", "venv", "__pycache__", "*.pyc", ".env", ".env.*", ".DS_Store",
     ".mypy_cache", ".ruff_cache", ".pytest_cache", "node_modules", "build", "dist",
     "salidas", "entradas", "sesiones",
-    "*.pdf", "*.pptx", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.icns", "*.ico",
+    "*.pdf", "*.pptx", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.icns", "*.ico",
     "*.zip", "*.dmg", "*.deb", "*.so", "*.dylib", "*.whl", "*.pkl", "*.sqlite*",
 )  # fmt: skip
 
@@ -104,6 +104,12 @@ class Config:
     # turno). None = no guardar. Por defecto, ~/tmp/asistente-mejoras.
     carpeta_markdown: Path | None = field(default_factory=lambda: Path("~/tmp/asistente-mejoras").expanduser())
 
+    # ── [imagenes] ───────────────────────────────────────────────────────────
+    # Carpeta de capturas de pantalla (solo lectura; para el modelo es «capturas/»).
+    carpeta_capturas: Path = CARPETA_ASISTENTE / "documentos" / "capturas"
+    # Tamaño máximo de cada imagen en MB (la API no admite más de 5).
+    imagen_max_mb: float = 5.0
+
     # ── [lote] ───────────────────────────────────────────────────────────────
     carpeta_lotes: Path = CARPETA_ASISTENTE / "lotes"
     # Qué ficheros del código se incluyen en el mensaje de un lote (patrones sobre el nombre).
@@ -130,6 +136,8 @@ class Config:
             raise ErrorDeConfiguracion("max_tokens debe estar entre 1000 y 128000.")
         if self.esfuerzo is not None and self.esfuerzo not in ESFUERZOS:
             raise ErrorDeConfiguracion(f"El esfuerzo debe ser uno de {', '.join(ESFUERZOS)} o «ninguno».")
+        if not 0.1 <= self.imagen_max_mb <= 5:
+            raise ErrorDeConfiguracion("imagenes.max_mb debe estar entre 0,1 y 5 (límite de la API).")
         if self.tema not in ("claro", "oscuro", "auto"):
             raise ErrorDeConfiguracion("terminal.tema debe ser «claro», «oscuro» o «auto».")
         if self.lote_max_caracteres < 10_000:
@@ -193,6 +201,7 @@ class Config:
             f"Iteraciones máximas por mensaje: {self.max_iteraciones}",
             f"Nombre en el indicador: {self.nombre_usuario}",
             f"Tema de colores: {self.tema}",
+            f"Capturas de pantalla en: {self.carpeta_capturas}",
             f"Markdown guardado en: {self.carpeta_markdown or '(no se guarda)'}",
             f"Python para las órdenes: {self.python_efectivo() or '(el del PATH: ' + (shutil.which('python3') or '¿?') + ')'}",
         ]
@@ -402,6 +411,10 @@ def cargar_config(
     if "carpeta_markdown" in registro:
         cfg.carpeta_markdown = carpeta_o_nada(carpeta_asistente, str(registro["carpeta_markdown"]))
 
+    imagenes = datos.get("imagenes", {})
+    cfg.carpeta_capturas = _ruta(carpeta_asistente, str(imagenes.get("carpeta", "documentos/capturas")))
+    cfg.imagen_max_mb = float(imagenes.get("max_mb", cfg.imagen_max_mb))
+
     lote = datos.get("lote", {})
     cfg.carpeta_lotes = _ruta(carpeta_asistente, str(lote.get("carpeta", "lotes")))
     cfg.lote_incluir = [str(p) for p in lote.get("incluir", cfg.lote_incluir)]
@@ -418,6 +431,8 @@ def cargar_config(
             valor = carpeta_o_nada(Path.cwd(), str(valor))
         if clave == "python_objetivo":
             valor = str(valor).strip() or "auto"
+        if clave == "carpeta_capturas":
+            valor = _ruta(Path.cwd(), str(valor))
         if clave == "tema":
             valor = str(valor).strip().lower()
         if clave == "nombre_usuario":

@@ -11,3 +11,7 @@ sesiones/
 
 # Lotes enviados a la API por lotes y sus resultados (material de trabajo).
 lotes/
+
+# Capturas personales (la carpeta y su LEEME sí se versionan).
+documentos/capturas/*
+!documentos/capturas/LEEME.md

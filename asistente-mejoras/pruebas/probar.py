@@ -14,8 +14,10 @@ import io
 import json
 import os
 import shutil
+import struct
 import sys
 import tempfile
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -40,6 +42,7 @@ from asistente.config import (  # noqa: E402
 from asistente.costes import Contador, Uso, coste_de  # noqa: E402
 from asistente.exportar import ExportadorMarkdown  # noqa: E402
 from asistente.herramientas import Herramientas  # noqa: E402
+from asistente.imagenes import ErrorDeImagen, Imagen, dimensiones, sin_imagenes  # noqa: E402
 from asistente.lotes import Lotes  # noqa: E402
 from asistente.raices import ErrorDeRuta, Raices  # noqa: E402
 from asistente.registro import Registro  # noqa: E402
@@ -647,6 +650,156 @@ def prueba_colores() -> None:
     comprobar(Config().tema == "claro", "el tema por defecto es claro")
 
 
+def _png(ancho: int, alto: int, relleno: int = 0) -> bytes:
+    """Un PNG válido (gris) de ancho × alto, con `relleno` bytes extra al final si se quiere un fichero pesado."""
+
+    def trozo(tipo: bytes, datos: bytes) -> bytes:
+        return struct.pack(">I", len(datos)) + tipo + datos + struct.pack(">I", zlib.crc32(tipo + datos))
+
+    cabecera = struct.pack(">IIBBBBB", ancho, alto, 8, 0, 0, 0, 0)
+    filas = b"".join(b"\x00" + b"\x80" * ancho for _ in range(alto))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + trozo(b"IHDR", cabecera)
+        + trozo(b"IDAT", zlib.compress(filas))
+        + trozo(b"IEND", b"")
+        + b"\0" * relleno
+    )
+
+
+def prueba_imagenes() -> None:
+    print("\n7e) Capturas de pantalla")
+    jpeg = (
+        b"\xff\xd8\xff\xe0\x00\x10JFIF\x00"
+        + b"\x00" * 9
+        + b"\xff\xc0\x00\x11\x08"
+        + struct.pack(">HH", 300, 400)
+        + b"\x03"
+        + b"\x00" * 9
+    )
+    gif = b"GIF89a" + struct.pack("<HH", 120, 80) + b"\x00" * 8
+    webp = (
+        b"RIFF\x00\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00"
+        + (639).to_bytes(3, "little")
+        + (479).to_bytes(3, "little")
+    )
+    comprobar(dimensiones(_png(40, 30)) == (40, 30), "dimensiones de un PNG")
+    comprobar(dimensiones(jpeg) == (400, 300), "dimensiones de un JPEG")
+    comprobar(dimensiones(gif) == (120, 80), "dimensiones de un GIF")
+    comprobar(dimensiones(webp) == (640, 480), "dimensiones de un WebP")
+    try:
+        dimensiones(b"esto no es una imagen")
+        comprobar(False, "un fichero que no es imagen se rechaza")
+    except ErrorDeImagen:
+        comprobar(True, "un fichero que no es imagen se rechaza")
+    grande = Imagen("capturas/x.png", "image/png", "", 3000, 2000, 1)
+    comprobar(grande.tokens_estimados < 2_000, "una imagen enorme cuesta como máximo ≈ 1.600 tokens (la API la reduce)")
+    comprobar(Imagen("c", "image/png", "", 750, 1, 1).tokens_estimados == 1, "ancho × alto / 750 tokens")
+
+    respuestas = [
+        ([uso_herramienta("t1", "ver_imagen", ruta="diseno.png")], "tool_use"),
+        ([texto("Veo la ficha Diseño.")], "end_turn"),
+        ([texto("Respuesta con imagen adjunta.")], "end_turn"),
+        ([texto("Segunda respuesta.")], "end_turn"),
+    ]
+
+    @con_montaje(respuestas)
+    def _(m: Montaje) -> None:
+        capturas = m.cfg.carpeta_capturas
+        comprobar(
+            capturas == m.carpeta / "documentos" / "capturas",
+            "la carpeta de capturas por defecto es documentos/capturas",
+        )
+        capturas.mkdir(parents=True)
+        (capturas / "diseno.png").write_bytes(_png(60, 40))
+        (capturas / "Captura de pantalla 12.38.png").write_bytes(_png(50, 50))
+        (capturas / "notas.txt").write_text("no es imagen", encoding="utf-8")
+        (capturas / "pesada.png").write_bytes(_png(10, 10, relleno=300_000))
+        (m.cfg.objetivo / "pruebas" / "dentro.png").write_bytes(_png(5, 5))
+
+        # La raíz «capturas» enseña las imágenes; en «codigo» siguen ignoradas.
+        comprobar(m.raices.resolver("capturas/diseno.png").absoluta.is_file(), "capturas/ permite imágenes")
+        try:
+            m.raices.resolver("codigo/pruebas/dentro.png")
+            comprobar(False, "las imágenes del código siguen ignoradas")
+        except ErrorDeRuta:
+            comprobar(True, "las imágenes del código siguen ignoradas")
+        comprobar("capturas/diseno.png" in m.agente.construir_sistema(), "las instrucciones listan las capturas")
+
+        # Herramienta ver_imagen: resultado con bloque de imagen, y errores explicados.
+        ok = m.herramientas.ejecutar("ver_imagen", {"ruta": "capturas/diseno.png"})
+        comprobar(
+            not ok.error and len(ok.imagenes) == 1 and ok.imagenes[0]["source"]["media_type"] == "image/png",
+            "ver_imagen devuelve la imagen",
+        )
+        comprobar(
+            m.herramientas.ejecutar("ver_imagen", {"ruta": "diseno.png"}).imagenes != [],
+            "un nombre suelto se busca en capturas/",
+        )
+        comprobar(
+            m.herramientas.ejecutar("ver_imagen", {"ruta": "capturas/notas.txt"}).error,
+            "un fichero que no es imagen da error",
+        )
+        comprobar(
+            m.herramientas.ejecutar("ver_imagen", {"ruta": "capturas/no-existe.png"}).error,
+            "una imagen inexistente da error",
+        )
+        comprobar(
+            m.herramientas.ejecutar("ver_imagen", {"ruta": "capturas/../../x.png"}).error,
+            "no se puede salir de la carpeta",
+        )
+        m.cfg.imagen_max_mb = 0.1
+        pesada = m.herramientas.ejecutar("ver_imagen", {"ruta": "capturas/pesada.png"})
+        comprobar(pesada.error and "tope" in pesada.texto, "una imagen demasiado pesada se rechaza")
+        m.cfg.imagen_max_mb = 5.0
+
+        # Turno completo: el modelo abre la captura y la imagen llega en el siguiente envío.
+        m.agente.turno("¿Qué ves en diseno.png?")
+        resultado = m.agente.mensajes[2]["content"][0]
+        comprobar(
+            isinstance(resultado["content"], list) and resultado["content"][1]["type"] == "image",
+            "el resultado de ver_imagen lleva el bloque de imagen",
+        )
+        enviado = m.api.peticiones[1]["messages"][2]["content"][0]["content"]
+        comprobar(any(b.get("type") == "image" for b in enviado), "la imagen se envía al modelo en la vuelta siguiente")
+        carpeta = m.registro.carpeta
+        base64_png = resultado["content"][1]["source"]["data"]
+        comprobar(
+            base64_png not in (carpeta / "estado.json").read_text(encoding="utf-8")
+            and base64_png not in (carpeta / "eventos.jsonl").read_text(encoding="utf-8")
+            and base64_png not in (carpeta / "traspaso.md").read_text(encoding="utf-8"),
+            "el estado, el registro y el traspaso no guardan la imagen en base64",
+        )
+        comprobar(
+            "[imagen adjuntada" in (carpeta / "estado.json").read_text(encoding="utf-8"),
+            "en su lugar queda una nota de texto",
+        )
+        comprobar(
+            all("image" not in json.dumps(x) for x in sin_imagenes(m.agente.mensajes)[:1]),
+            "sin_imagenes no toca los mensajes de texto",
+        )
+
+        # /imagen con nombre con espacios y pregunta: la imagen viaja con la pregunta.
+        m.comandos.ejecutar("/imagen Captura de pantalla 12.38.png ¿Qué se solapa aquí?")
+        ultimo = m.agente.mensajes[-2]["content"]  # [..., usuario con imagen, asistente]
+        comprobar(
+            [b["type"] for b in ultimo] == ["image", "text"] and ultimo[1]["text"] == "¿Qué se solapa aquí?",
+            "/imagen con espacios en el nombre envía imagen y pregunta",
+        )
+        # /imagen sin pregunta: queda pendiente para el siguiente mensaje.
+        m.comandos.ejecutar("/imagen diseno.png")
+        comprobar(len(m.agente.adjuntos) == 1, "/imagen sin pregunta deja la imagen pendiente")
+        m.agente.turno("Y ahora esta")
+        comprobar(
+            m.agente.adjuntos == [] and m.agente.mensajes[-2]["content"][0]["type"] == "image",
+            "la imagen pendiente viaja con el siguiente mensaje y se consume",
+        )
+        m.comandos.ejecutar("/imagen no-existe.png")
+        comprobar("No existe la imagen" in m.salida.getvalue(), "una imagen que no existe se explica")
+        m.comandos.ejecutar("/capturas")
+        comprobar("capturas/diseno.png" in m.salida.getvalue(), "/capturas lista las imágenes")
+
+
 def prueba_markdown() -> None:
     print("\n7b) Guardado del Markdown")
     with tempfile.TemporaryDirectory() as tmp:
@@ -921,6 +1074,7 @@ def main() -> int:
         prueba_colores,
         prueba_markdown,
         prueba_lotes,
+        prueba_imagenes,
         prueba_aplicacion,
         prueba_bucle_interactivo,
     ):
