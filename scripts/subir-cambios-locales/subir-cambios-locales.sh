@@ -47,7 +47,7 @@ LOCAL="${LOCAL/#\~/$HOME}"
 LOCAL="$(cd "$LOCAL" && pwd)"
 [ -n "$SUB" ] || SUB="$(basename "$LOCAL" | tr '[:upper:]' '[:lower:]')"
 command -v git >/dev/null || { echo "Falta git" >&2; exit 1; }
-command -v rsync >/dev/null || { echo "Falta rsync" >&2; exit 1; }
+command -v cmp >/dev/null && command -v find >/dev/null || { echo "Faltan cmp o find" >&2; exit 1; }
 
 # ── Clon del repo ────────────────────────────────────────────────────────────
 if [ -z "$CLON" ]; then
@@ -76,24 +76,23 @@ git -C "$CLON" merge -q --ff-only origin/main
 DESTINO="$CLON/$SUB"
 [ -d "$DESTINO" ] || { echo "El repo no tiene la carpeta $SUB/" >&2; git -C "$CLON" checkout -q "$RAMA_ORIGINAL"; exit 1; }
 
-# Lo que nunca se compara ni se sube.
-EXCLUIR=(--exclude=.venv --exclude='.venv*' --exclude=__pycache__ --exclude='*.pyc' --exclude=.ruff_cache
-  --exclude=.mypy_cache --exclude=.pytest_cache --exclude=.DS_Store --exclude=salidas --exclude=build
-  --exclude=dist --exclude=.env --exclude=config.ini --exclude='*.db' --exclude='*.sqlite*')
+# Lo que nunca se compara ni se sube (nombres de carpeta o de fichero, en cualquier nivel).
+listar() {  # listar DIR → rutas relativas de los ficheros, ordenadas, sin lo excluido
+  (cd "$1" && find . \( -name .venv -o -name '.venv*' -o -name __pycache__ -o -name .ruff_cache \
+      -o -name .mypy_cache -o -name .pytest_cache -o -name salidas -o -name build -o -name dist \
+      -o -name .git \) -prune -o -type f ! -name '*.pyc' ! -name .DS_Store ! -name .env \
+      ! -name config.ini ! -name '*.db' ! -name '*.sqlite*' -print | sed 's|^\./||' | LC_ALL=C sort)
+}
 
 # ── Diferencias ──────────────────────────────────────────────────────────────
 NUEVOS=(); CAMBIADOS=(); SOLO_REPO=(); IGNORADOS=()
-while IFS= read -r linea; do
-  [ -n "$linea" ] || continue
-  f="${linea#* }"
-  case "$linea" in
-    '>f+++++++++'*) NUEVOS+=("$f") ;;
-    '>f'*) CAMBIADOS+=("$f") ;;
-  esac
-done < <(rsync -rcn --out-format='%i %n' "${EXCLUIR[@]}" "$LOCAL/" "$DESTINO/")
-while IFS= read -r linea; do
-  [ -n "$linea" ] && SOLO_REPO+=("${linea#* }")
-done < <(rsync -rcn --ignore-existing --out-format='%i %n' "${EXCLUIR[@]}" "$DESTINO/" "$LOCAL/" | grep '^>f' || true)
+EN_LOCAL="$(mktemp)"; EN_REPO="$(mktemp)"; trap 'rm -f "$EN_LOCAL" "$EN_REPO"' EXIT
+listar "$LOCAL" > "$EN_LOCAL"; listar "$DESTINO" > "$EN_REPO"
+while IFS= read -r f; do NUEVOS+=("$f"); done < <(LC_ALL=C comm -23 "$EN_LOCAL" "$EN_REPO")
+while IFS= read -r f; do SOLO_REPO+=("$f"); done < <(LC_ALL=C comm -13 "$EN_LOCAL" "$EN_REPO")
+while IFS= read -r f; do
+  cmp -s "$LOCAL/$f" "$DESTINO/$f" || CAMBIADOS+=("$f")
+done < <(LC_ALL=C comm -12 "$EN_LOCAL" "$EN_REPO")
 
 # Con --base, un fichero igual al del commit base no lo tocaste tú.
 if [ -n "$BASE" ]; then
