@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QThread, Slot
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QProgressBar, QSizePolicy, QWidget
 
 from cola import TrabajadorCola
 from motor import pdf_a_pptx as nucleo
@@ -36,6 +36,36 @@ class ColaMixin:
     _cola_por_repetir: tuple[Path, ...] = ()  # los que no salieron de la última
     _cola_montando: bool = False  # en modo lote: ya se avanza fichero a fichero
     _cola_resultados: dict[Path, Any]
+
+    def _crear_zona_de_cola(self) -> None:
+        """
+        Actividad y progreso de convertir una carpeta, en la esquina izquierda de la barra de estado.
+
+        El contenedor se queda siempre puesto y lo que se oculta o se enseña son sus
+        hijos: `QStatusBar` vuelve a hacer `show()` de sus widgets normales cada vez
+        que caduca un mensaje temporal, y un contenedor oculto reaparecería solo.
+        La barra es siempre determinada (nunca rango 0-0): ver el comentario de
+        `_arrancar` sobre la animación de la barra ocupada.
+        """
+        self.barra_cola = QProgressBar()
+        self.barra_cola.setFixedWidth(180)
+        self.barra_cola.setMaximumHeight(14)
+        self.barra_cola.setTextVisible(True)
+        self.barra_cola.setFormat("%v de %m")
+        self.barra_cola.setAccessibleName("Progreso de la conversión de la carpeta")
+        self.barra_cola.setVisible(False)
+        self.actividad_cola = QLabel()
+        self.actividad_cola.setAccessibleName("Actividad de la conversión de la carpeta")
+        # Ignorada en horizontal: un nombre de PDF largo no debe ensanchar la ventana.
+        self.actividad_cola.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.actividad_cola.setVisible(False)
+        zona = QWidget()
+        fila = QHBoxLayout(zona)
+        fila.setContentsMargins(0, 0, 0, 0)
+        fila.setSpacing(8)
+        fila.addWidget(self.barra_cola)
+        fila.addWidget(self.actividad_cola, 1)
+        self.statusBar().addWidget(zona, 1)
 
     # ── Arranque ────────────────────────────────────────────────────────────
 

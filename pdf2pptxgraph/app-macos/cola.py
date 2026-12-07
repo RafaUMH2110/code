@@ -6,8 +6,9 @@ los PDF de una carpeta y los convierte seguidos con los mismos parámetros.
 
 El reparto del trabajo:
 
-- `DialogoCola` solo **prepara**: enseña qué PDF hay, deja decidir si se miran las
-  subcarpetas y si se manda por lotes, y se cierra. No convierte nada.
+- `DialogoCola` solo **prepara**: enseña qué PDF hay, deja excluir los que no
+  interesan (casilla por fichero), decidir si se miran las subcarpetas y si se manda
+  por lotes, y se cierra. No convierte nada.
 - `TrabajadorCola` convierte, en su propio hilo como todo lo que llama a la API.
   Quien lo lanza y lo sigue es la ventana principal (`ventana_cola.py`): la
   actividad va a la barra de estado y lo que cuenta el motor, al registro.
@@ -28,7 +29,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, Qt, Signal, Slot
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -44,6 +45,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import estilo
 from galeria import DialogoGaleria
 from motor import pdf_a_pptx as nucleo
 
@@ -144,8 +146,9 @@ class DialogoCola(QDialog):
     """
     Los PDF de una carpeta, a la vista, antes de convertirlos.
 
-    Al aceptar se cierra y deja en `rutas` lo que hay que convertir y en la
-    petición si va por lotes. Convertir, y seguir cómo va, es cosa de la ventana
+    Cada PDF lleva una casilla: desmarcado, no se convierte (el enunciado antiguo, un
+    duplicado…). Al aceptar se cierra y deja en `rutas` lo que hay que convertir (los
+    PDF encontrados menos los excluidos) y en la petición si va por lotes. Convertir, y seguir cómo va, es cosa de la ventana
     principal: este diálogo no lanza ningún hilo.
     """
 
@@ -154,13 +157,22 @@ class DialogoCola(QDialog):
         self.setWindowTitle(f"Convertir «{carpeta.name}»")
         self.carpeta = carpeta
         self.peticion = peticion
-        self.rutas: list[Path] = []
+        self.encontradas: list[Path] = []  # todos los PDF de la carpeta
+        # Los que el usuario ha desmarcado. Se guarda la ruta, no la fila, para que
+        # sobreviva a volver a listar la carpeta al marcar o desmarcar «subcarpetas».
+        self.excluidos: set[Path] = set()
+        self._cargando = False  # mientras se rellena la tabla, sus cambios no son del usuario
         # Decisiones de la galería, por PDF: (descartadas, elegidas), ambas por huella.
         self.decisiones: dict[Path, tuple[set[int], dict[int, int]]] = {}
 
         self._construir()
         self._buscar_pdfs()
         self.resize(680, 460)
+
+    @property
+    def rutas(self) -> list[Path]:
+        """Los PDF que se convertirán: los encontrados menos los excluidos."""
+        return [ruta for ruta in self.encontradas if ruta not in self.excluidos]
 
     # ── Interfaz ────────────────────────────────────────────────────────────
 
@@ -206,12 +218,32 @@ class DialogoCola(QDialog):
         self.tabla.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.tabla.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.tabla.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.tabla.itemChanged.connect(self._al_marcar)
         caja.addWidget(self.tabla, 1)
 
+        self.boton_marcar = QPushButton("Marcar todos")
+        self.boton_quitar = QPushButton("Quitar todos")
+        self.boton_invertir = QPushButton("Invertir")
+        for boton in (self.boton_marcar, self.boton_quitar, self.boton_invertir):
+            boton.setAutoDefault(False)
+        self.boton_marcar.clicked.connect(lambda: self._marcar_todos(True))
+        self.boton_quitar.clicked.connect(lambda: self._marcar_todos(False))
+        self.boton_invertir.clicked.connect(self._invertir)
+        self.boton_marcar.setToolTip("Incluye todos los PDF en la conversión.")
+        self.boton_quitar.setToolTip("Excluye todos; luego marca solo los que quieras.")
+        self.boton_invertir.setToolTip("Lo marcado pasa a excluido y lo excluido, a marcado.")
+        fila_seleccion = QHBoxLayout()
+        fila_seleccion.setContentsMargins(0, 0, 0, 0)
+        etiqueta = QLabel("Desmarca los PDF que no quieras convertir:")
+        estilo.atenuar(etiqueta)
+        fila_seleccion.addWidget(etiqueta)
+        fila_seleccion.addStretch(1)
+        for boton in (self.boton_marcar, self.boton_quitar, self.boton_invertir):
+            fila_seleccion.addWidget(boton)
+        caja.addLayout(fila_seleccion)
+
         botones = QDialogButtonBox()
-        self.boton_convertir = botones.addButton(
-            "Convertir", QDialogButtonBox.ButtonRole.AcceptRole
-        )
+        self.boton_convertir = botones.addButton("Convertir", QDialogButtonBox.ButtonRole.AcceptRole)
         self.boton_convertir.setDefault(True)
         self.boton_cancelar = botones.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
         botones.accepted.connect(self.accept)
@@ -223,19 +255,20 @@ class DialogoCola(QDialog):
     def _buscar_pdfs(self) -> None:
         """Lista los PDF de la carpeta, con la subcarpeta en la que están."""
         try:
-            self.rutas = nucleo.pdfs_de_carpeta(
-                self.carpeta, self.casilla_recursivo.isChecked()
-            )
+            self.encontradas = nucleo.pdfs_de_carpeta(self.carpeta, self.casilla_recursivo.isChecked())
         except nucleo.ErrorDeUso as exc:
-            self.rutas = []
+            self.encontradas = []
             self.tabla.setRowCount(0)
             self.boton_convertir.setEnabled(False)
             self.estado.setText(str(exc))
             return
-        self.tabla.setRowCount(len(self.rutas))
-        for fila, ruta in enumerate(self.rutas):
+        self._cargando = True
+        self.tabla.setRowCount(len(self.encontradas))
+        for fila, ruta in enumerate(self.encontradas):
             nombre = QTableWidgetItem(ruta.name)
             nombre.setToolTip(str(ruta))
+            nombre.setFlags(nombre.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            nombre.setCheckState(Qt.CheckState.Unchecked if ruta in self.excluidos else Qt.CheckState.Checked)
             self.tabla.setItem(fila, 0, nombre)
             dentro = ruta.parent.relative_to(self.carpeta)
             self.tabla.setItem(fila, 1, QTableWidgetItem("" if str(dentro) == "." else str(dentro)))
@@ -247,7 +280,40 @@ class DialogoCola(QDialog):
             )
             boton.clicked.connect(lambda _=False, r=ruta: self._ver_figuras(r))
             self.tabla.setCellWidget(fila, 2, boton)
+        self._cargando = False
         self._actualizar_estado()
+
+    # ── Qué ficheros entran ─────────────────────────────────────────────────
+
+    @Slot(QTableWidgetItem)
+    def _al_marcar(self, celda: QTableWidgetItem) -> None:
+        """El usuario marcó o desmarcó la casilla de un PDF."""
+        if self._cargando or celda.column() != 0 or not 0 <= celda.row() < len(self.encontradas):
+            return
+        ruta = self.encontradas[celda.row()]
+        if celda.checkState() == Qt.CheckState.Checked:
+            self.excluidos.discard(ruta)
+        else:
+            self.excluidos.add(ruta)
+        self._actualizar_estado()
+
+    def _poner_casillas(self, incluir: Any) -> None:
+        """Pone cada casilla según `incluir(ruta) -> bool`."""
+        self._cargando = True
+        for fila, ruta in enumerate(self.encontradas):
+            marcar = bool(incluir(ruta))
+            celda = self.tabla.item(fila, 0)
+            if celda is not None:
+                celda.setCheckState(Qt.CheckState.Checked if marcar else Qt.CheckState.Unchecked)
+            (self.excluidos.discard if marcar else self.excluidos.add)(ruta)
+        self._cargando = False
+        self._actualizar_estado()
+
+    def _marcar_todos(self, valor: bool) -> None:
+        self._poner_casillas(lambda _ruta: valor)
+
+    def _invertir(self) -> None:
+        self._poner_casillas(lambda ruta: ruta in self.excluidos)
 
     def _texto_figuras(self, ruta: Path) -> str:
         """Lo que dice el botón: «Ver figuras…» o un resumen de lo decidido."""
@@ -279,13 +345,13 @@ class DialogoCola(QDialog):
             self.peticion.figuras = True
         else:
             self.decisiones.pop(ruta, None)
-        if ruta in self.rutas:
-            boton = self.tabla.cellWidget(self.rutas.index(ruta), 2)
+        if ruta in self.encontradas:
+            boton = self.tabla.cellWidget(self.encontradas.index(ruta), 2)
             if isinstance(boton, QPushButton):
                 boton.setText(self._texto_figuras(ruta))
 
     def _actualizar_estado(self) -> None:
-        if not self.rutas:
+        if not self.encontradas:
             donde = (
                 "ni en sus subcarpetas"
                 if self.casilla_recursivo.isChecked()
@@ -294,9 +360,24 @@ class DialogoCola(QDialog):
             self.estado.setText(f"No hay ningún PDF en «{self.carpeta.name}» {donde}.")
             self.boton_convertir.setEnabled(False)
             return
-        self.boton_convertir.setEnabled(True)
+        incluidas = len(self.rutas)
+        self.boton_convertir.setEnabled(incluidas > 0)
+        self.boton_convertir.setText(
+            "Convertir" if incluidas == len(self.encontradas) else f"Convertir ({incluidas})"
+        )
+        if incluidas == 0:
+            self.estado.setText(
+                f"Has excluido los {len(self.encontradas)} PDF de «{self.carpeta.name}»: "
+                "marca al menos uno para convertir."
+            )
+            return
+        cuantos = (
+            f"<b>{len(self.encontradas)} PDF</b>"
+            if incluidas == len(self.encontradas)
+            else f"<b>{incluidas} de {len(self.encontradas)} PDF</b> (el resto, excluidos)"
+        )
         texto = (
-            f"<b>{len(self.rutas)} PDF</b> en «{self.carpeta.name}». Se convierten con los "
+            f"{cuantos} en «{self.carpeta.name}». Se convierten con los "
             "parámetros que tengas puestos en la ventana: modelo, plantilla, idioma, "
             "figuras y todo lo demás. Al pulsar «Convertir» esta ventana se cierra y el "
             "avance se ve en la barra de estado y en el registro de la ventana principal."

@@ -6,7 +6,6 @@ Se mezcla en `Ventana` (ventana.py); todos los métodos usan `self` de la ventan
 
 from __future__ import annotations
 
-
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import (
     QKeySequence,
@@ -35,40 +34,10 @@ from PySide6.QtWidgets import (
 import ajustes as aj
 import estilo
 import vocabulario as voc
+from campo_texto import CampoTexto, EtiquetaAjustada
 from motor import MODELOS
-from campo_texto import CampoTexto
-from vista_plantilla import VistaPlantilla
-
-
 from ventana_comun import ANCHO_CORTO, ANCHO_RUTA, ANCHO_TEXTO, _fuente_monoespaciada
-
-
-class EtiquetaAjustada(QLabel):
-    """
-    Etiqueta con ajuste de línea que siempre reserva el alto de su texto.
-
-    Dentro de un grupo con política vertical `Maximum` y un `QFormLayout`, el
-    alto por ancho no siempre se recalcula al cambiar el texto, y la etiqueta
-    acaba pisada por la miniatura de encima. Aquí el alto mínimo se fija a mano
-    cada vez que cambia el ancho o el texto.
-    """
-
-    def __init__(self, texto: str = "") -> None:
-        super().__init__(texto)
-        self.setWordWrap(True)
-
-    def _reservar(self) -> None:
-        ancho = self.width()
-        if ancho > 0:
-            self.setMinimumHeight(self.heightForWidth(ancho))
-
-    def setText(self, texto: str) -> None:  # noqa: N802 - nombre de Qt
-        super().setText(texto)
-        self._reservar()
-
-    def resizeEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
-        super().resizeEvent(evento)
-        self._reservar()
+from vista_plantilla import VistaPlantilla
 
 
 class FormularioMixin:
@@ -93,36 +62,6 @@ class FormularioMixin:
         self.statusBar().addPermanentWidget(self.etiqueta_clave)
         self._accesibilidad()
         self.aplicar_letras()
-
-    def _crear_zona_de_cola(self) -> None:
-        """
-        Actividad y progreso de convertir una carpeta, en la esquina izquierda de la barra de estado.
-
-        El contenedor se queda siempre puesto y lo que se oculta o se enseña son sus
-        hijos: `QStatusBar` vuelve a hacer `show()` de sus widgets normales cada vez
-        que caduca un mensaje temporal, y un contenedor oculto reaparecería solo.
-        La barra es siempre determinada (nunca rango 0-0): ver el comentario de
-        `_arrancar` sobre la animación de la barra ocupada.
-        """
-        self.barra_cola = QProgressBar()
-        self.barra_cola.setFixedWidth(180)
-        self.barra_cola.setMaximumHeight(14)
-        self.barra_cola.setTextVisible(True)
-        self.barra_cola.setFormat("%v de %m")
-        self.barra_cola.setAccessibleName("Progreso de la conversión de la carpeta")
-        self.barra_cola.setVisible(False)
-        self.actividad_cola = QLabel()
-        self.actividad_cola.setAccessibleName("Actividad de la conversión de la carpeta")
-        # Ignorada en horizontal: un nombre de PDF largo no debe ensanchar la ventana.
-        self.actividad_cola.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.actividad_cola.setVisible(False)
-        zona = QWidget()
-        fila = QHBoxLayout(zona)
-        fila.setContentsMargins(0, 0, 0, 0)
-        fila.setSpacing(8)
-        fila.addWidget(self.barra_cola)
-        fila.addWidget(self.actividad_cola, 1)
-        self.statusBar().addWidget(zona, 1)
 
     def aplicar_letras(self) -> None:
         """
@@ -920,9 +859,14 @@ class FormularioMixin:
         fila.addWidget(self.boton_finder)
         fila.addWidget(self.boton_diapositivas)
         fila.addStretch(1)
+        caja.addLayout(fila)
+        # Aparte de los otros tres: cuatro botones en una fila ensanchan el panel y el
+        # formulario de la izquierda pierde su segunda columna en pantallas de ~1400 px.
         self.boton_borrar_registro = QPushButton("Borrar texto")
         self.boton_borrar_registro.setToolTip("Vacía el registro de la conversión")
         self.boton_borrar_registro.clicked.connect(self.registro.clear)
-        fila.addWidget(self.boton_borrar_registro)
-        caja.addLayout(fila)
+        fila_borrar = QHBoxLayout()
+        fila_borrar.addStretch(1)
+        fila_borrar.addWidget(self.boton_borrar_registro)
+        caja.addLayout(fila_borrar)
         return panel

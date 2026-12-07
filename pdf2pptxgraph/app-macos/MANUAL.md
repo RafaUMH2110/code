@@ -503,7 +503,14 @@ ventana.
 
 La ventana que se abre solo **prepara**: lista los PDF que va a convertir (y en
 qué subcarpeta está cada uno) y deja marcar «Incluir las subcarpetas» y «Enviar
-por lotes». Al pulsar **Convertir** esa ventana se cierra y la conversión sigue
+por lotes».
+
+**Se pueden excluir ficheros.** Cada PDF lleva una casilla, marcada por norma;
+desmarca los que no quieras convertir (el enunciado antiguo, un duplicado…) y no
+se convierten ni se pagan. **Espacio** marca o desmarca los seleccionados, y
+**Marcar todos**, **Quitar todos** e **Invertir** cambian la lista de golpe. El
+botón pasa a **Convertir (N)** con los que entran y se apaga si no queda
+ninguno. Lo excluido se recuerda al marcar o desmarcar *Incluir las subcarpetas*. Al pulsar **Convertir** esa ventana se cierra y la conversión sigue
 en la ventana principal.
 
 **Dónde quedan las presentaciones.** Todas se guardan en
