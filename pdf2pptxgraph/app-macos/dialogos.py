@@ -5,6 +5,7 @@ historial de conversiones y bloques temáticos.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
@@ -790,6 +791,16 @@ def mostrar_acerca_de(padre, version: str, motor: str = "") -> None:
     construir_acerca_de(padre, version, motor).exec()
 
 
+def _fecha_del_codigo() -> str:
+    """La fecha sellada en main.py: dice qué versión del código lleva la app."""
+    try:
+        texto = Path(__file__).with_name("main.py").read_text(encoding="utf-8")
+    except OSError:
+        return "desconocida"
+    hallado = re.search(r'"última modificación (\d{4})-(\d\d)-(\d\d) (\d\d:\d\d)"', texto)
+    return f"{hallado[3]}/{hallado[2]}/{hallado[1]} {hallado[4]}" if hallado else "desconocida"
+
+
 def _sistema_legible() -> str:
     """«macOS 27.2.1 · arm64»: corto, sin el sufijo interminable de platform.platform()."""
     import platform
@@ -844,6 +855,7 @@ Universidad Miguel Hernández de Elche<br>
 
     filas = [
         ("Generada el", diagnostico.generada_el()),
+        ("Código del", _fecha_del_codigo()),
         ("Versión de la app", f"{version}" + (f" · motor {motor}" if motor else "")),
         ("Python", platform.python_version()),
         ("Ejecución", diagnostico.donde_corre().capitalize()),
