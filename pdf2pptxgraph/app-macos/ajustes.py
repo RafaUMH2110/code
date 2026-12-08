@@ -379,6 +379,11 @@ def anotar_nombre_llavero(nombre: str, quitar: bool = False) -> None:
     ajustes.fijar("claves_llavero", sorted(nombres))
 
 
+def nombre_visible(nombre: str) -> str:
+    """Cómo se enseña el nombre de una clave: «Llavero…», con mayúscula."""
+    return "L" + nombre[1:] if nombre.startswith("llavero") else nombre
+
+
 def claves_disponibles(carpeta_app: Path) -> list[Any]:
     """
     Todas las claves entre las que se puede elegir, la preferida primero.

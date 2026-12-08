@@ -458,7 +458,8 @@ class Diapositiva:
     pagina: int = 0  # página del PDF de la que proviene (0 = sin determinar)
     seccion: str = ""  # bloque al que pertenece; se usa como etiqueta (kicker)
     sin_figura: bool = False  # quien repasa el guion ha dicho que aquí no va figura
-    figura: int = 0  # huella de la figura elegida a mano (0 = la que mejor puntúe)
+    figura: int = 0  # huella de la figura elegida (0 = la que mejor puntúe)
+    figura_id: str = ""  # la que ha pedido el modelo («F9.1»); no se guarda en el JSON
     figura_propia: str = ""  # ruta de una imagen del disco que sustituye a la del PDF
     recorte: list[float] = field(default_factory=list)  # (x0, y0, x1, y1) de 0 a 1
     codigo: str = ""  # listado que se enseña tal cual, con su sangría
@@ -3995,6 +3996,99 @@ def resumen_de_extractos(ruta: Path, desde: int, hasta: int, contrasena: str | N
     )
 
 
+def figuras_numeradas(
+    ruta: Path, desde: int, hasta: int, contrasena: str | None = None
+) -> dict[str, Figura]:
+    """
+    Las figuras de esas páginas con un identificador estable: «F9.1» es la primera
+    de la página 9 en orden de lectura. No entran las ecuaciones ni la foto de un
+    listado o de una tabla, que ya van escritos.
+    """
+    salida: dict[str, Figura] = {}
+    for numero in range(desde, hasta + 1):
+        escritos = [e.caja for e in extractos_de_pagina(ruta, numero, contrasena)]
+        suyas = [
+            f for f in figuras_de_pagina(ruta, numero, contrasena)
+            if f.tipo != "ecuación"
+            and not (f.caja and any(_solapan(f.caja, caja) > 0.6 for caja in escritos))
+        ]
+        suyas.sort(key=lambda f: (f.caja[1], f.caja[0]) if f.caja else (0.0, 0.0))
+        for orden, figura in enumerate(suyas, 1):
+            salida[f"F{numero}.{orden}"] = figura
+    return salida
+
+
+def resumen_de_figuras(ruta: Path, desde: int, hasta: int, contrasena: str | None) -> str:
+    """La lista de figuras, para que el modelo diga cuál usa cada diapositiva."""
+    lineas = [
+        f"[{clave}] página {f.pagina}: {' '.join(f.rotulo.split()) or 'sin pie'}"
+        for clave, f in figuras_numeradas(ruta, desde, hasta, contrasena).items()
+    ]
+    if not lineas:
+        return ""
+    return (
+        "\n\nFIGURAS DE ESTAS PÁGINAS, numeradas en orden de lectura. En «figura_id» pon la "
+        "que ilustra cada diapositiva de contenido, y en «pagina» su página. No repitas "
+        "ninguna y procura que no quede sin usar la que enseñe algo:\n" + "\n".join(lineas)
+    )
+
+
+def asignar_figuras(diapositivas: Sequence[Diapositiva], cfg: Config) -> None:
+    """
+    Convierte la figura que ha pedido el modelo en la huella que usa el montaje.
+
+    Manda lo decidido a mano en la galería, y cada figura va a una sola diapositiva.
+    """
+    if not (cfg.figuras and cfg.pdf):
+        return
+    catalogo: dict[int, dict[str, Figura]] = {}
+    dadas: set[str] = set()
+    for d in diapositivas:
+        hallado = re.fullmatch(r"F(\d+)\.\d+", d.figura_id)
+        if not hallado or d.tipo != "contenido" or d.codigo or d.tabla or d.sin_figura:
+            continue
+        pagina = int(hallado.group(1))
+        if pagina not in catalogo:
+            catalogo[pagina] = figuras_numeradas(cfg.pdf, pagina, pagina, cfg.contrasena)
+        figura = catalogo[pagina].get(d.figura_id)
+        if figura is None or d.figura_id in dadas:
+            continue
+        if pagina in cfg.figuras_elegidas or pagina in cfg.figuras_propias:
+            continue
+        d.figura, d.pagina = figura.huella, pagina
+        dadas.add(d.figura_id)
+
+
+def colocar_huerfanas(
+    diapositivas: list[Diapositiva], cfg: Config, lotes: Sequence[tuple[int, int]]
+) -> int:
+    """
+    Da diapositiva propia a las figuras que no tienen dónde ir: las de una página
+    sin ninguna diapositiva que pueda llevarlas. Devuelve cuántas ha añadido.
+    """
+    if not (cfg.figuras and cfg.pdf):
+        return 0
+    con_sitio = {d.pagina for d in diapositivas if pide_figura(d)}
+    puestas = [d.figura for d in diapositivas if d.figura]
+    anadidas = 0
+    for desde, hasta in lotes:
+        for figura in figuras_numeradas(cfg.pdf, desde, hasta, cfg.contrasena).values():
+            if figura.pagina in con_sitio or any(
+                _parecidas(figura.huella, otra) for otra in [*puestas, *cfg.figuras_excluidas]
+            ):
+                continue
+            titulo = " ".join(figura.rotulo.split()) or f"Figura de la página {figura.pagina}"
+            donde = next(
+                (i for i, d in enumerate(diapositivas) if d.pagina > figura.pagina), len(diapositivas)
+            )
+            diapositivas.insert(
+                donde, Diapositiva(titulo=titulo[:70], pagina=figura.pagina, figura=figura.huella)
+            )
+            puestas.append(figura.huella)
+            anadidas += 1
+    return anadidas
+
+
 def _sin_espacios(linea: str) -> str:
     return "".join(linea.split())
 
@@ -4387,10 +4481,17 @@ ESQUEMA_LOTE: Final[dict[str, Any]] = {
                         "type": "integer",
                         "description": "Página del PDF de la que sale el contenido; 0 si no se puede precisar.",
                     },
+                    "figura_id": {
+                        "type": "string",
+                        "description": (
+                            "Identificador, de la lista de figuras, de la que ilustra esta "
+                            "diapositiva de contenido (por ejemplo F9.1). Cadena vacía si ninguna."
+                        ),
+                    },
                 },
                 "required": [
                     "tipo", "titulo", "subtitulo", "puntos", "codigo", "lenguaje", "tabla",
-                    "remate", "notas", "pagina",
+                    "remate", "notas", "pagina", "figura_id",
                 ],
                 "additionalProperties": False,
             },
@@ -5759,6 +5860,7 @@ def convertir_diapositivas(bruto: Any) -> list[Diapositiva]:
                 seccion=normalizar_texto(item.get("seccion")),
                 sin_figura=bool(item.get("sin_figura")),
                 figura=int(item.get("figura") or 0),
+                figura_id=str(item.get("figura_id") or "").strip().strip("[]").upper(),
                 figura_propia=str(item.get("figura_propia") or ""),
                 recorte=_recorte_valido(item.get("recorte")),
                 codigo=codigo,
@@ -5818,6 +5920,7 @@ def dividir_largas(diapositivas: Iterable[Diapositiva], maximo: int) -> list[Dia
                     notas=d.notas if i == 0 else "",
                     pagina=d.pagina,
                     seccion=d.seccion,
+                    figura=d.figura if i == 0 else 0,
                     codigo=d.codigo if i == 0 else "",
                     lenguaje=d.lenguaje if i == 0 else "",
                     tabla=d.tabla if i == 0 else [],
@@ -6875,6 +6978,7 @@ def _pulir_guion(
 def _repartir_contenido(cfg: Config, guion: Guion, lotes: Sequence[tuple[int, int]]) -> None:
     """Coteja código y tablas, une lo pobre, parte lo que no cabe y marca secciones."""
     ajustar_a_origen(guion.diapositivas, cfg)
+    asignar_figuras(guion.diapositivas, cfg)
     guion.diapositivas = fusionar_pobres(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA, cfg.figuras)
     guion.diapositivas = dividir_largas(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA)
     if len(guion.diapositivas) > cfg.max_diapositivas:
@@ -6885,6 +6989,9 @@ def _repartir_contenido(cfg: Config, guion: Guion, lotes: Sequence[tuple[int, in
     if anadidas:
         log.info("Añado %d diapositiva(s) con código o tablas que no estaban en el guion.", anadidas)
     guion.diapositivas = partir_codigo_y_tablas(guion.diapositivas)
+    sueltas = colocar_huerfanas(guion.diapositivas, cfg, lotes)
+    if sueltas:
+        log.info("Añado %d diapositiva(s) con figuras que no tenían sitio.", sueltas)
     marcar_secciones(guion.diapositivas)
 
 
@@ -6958,6 +7065,7 @@ def construir_contenido(
     """Prepara el mensaje del lote: el PDF recortado o su texto, más instrucciones."""
     assert cfg.pdf is not None
     instrucciones += resumen_de_extractos(cfg.pdf, desde, hasta, cfg.contrasena)
+    instrucciones += resumen_de_figuras(cfg.pdf, desde, hasta, cfg.contrasena)
     if modo == "documento":
         datos = recortar_pdf(cfg.pdf, desde, hasta, cfg.contrasena)
         megas = len(datos) * 4 / 3 / 1_048_576  # el base64 crece un tercio
@@ -8107,6 +8215,10 @@ class ConstructorPptx:
         # misma página, la segunda recibe la siguiente figura, no la misma.
         usadas: set[tuple[int, bytes]] = set()
         repartos = Counter(d.pagina for d in guion.diapositivas if pide_figura(d))
+        asignadas: dict[int, set[int]] = {}
+        for d in guion.diapositivas:
+            if d.figura:
+                asignadas.setdefault(d.pagina, set()).add(d.figura)
         for diapositiva in guion.diapositivas:
             figura = None
             if (
@@ -8122,7 +8234,9 @@ class ConstructorPptx:
                     diapositiva.pagina,
                     self.cfg.contrasena,
                     usadas,
-                    self.cfg.figuras_excluidas,
+                    # La que otra diapositiva tiene asignada no se reparte.
+                    self.cfg.figuras_excluidas
+                    | (set() if diapositiva.figura else asignadas.get(diapositiva.pagina, set())),
                     diapositiva.figura or self.cfg.figuras_elegidas.get(diapositiva.pagina),
                     diapositiva.figura_propia
                     or self.cfg.figuras_propias.get(diapositiva.pagina, ""),

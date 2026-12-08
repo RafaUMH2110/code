@@ -192,7 +192,7 @@ class DialogoAsistente(QDialog):
         disponibles = aj.claves_disponibles(self.carpeta_app)
         self.clave_lista = bool(disponibles)
         if disponibles:
-            nombres = ", ".join(f"<b>{c.nombre}</b> ({c.origen})" for c in disponibles)
+            nombres = ", ".join(f"<b>{aj.nombre_visible(c.nombre)}</b> ({c.origen})" for c in disponibles)
             self.estado_clave.setText(f"✓ Ya hay clave: {nombres}. No hace falta añadir otra.")
         else:
             self.estado_clave.setText(

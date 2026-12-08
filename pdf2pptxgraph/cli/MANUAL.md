@@ -1238,3 +1238,8 @@ Rafael Puerto · Departamento de Ingeniería de Sistemas y Automática, UMH · r
 - **Tiempos y coste:** cada lote muestra lo gastado hasta ese momento y, al acabar el guion,
   se anota lo que ha tardado cada fase. El modo lote de carpeta deja también su registro.
 - **PDF:** `--exportar-pdf` guarda además un PDF junto al `.pptx` (necesita LibreOffice).
+
+## El modelo elige las figuras
+
+Con `--figuras`, el modelo recibe la lista numerada de figuras (F9.1 es la primera de la
+página 9) y dice cuál usa cada diapositiva. Las de una página sin diapositiva reciben una propia.

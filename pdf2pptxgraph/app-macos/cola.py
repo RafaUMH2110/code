@@ -378,8 +378,8 @@ class DialogoCola(QDialog):
         )
         texto = (
             f"{cuantos} en «{self.carpeta.name}». Se convierten con los "
-            "parámetros que tengas puestos en la ventana: modelo, plantilla, idioma, "
-            "figuras y todo lo demás. Al pulsar «Convertir» esta ventana se cierra y el "
+            "parámetros que tengas en la ventana principal al pulsar «Convertir»: puedes "
+            "cambiarlos con esta ventana abierta. Al pulsar «Convertir» esta ventana se cierra y el "
             "avance se ve en la barra de estado y en el registro de la ventana principal."
         )
         if self.casilla_lote.isChecked():

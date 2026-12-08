@@ -169,7 +169,7 @@ class EstadoMixin:
             # dónde sale, en el tooltip. Nunca se enseña el final de la clave.
             self.etiqueta_clave.setText(f"Clave API: {ficha.etiqueta}")
             self.etiqueta_clave.setToolTip(
-                f"{ficha.nombre}\nEstá en {ficha.origen}\n"
+                f"{aj.nombre_visible(ficha.nombre)}\nEstá en {ficha.origen}\n"
                 "La cuenta que paga la conversión. Se elige en «Modelo → Clave»."
             )
             estilo.atenuar(self.etiqueta_clave)

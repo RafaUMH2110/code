@@ -3342,6 +3342,30 @@ def prueba_moodle_y_pdf() -> None:
         comprobar(pdf.read_bytes().startswith(b"%PDF"), "exporta a PDF con LibreOffice")
 
 
+def prueba_figuras_del_modelo() -> None:
+    """El modelo elige la figura por su número y las huérfanas no se pierden."""
+    print("\n38 bis) Figuras elegidas por el modelo")
+    pdf = ENTRADAS / "referencia.pdf"
+    catalogo = app.figuras_numeradas(pdf, 1, 3)
+    comprobar(list(catalogo) == ["F1.1", "F1.2", "F3.1"], f"numeradas en orden de lectura ({list(catalogo)})")
+    comprobar("[F1.2] página 1" in app.resumen_de_figuras(pdf, 1, 3, None), "la lista va en el encargo")
+    cfg = app.Config(pdf=pdf, figuras=True, plantilla=app.cargar_plantilla(""))
+    diapositivas = app.convertir_diapositivas([
+        {"titulo": "B", "pagina": 2, "figura_id": "F1.2", "puntos": ["x"]},
+        {"titulo": "A", "pagina": 1, "figura_id": "", "puntos": ["y"]},
+        {"titulo": "C", "pagina": 1, "figura_id": "F1.2", "puntos": ["z"]},
+    ])
+    app.asignar_figuras(diapositivas, cfg)
+    b, _a, c = diapositivas
+    comprobar(b.figura == catalogo["F1.2"].huella and b.pagina == 1, "manda la figura pedida y su página")
+    comprobar(c.figura == 0, "la misma no se da dos veces")
+    nuevas = app.colocar_huerfanas(diapositivas, cfg, [(1, 3)])
+    comprobar(nuevas == 1 and diapositivas[-1].pagina == 3, f"la huérfana tiene diapositiva ({nuevas})")
+    constructor = app.ConstructorPptx(cfg)
+    constructor.construir(app.Guion(titulo="t", diapositivas=diapositivas))
+    comprobar(constructor.figuras_puestas == 3, f"se colocan las tres ({constructor.figuras_puestas})")
+
+
 def prueba_fase_uno() -> None:
     """Caché ligada a las instrucciones, registro en fichero e informe de lo que falta."""
     print("\n35) Caché, registro e informe de lo que queda fuera")
@@ -3459,6 +3483,7 @@ if __name__ == "__main__":
     prueba_planificar()
     prueba_fase_uno()
     prueba_moodle_y_pdf()
+    prueba_figuras_del_modelo()
     prueba_ecuaciones_en_linea()
     prueba_agrupar_ecuaciones()
     prueba_ecuaciones_editables()

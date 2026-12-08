@@ -208,12 +208,35 @@ class AccionesMixin:
 
         from cola import DialogoCola
 
+        if self.dialogo_cola is not None:
+            self.dialogo_cola.close()
         dialogo = DialogoCola(self, Path(carpeta), peticion)
-        # El diálogo solo prepara: al aceptar se cierra y el avance se sigue aquí,
-        # en la barra de estado y en el registro.
-        if not dialogo.exec() or not dialogo.rutas:
+        # No es modal: con él abierto se pueden cambiar los parámetros de la ventana.
+        dialogo.setModal(False)
+        dialogo.accepted.connect(lambda: self._convertir_lo_preparado(dialogo))
+        self.dialogo_cola = dialogo
+        dialogo.show()
+
+    def _convertir_lo_preparado(self, dialogo) -> None:
+        """Lanza la cola con los parámetros que haya en la ventana en este momento."""
+        if not dialogo.rutas or self._ocupado():
             return
-        self._arrancar_cola(peticion, dialogo.rutas, Path(carpeta), dialogo.decisiones)
+        try:
+            peticion = self._peticion_base()
+        except ErrorDeUso as exc:
+            QMessageBox.warning(self, "Parámetros", str(exc))
+            dialogo.show()
+            return
+        if not peticion.clave_api:
+            self._avisar_sin_clave()
+            return
+        peticion.pdf = None
+        peticion.salida = None
+        peticion.tarea = "convertir"
+        peticion.modo_lote = dialogo.casilla_lote.isChecked()
+        if dialogo.decisiones:  # quien decide sobre figuras las quiere
+            peticion.figuras = True
+        self._arrancar_cola(peticion, dialogo.rutas, dialogo.carpeta, dialogo.decisiones)
 
     def vaciar_cache(self) -> None:
         """Borra lo guardado de conversiones anteriores y lo leído de las ecuaciones."""

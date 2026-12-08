@@ -353,7 +353,7 @@ class DialogoPreferencias(QDialog):
                 "La primera es la que se usa si no eliges otra."
             )
             filas = "<br>".join(
-                f"&nbsp;&nbsp;<b>{c.nombre}</b> — {c.origen}" for c in disponibles
+                f"&nbsp;&nbsp;<b>{aj.nombre_visible(c.nombre)}</b> — {c.origen}" for c in disponibles
             )
             self.lista_claves.setText(filas)
         else:

@@ -1028,3 +1028,11 @@ respeta tal cual.
 - **PDF:** **Archivo → Exportar el resultado a PDF**, solo en Linux (necesita LibreOffice).
 - **Carpeta:** **Seleccionar carpeta…**, bajo el fichero, convierte todos los PDF de una carpeta.
 - **Errores de clave:** el aviso trae el botón **Abrir Preferencias…**.
+
+## Cambiar parámetros con la carpeta abierta, y figuras
+
+- La ventana de **Seleccionar carpeta…** no bloquea la principal: cambia modelo, plantilla o
+  lo que quieras y pulsa **Convertir**; se usa lo que haya en ese momento.
+- Con **Llevar las figuras**, el modelo recibe la lista de figuras de cada página con su pie y
+  elige la de cada diapositiva. Las de una página sin diapositiva reciben una propia. Lo que
+  decidas en la galería manda sobre el modelo.
