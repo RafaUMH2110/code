@@ -43,7 +43,7 @@ Le das un PDF y te devuelve un `.pptx`. Por el camino:
    diciéndole en cada llamada qué diapositivas lleva ya generadas para que no
    se repita.
 3. **Repasa lo que ha salido**: si se ha saltado páginas, las vuelve a pedir; y
-   contrasta las cifras y siglas del guion con el texto de su página de origen,
+   contrasta las cifras y siglas del guion con el texto del PDF,
    para marcar lo que no cuadre.
 4. **Pide la portada, el índice y el cierre** con todo el contenido ya a la
    vista, que es cuando se puede titular bien.

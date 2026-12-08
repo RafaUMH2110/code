@@ -1214,7 +1214,7 @@ def prueba_verificacion_contra_origen() -> None:
     comprobar(app.verificar_contra_origen(enfasis, cfg) == 0,
               "no confunde una palabra en versales con una sigla inventada")
 
-    # e) Una cifra de otra página se distingue de una inventada.
+    # e) Una cifra que está en otra página no se señala.
     otra = app.texto_de_pagina(lector, 3)
     numero_otra = next((n for n in app._numeros_comprobables(otra)
                         if app._normalizar_numero(n) not in
@@ -1223,8 +1223,7 @@ def prueba_verificacion_contra_origen() -> None:
         movida = guion_con(f"Una cifra traída de otro sitio: {numero_otra}")
         app.verificar_contra_origen(movida, cfg)
         avisos = movida.diapositivas[0].avisos
-        comprobar(any("sí en otra" in a for a in avisos),
-                  f"distingue «está en otra página» de «no está» ({avisos})")
+        comprobar(not avisos, f"no avisa de una cifra que está en otra página ({avisos})")
 
     # f) Y se puede desactivar.
     cfg_sin = app.Config(pdf=pdf, verificar=False)

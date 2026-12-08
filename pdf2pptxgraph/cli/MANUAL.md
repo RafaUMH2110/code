@@ -1019,12 +1019,11 @@ Cuesta una llamada más por tramo (como mucho tres tramos). Si prefieres que no 
 
 ### Cifras y siglas que no están en el PDF
 
-Después, cada número y cada sigla del guion se busca en el texto de **su** página de origen.
-Lo que no aparezca sale como aviso, diciendo si está en otra página o en ninguna:
+Después, cada número y cada sigla del guion se busca en el texto del PDF. Solo sale como
+aviso lo que no está en **ninguna** página:
 
 ```
-⚠ Diapositiva 7 «Tiempos de transporte»: «42 %» no aparece en la página 12
-  (sí en otra página del PDF)
+⚠ Diapositiva 7 «Tiempos de transporte»: «42» no aparece en el PDF
 ⚠ Diapositiva 9 «Trazabilidad»: la sigla «SGA» no está en el documento
 ```
 

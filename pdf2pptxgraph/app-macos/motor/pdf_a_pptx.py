@@ -5955,7 +5955,7 @@ def rangos(numeros: Iterable[int]) -> str:
 #
 # Esto no comprueba el sentido —para eso hay que leerlo—, sino lo que sí se
 # puede comprobar sin juicio: que cada cifra y cada sigla de la diapositiva
-# aparezcan en la página de la que dice venir. No sustituye a repasarlo; dice
+# aparezcan en el PDF. No sustituye a repasarlo; dice
 # por dónde empezar a repasar.
 
 # Números con decimales y separadores de millar a la española o a la inglesa,
@@ -5994,7 +5994,7 @@ def _siglas_comprobables(texto: str) -> set[str]:
 
 def verificar_contra_origen(guion: Guion, cfg: Config) -> int:
     """
-    Marca las cifras y siglas de cada diapositiva que no están en su página.
+    Marca las cifras y siglas de cada diapositiva que no están en el PDF.
 
     Devuelve cuántas diapositivas han quedado señaladas. Si el PDF no tiene
     texto extraíble (un escaneo), no hay nada contra lo que comparar y se dice.
@@ -6024,9 +6024,7 @@ def verificar_contra_origen(guion: Guion, cfg: Config) -> int:
                 return ""
         return texto_de_pagina(lector, numero - 1)  # type: ignore[arg-type]
 
-    # Se lee el documento entero, no solo las páginas citadas: hace falta para
-    # distinguir «esto no está en el PDF» de «está, pero en otra página», que
-    # es un desliz mucho menor y merece otro aviso.
+    # Se lee el documento entero: solo se avisa de lo que no está en ninguna página.
     paginas: dict[int, str] = {
         numero: leer_pagina(numero) for numero in range(1, min(total, MAX_PAGINAS_VERIFICADAS) + 1)
     }
@@ -6036,8 +6034,6 @@ def verificar_contra_origen(guion: Guion, cfg: Config) -> int:
         )
         return 0
 
-    # Para distinguir «esto no está en el documento» de «está, pero en otra
-    # página», que es un desliz mucho menor.
     todo = "\n".join(paginas.values())
     numeros_documento = {_normalizar_numero(n) for n in _numeros_comprobables(todo)}
     siglas_documento = {s.lower() for s in _siglas_comprobables(todo)} | {
@@ -6047,22 +6043,16 @@ def verificar_contra_origen(guion: Guion, cfg: Config) -> int:
     señaladas = 0
     for diapositiva in guion.diapositivas:
         diapositiva.avisos = []
-        origen = paginas.get(diapositiva.pagina, "")
-        if not origen:
+        if not paginas.get(diapositiva.pagina, ""):
             continue
         texto = diapositiva.texto_completo()
-        numeros_origen = {_normalizar_numero(n) for n in _numeros_comprobables(origen)}
 
+        # Una cifra que está en otra página no se señala: casi siempre es una
+        # cita del contexto, y esos avisos tapaban los que importan.
         for numero in sorted(_numeros_comprobables(texto)):
-            normalizado = _normalizar_numero(numero)
-            if normalizado in numeros_origen:
-                continue
-            if normalizado in numeros_documento:
-                diapositiva.avisos.append(f"«{numero}» no está en la página {diapositiva.pagina}, sí en otra")
-            else:
+            if _normalizar_numero(numero) not in numeros_documento:
                 diapositiva.avisos.append(f"«{numero}» no aparece en el PDF")
-        # Con las siglas solo se mira si están en el documento, no en qué
-        # página: el modelo arrastra «CPU» o «SO» del contexto con toda la
+        # Igual con las siglas: el modelo arrastra «CPU» o «SO» del contexto con toda la
         # razón, y perseguir eso es ruido. Y se compara sin distinguir
         # mayúsculas, porque el modelo escribe en versales lo que quiere
         # recalcar («entidad PASIVA») y eso no es una sigla inventada.
@@ -6156,7 +6146,7 @@ def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tupl
         señaladas = verificar_contra_origen(guion, cfg)
         if señaladas:
             log.warning(
-                "⚠ %d diapositiva(s) con cifras o siglas que no están en su página de origen:",
+                "⚠ %d diapositiva(s) con cifras o siglas que no aparecen en el PDF:",
                 señaladas,
             )
             for numero, titulo, avisos in avisos_del_guion(guion)[:MAX_AVISOS_MOSTRADOS]:

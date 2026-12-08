@@ -358,12 +358,10 @@ Se desactiva con `--sin-repesca`. Saltarse una portada o un índice no cuenta
 como página perdida.
 
 **Contraste con el PDF.** Cada cifra y cada sigla del guion se busca en el texto
-de su página de origen; lo que no aparezca se avisa, distinguiendo si está en
-otra página del documento o en ninguna:
+del PDF; solo se avisa de lo que no está en ninguna página:
 
 ```
-⚠ Diapositiva 7 «Tiempos de transporte»: «42 %» no aparece en la página 12
-  (sí en otra página del PDF)
+⚠ Diapositiva 7 «Tiempos de transporte»: «42» no aparece en el PDF
 ⚠ Diapositiva 9 «Trazabilidad»: la sigla «SGA» no está en el documento
 ```
 
