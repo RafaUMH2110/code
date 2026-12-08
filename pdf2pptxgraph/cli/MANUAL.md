@@ -124,7 +124,7 @@ Verás algo así (cifras de ejemplo):
 
 ```
 PDF: 18 páginas, 2.4 MB, ~1850 caracteres por página
-Convirtiendo «apunte.pdf»: 18 páginas en 2 lote(s), modo «documento», modelo claude-sonnet-5.
+Convirtiendo «apunte.pdf»: 18 páginas en 2 lote(s), modo «documento», modelo claude-sonnet-5-5.
 → lote 1/2 (págs. 1-12)
    9 diapositiva(s)
 → lote 2/2 (págs. 13-18)
@@ -214,8 +214,8 @@ manda.
 |---|---|
 | `claude-opus-5-5` | PDF densos, con mucha figura o lógica delicada |
 | `claude-opus-5` | Muy capaz; buen criterio al sintetizar |
-| `claude-sonnet-5-5` | Equilibrio entre calidad, velocidad y coste |
-| `claude-sonnet-5` | **Por defecto**; suficiente para apuntes y artículos |
+| `claude-sonnet-5-5` | **Por defecto**; suficiente para apuntes y artículos |
+| `claude-sonnet-5` | El anterior por defecto |
 | `claude-haiku-5-5` | El más rápido y económico; documentos sencillos |
 
 **El esfuerzo (`--effort`)** es el control de cuánto piensa el modelo antes de responder:
@@ -1230,3 +1230,11 @@ python pdf_a_pptx.py apunte.pdf -v
 
 Rafael Puerto · Departamento de Ingeniería de Sistemas y Automática, UMH · r.puerto@umh.es
 *Generado con IA · Revisado por el autor*
+
+## Moodle, PDF, tiempos y coste
+
+- **Moodle:** si las preguntas de repaso van a documento (o a ambos), junto al `.md` sale un
+  `.gift` para importarlo en el banco de preguntas (formato GIFT, una categoría por bloque).
+- **Tiempos y coste:** cada lote muestra lo gastado hasta ese momento y, al acabar el guion,
+  se anota lo que ha tardado cada fase. El modo lote de carpeta deja también su registro.
+- **PDF:** `--exportar-pdf` guarda además un PDF junto al `.pptx` (necesita LibreOffice).

@@ -10,7 +10,7 @@ import platform
 import subprocess
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import (
     QDesktopServices,
 )
@@ -315,6 +315,22 @@ class AccionesMixin:
             return False
         self.abrir_asistente()
         return True
+
+    def exportar_resultado_a_pdf(self) -> None:
+        """La última presentación generada, como PDF a su lado (con LibreOffice)."""
+        if self.ultima_salida is None or not self.ultima_salida.is_file():
+            QMessageBox.information(self, "Exportar a PDF", "Todavía no hay ninguna presentación generada.")
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            pdf = nucleo.exportar_a_pdf(self.ultima_salida)
+        except (ErrorDeUso, OSError) as exc:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Exportar a PDF", str(exc))
+            return
+        QApplication.restoreOverrideCursor()
+        self._al_registrar(f"✓ PDF: {pdf}")
+        self.statusBar().showMessage(f"Exportado {pdf.name}", 8000)
 
     def abrir_registros(self) -> None:
         """La carpeta con el registro de cada conversión."""

@@ -84,7 +84,7 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 |---|---|---|
 | `pdf` | — | PDF de entrada (si falta, modo interactivo) |
 | `-o`, `--salida` | `<pdf>.pptx` | Fichero de salida; nunca sobrescribe (añade `-1`, `-2`…) |
-| `--modelo` | `claude-sonnet-5` | Identificador del modelo; admite cualquiera de tu cuenta |
+| `--modelo` | `claude-sonnet-5-5` | Identificador del modelo; admite cualquiera de tu cuenta |
 | `--effort` | `high` | `low`, `medium`, `high`, `xhigh`, `max` o `modelo` (su valor por defecto) |
 | `--max-tokens` | `16000` | Tope de salida por llamada; se duplica solo si la respuesta se trunca |
 | `--modo` | `auto` | `documento` (el modelo ve las figuras), `texto` (más barato) o `auto` |

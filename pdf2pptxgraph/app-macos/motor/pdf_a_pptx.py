@@ -49,7 +49,10 @@ import math
 import os
 import random
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 from collections import Counter
@@ -98,12 +101,12 @@ except ModuleNotFoundError as exc:  # pragma: no cover - solo en instalación in
 MODELOS: Final[dict[str, str]] = {
     "claude-opus-5-5": "El más capaz; PDF densos o con mucha figura",
     "claude-opus-5": "Muy capaz; buen criterio de síntesis",
-    "claude-sonnet-5-5": "Equilibrio entre calidad, velocidad y coste",
-    "claude-sonnet-5": "Por defecto: va bien para apuntes y artículos",
+    "claude-sonnet-5-5": "Por defecto: va bien para apuntes y artículos",
+    "claude-sonnet-5": "El anterior por defecto",
     "claude-haiku-5-5": "El más rápido y económico; PDF sencillos",
 }
 
-MODELO: str = "claude-sonnet-5"
+MODELO: str = "claude-sonnet-5-5"
 
 # ── 1.2 Parámetros de generación ─────────────────────────────────────────────
 # IMPORTANTE (API de Anthropic, generación 5.x):
@@ -4543,6 +4546,8 @@ TODAVÍA NO redactes las diapositivas: prepara solo el plan de la presentación.
 - Como máximo {cupo} diapositivas, sin contar portada, índice ni cierre.
 - Reparte el contenido de forma equilibrada: ninguna con una o dos ideas sueltas
   y ninguna idea repetida en dos.
+- Si dos conceptos se explican comparándolos, planifica UNA diapositiva para los
+  dos y di en «contenido» que va a dos columnas.
 - Agrúpalas en pocos bloques temáticos y repite el nombre del bloque tal cual.
 - No dejes fuera figuras, esquemas, tablas, listados ni ejemplos que enseñen
   algo, y di en «contenido» cuál es.
@@ -4965,6 +4970,42 @@ def preguntas_a_diapositivas(preguntas: Sequence[Pregunta]) -> list[Diapositiva]
     return hechas
 
 
+def _gift(texto: str) -> str:
+    """Escapa lo que en formato GIFT tiene significado propio."""
+    texto = " ".join(texto.split())
+    return re.sub(r"([\\~=#{}:])", r"\\\1", texto)
+
+
+def preguntas_a_gift(guion: Guion, preguntas: Sequence[Pregunta]) -> str:
+    """
+    Las preguntas en formato GIFT, para importarlas en el banco de Moodle.
+
+    Las de opciones salen como elección múltiple y las abiertas como ensayo.
+    Cada bloque va a su propia categoría.
+    """
+    raiz = " ".join((guion.titulo or TITULO_PREGUNTAS).replace("/", "-").split())
+    lineas: list[str] = []
+    categoria = ""
+    for numero, pregunta in enumerate(preguntas, 1):
+        bloque = " ".join(pregunta.bloque.replace("/", "-").split())
+        nueva = f"$course$/{raiz}" + (f"/{bloque}" if bloque else "")
+        if nueva != categoria:
+            categoria = nueva
+            lineas += [f"$CATEGORY: {categoria}", ""]
+        cabecera = f"::P{numero:02d}::{_gift(pregunta.enunciado)}"
+        porque = f"####{_gift(pregunta.porque)}" if pregunta.porque else ""
+        if pregunta.abierta:
+            lineas += [cabecera + " {}", ""]
+            continue
+        lineas.append(cabecera + " {")
+        for i, opcion in enumerate(pregunta.opciones):
+            lineas.append(f"  {'=' if i == pregunta.correcta else '~'}{_gift(opcion)}")
+        if porque:
+            lineas.append(f"  {porque}")
+        lineas += ["}", ""]
+    return "\n".join(lineas).rstrip() + "\n"
+
+
 def preguntas_a_markdown(guion: Guion, preguntas: Sequence[Pregunta]) -> str:
     """
     Las preguntas como documento aparte, con las respuestas al final.
@@ -5134,16 +5175,56 @@ def guardar_extras(cfg: Config, guion: Guion, salida: Path) -> list[Path]:
         elif extra == "resumen":
             destino = ruta_libre(salida.with_name(salida.stem + "-resumen.md"))
             destino.write_text(guion_a_markdown(guion), encoding="utf-8")
+        elif extra == "pdf":
+            try:
+                destino = exportar_a_pdf(salida)
+            except ErrorDeUso as exc:  # el .pptx ya está hecho: se avisa y se sigue
+                log.warning("⚠ %s", exc)
+                continue
         else:
             continue
         escritos.append(destino)
     return escritos
 
 
+def buscar_libreoffice() -> str | None:
+    """Ruta de LibreOffice (en el PATH o en /Applications), o None."""
+    mac = Path("/Applications/LibreOffice.app/Contents/MacOS/soffice")
+    return shutil.which("soffice") or shutil.which("libreoffice") or (str(mac) if mac.is_file() else None)
+
+
+def exportar_a_pdf(pptx: Path) -> Path:
+    """Convierte el .pptx en un PDF a su lado, con LibreOffice. No pisa ninguno."""
+    soffice = buscar_libreoffice()
+    if soffice is None:
+        raise ErrorDeUso("Para exportar a PDF hace falta LibreOffice y no lo encuentro.")
+    pptx = pptx.resolve()
+    with tempfile.TemporaryDirectory(prefix="pdf2pptxgraph-pdf-") as temporal:
+        carpeta = Path(temporal)
+        # Perfil propio: con LibreOffice ya abierto, el del usuario está ocupado.
+        orden = [
+            soffice, f"-env:UserInstallation={(carpeta / 'perfil').as_uri()}", "--headless",
+            "--norestore", "--convert-to", "pdf", "--outdir", str(carpeta), str(pptx),
+        ]
+        try:
+            subprocess.run(orden, check=True, capture_output=True, timeout=180)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ErrorDeUso(f"LibreOffice no ha podido exportar a PDF: {exc}") from exc
+        hecho = carpeta / f"{pptx.stem}.pdf"
+        if not hecho.is_file():
+            raise ErrorDeUso("LibreOffice no ha generado el PDF.")
+        destino = ruta_libre(pptx.with_suffix(".pdf"))
+        shutil.move(hecho, destino)
+    return destino
+
+
 def guardar_preguntas(guion: Guion, preguntas: Sequence[Pregunta], salida: Path) -> Path:
-    """Escribe el documento de preguntas junto al .pptx."""
+    """Escribe junto al .pptx el documento de preguntas y su versión para Moodle."""
     destino = ruta_libre(salida.with_name(salida.stem + "-preguntas.md"))
     destino.write_text(preguntas_a_markdown(guion, preguntas), encoding="utf-8")
+    moodle = ruta_libre(destino.with_suffix(".gift"))
+    moodle.write_text(preguntas_a_gift(guion, preguntas), encoding="utf-8")
+    log.info("  Para Moodle: %s", moodle.name)
     return destino
 
 
@@ -6643,6 +6724,15 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     hechos: dict[str, Any] = dict(guardado.get("lotes") or {})
     _anunciar_conversion(cfg, info, modo, lotes, hechos)
 
+    tiempos: dict[str, float] = {}
+    marca = time.monotonic()
+
+    def cronometrar(fase: str) -> None:
+        nonlocal marca
+        ahora = time.monotonic()
+        tiempos[fase] = ahora - marca
+        marca = ahora
+
     plan: list[dict[str, Any]] = []
     if cfg.planificar:
         plan = guardado.get("plan") or pedir_plan(cliente, cfg, info, modo, lotes, sistema)
@@ -6650,6 +6740,7 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
         if clave and plan:
             guardado = {**guardado, "plan": plan, "pdf": info.ruta.name}
             escribir_cache(clave, guardado)
+        cronometrar("plan")
 
     for n, (desde, hasta) in enumerate(lotes, 1):
         comprobar_cancelacion(cfg)
@@ -6677,7 +6768,8 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
             )
             contenido = construir_contenido(cfg, modo, desde, hasta, instrucciones)
 
-            log.info("→ %s", etiqueta)
+            gastado = cfg.contador.coste(cfg.modelo) if cfg.contador.llamadas else None
+            log.info("→ %s%s", etiqueta, f" · van {gastado:.2f} $".replace(".", ",") if gastado else "")
             datos = llamar_modelo(
                 cliente,
                 cfg,
@@ -6704,17 +6796,22 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
             "prueba --modo documento con un modelo más capaz."
         )
 
+    cronometrar("lotes")
     _pulir_guion(cliente, cfg, info, modo, guion, lotes)
+    cronometrar("revisión")
 
     # Marco (portada, índice, cierre) con todo el contenido ya a la vista.
     comprobar_cancelacion(cfg)
     guardado = _poner_marco(cliente, cfg, info, guion, sistema, clave, guardado, hechos)
+    cronometrar("marco")
 
     # Las preguntas se piden al final, con el guion entero escrito: así solo
     # preguntan por lo que se ha contado, y no por todo lo que había en el PDF.
     if cfg.preguntas:
         guardado = _poner_preguntas(cliente, cfg, guion, clave, guardado)
+        cronometrar("preguntas")
 
+    log.info("Tiempos: %s", " · ".join(f"{fase} {s:.1f} s" for fase, s in tiempos.items()))
     return guion
 
 
@@ -9584,6 +9681,11 @@ def _opciones_de_extras(g: argparse._ArgumentGroup) -> None:
         help="escribe además un guion de clase en Markdown, con las notas del ponente",
     )
     g.add_argument(
+        "--exportar-pdf",
+        action="store_true",
+        help="exporta además la presentación a PDF (necesita LibreOffice)",
+    )
+    g.add_argument(
         "--resumen",
         action="store_true",
         help="escribe además un resumen en Markdown de lo expuesto, para publicarlo",
@@ -9791,6 +9893,7 @@ def configurar(args: argparse.Namespace) -> Config:
         extras=[
             *(["guion-clase"] if args.guion_de_clase else []),
             *(["resumen"] if args.resumen else []),
+            *(["pdf"] if args.exportar_pdf else []),
         ],
         figuras_propias=_figuras_propias(args.figura),
         plantilla=cargar_plantilla(args.plantilla),
@@ -10212,6 +10315,19 @@ def convertir_carpeta(
 
 
 def _convertir_carpeta_por_lotes(
+    cfg: Config,
+    rutas: Sequence[Path],
+    progreso: Callable[[int, int, Path], None] | None,
+    al_acabar: Callable[[ResultadoDeFichero], None] | None,
+    destino: Path | None = None,
+    figuras_por_pdf: FigurasPorPdf | None = None,
+) -> list[ResultadoDeFichero]:
+    """El modo lote de una carpeta, con su fichero de registro."""
+    with RegistroEnFichero("lote-carpeta"):
+        return _por_lotes(cfg, rutas, progreso, al_acabar, destino, figuras_por_pdf)
+
+
+def _por_lotes(
     cfg: Config,
     rutas: Sequence[Path],
     progreso: Callable[[int, int, Path], None] | None,

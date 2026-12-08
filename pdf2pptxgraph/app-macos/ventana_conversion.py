@@ -594,7 +594,20 @@ class ConversionMixin:
         self._poner_estado(f"Ha fallado · tiempo total {total}", "error")
         self.statusBar().showMessage("Ha fallado", 8000)
         self._notificar("La conversión ha fallado", mensaje[:140])
-        QMessageBox.warning(self, "No he podido terminar", mensaje)
+        self._avisar_del_fallo(mensaje)
+
+    def _avisar_del_fallo(self, mensaje: str) -> None:
+        """El aviso del fallo; si se arregla en Preferencias, con un botón que lleva allí."""
+        texto = mensaje.lower()
+        if not any(x in texto for x in ("clave de api", "anthropic_api_key", "preferencias")):
+            QMessageBox.warning(self, "No he podido terminar", mensaje)
+            return
+        caja = QMessageBox(QMessageBox.Icon.Warning, "No he podido terminar", mensaje, parent=self)
+        abrir = caja.addButton("Abrir Preferencias…", QMessageBox.ButtonRole.ActionRole)
+        caja.addButton(QMessageBox.StandardButton.Close)
+        caja.exec()
+        if caja.clickedButton() is abrir:
+            self.preferencias()
 
     @Slot()
     def _al_detener(self) -> None:

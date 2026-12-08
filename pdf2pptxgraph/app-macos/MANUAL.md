@@ -221,8 +221,8 @@ Los cinco modelos, de más capaz a más económico:
 |---|---|
 | `claude-opus-5-5` | El más capaz; PDF densos o con mucha figura |
 | `claude-opus-5` | Muy capaz; buen criterio de síntesis |
-| `claude-sonnet-5-5` | Equilibrio entre calidad, velocidad y coste |
-| `claude-sonnet-5` | Por defecto: va bien para apuntes y artículos |
+| `claude-sonnet-5-5` | Por defecto: va bien para apuntes y artículos |
+| `claude-sonnet-5` | El anterior por defecto |
 | `claude-haiku-5-5` | El más rápido y económico; PDF sencillos |
 
 ### 4.5 Diseño
@@ -1018,3 +1018,12 @@ Los guiones nuevos (*Solo el guion*, o la casilla de guardar el guion) se escrib
 `salidas/json/tema.json`. *Montar desde un guion…* empieza a buscar ahí si existe. Con la CLI, un
 `--guion-salida guion.json` suelto también va a `json/guion.json`; si pones una ruta con carpeta, se
 respeta tal cual.
+
+## Moodle, PDF, tiempos y coste
+
+- **Moodle:** si las preguntas de repaso van a documento (o a ambos), junto al `.md` sale un
+  `.gift` para importarlo en el banco de preguntas (formato GIFT, una categoría por bloque).
+- **Tiempos y coste:** cada lote muestra lo gastado hasta ese momento y, al acabar el guion,
+  se anota lo que ha tardado cada fase. El modo lote de carpeta deja también su registro.
+- **PDF:** **Archivo → Exportar el resultado a PDF** (necesita LibreOffice instalado).
+- **Errores de clave:** el aviso trae el botón **Abrir Preferencias…**.

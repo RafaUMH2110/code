@@ -454,7 +454,7 @@ def prueba_conversion_completa() -> None:
     comprobar(cliente.llamadas_marco == 1, "una sola llamada para portada/índice/cierre")
 
     primera = cliente.llamadas[0]
-    comprobar(primera["model"] == "claude-sonnet-5", "modelo por defecto claude-sonnet-5")
+    comprobar(primera["model"] == "claude-sonnet-5-5", "modelo por defecto claude-sonnet-5-5")
     comprobar(primera["output_config"]["effort"] == "high", "effort high por defecto")
     comprobar(
         primera["output_config"]["format"]["type"] == "json_schema", "salida estructurada con esquema"
@@ -1491,7 +1491,7 @@ def prueba_cache() -> None:
     except Exception:
         pass
     guardados = app.leer_cache(app.clave_de_conversion(
-        app.Config(pdf=pdf, modelo="claude-sonnet-5", paginas_por_lote=2), info, "documento"
+        app.Config(pdf=pdf, modelo="claude-sonnet-5-5", paginas_por_lote=2), info, "documento"
     ))
     comprobar(len(guardados.get("lotes", {})) >= 1,
               f"lo hecho antes del corte queda guardado ({list(guardados.get('lotes', {}))})")
@@ -3319,6 +3319,29 @@ def prueba_ecuaciones_editables() -> None:
         app.llamar_modelo, app.crear_cliente, app._ruta_cache_ecuaciones = original
 
 
+def prueba_moodle_y_pdf() -> None:
+    """Preguntas en GIFT, exportación a PDF y modelo por defecto."""
+    print("\n36) Moodle, PDF y modelo por defecto")
+    guion = app.Guion(titulo="Redes/IP", diapositivas=[app.Diapositiva(titulo="A", puntos=[app.Punto("x")])])
+    preguntas = [
+        app.Pregunta(enunciado="¿{a} = b?", opciones=["sí: claro", "no"], correcta=1, porque="~", bloque="B1"),
+        app.Pregunta(enunciado="Explica TCP", bloque="B1"),
+    ]
+    gift = app.preguntas_a_gift(guion, preguntas)
+    comprobar(gift.count("$CATEGORY: $course$/Redes-IP/B1") == 1, "una categoría por bloque")
+    comprobar("\\{a\\} \\= b?" in gift and "  ~sí\\: claro" in gift and "  =no" in gift,
+              f"escapa los símbolos y marca la correcta ({gift!r})")
+    comprobar("::P02::Explica TCP {}" in gift, "la abierta sale como ensayo")
+    comprobar(app.MODELO == "claude-sonnet-5-5", "modelo por defecto")
+    SALIDAS.mkdir(exist_ok=True)
+    constructor = app.ConstructorPptx(app.Config(plantilla=app.cargar_plantilla("")))
+    constructor.construir(guion)
+    pptx = constructor.guardar(SALIDAS / "a-pdf.pptx")
+    if app.buscar_libreoffice():
+        pdf = app.exportar_a_pdf(pptx)
+        comprobar(pdf.read_bytes().startswith(b"%PDF"), "exporta a PDF con LibreOffice")
+
+
 def prueba_fase_uno() -> None:
     """Caché ligada a las instrucciones, registro en fichero e informe de lo que falta."""
     print("\n35) Caché, registro e informe de lo que queda fuera")
@@ -3435,6 +3458,7 @@ if __name__ == "__main__":
     prueba_desde_pptx()
     prueba_planificar()
     prueba_fase_uno()
+    prueba_moodle_y_pdf()
     prueba_ecuaciones_en_linea()
     prueba_agrupar_ecuaciones()
     prueba_ecuaciones_editables()
