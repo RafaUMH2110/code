@@ -417,8 +417,8 @@ class DialogoRepaso(QDialog):
             color = estilo.color("aviso", self).name()
             self.resumen.setText(
                 f"<b>{total} diapositivas.</b> "
-                f"<span style='color:{color}'>{señaladas} con cifras o siglas que no están "
-                "en su página de origen (marcadas con ⚠).</span> "
+                f"<span style='color:{color}'>{señaladas} con cifras o siglas que no aparecen "
+                "en el PDF (marcadas con ⚠).</span> "
                 "Corrige lo que haga falta y monta cuando lo veas bien."
             )
         else:
