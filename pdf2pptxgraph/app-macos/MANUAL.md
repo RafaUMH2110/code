@@ -1039,3 +1039,5 @@ respeta tal cual.
 
 En el registro, **Inicio** y **Fin** van resaltados y las cifras de coste, en rojo.
 La ventana de la carpeta es independiente: se abre a un lado y puedes poner la principal delante.
+
+Si una página tiene más figuras que diapositivas, las que sobran reciben una diapositiva propia.

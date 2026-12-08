@@ -1242,3 +1242,5 @@ Rafael Puerto · Departamento de Ingeniería de Sistemas y Automática, UMH · r
 
 Con `--figuras`, el modelo recibe la lista numerada de figuras (F9.1 es la primera de la
 página 9) y dice cuál usa cada diapositiva. Las de una página sin diapositiva reciben una propia.
+
+Si una página tiene más figuras que diapositivas, las que sobran reciben una diapositiva propia.
