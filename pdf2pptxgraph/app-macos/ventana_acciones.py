@@ -211,10 +211,18 @@ class AccionesMixin:
         if self.dialogo_cola is not None:
             self.dialogo_cola.close()
         dialogo = DialogoCola(self, Path(carpeta), peticion)
-        # No es modal: con él abierto se pueden cambiar los parámetros de la ventana.
+        # Ventana independiente y no modal: con ella abierta se cambian los parámetros,
+        # y la principal puede ponerse delante.
+        dialogo.setWindowFlags(Qt.WindowType.Window)
         dialogo.setModal(False)
         dialogo.accepted.connect(lambda: self._convertir_lo_preparado(dialogo))
         self.dialogo_cola = dialogo
+        # A la derecha de la principal, o hasta donde dé la pantalla, para no taparla.
+        pantalla = self.screen().availableGeometry()
+        dialogo.move(
+            min(self.frameGeometry().right() + 8, pantalla.right() - dialogo.width()),
+            max(pantalla.top(), self.frameGeometry().top()),
+        )
         dialogo.show()
 
     def _convertir_lo_preparado(self, dialogo) -> None:

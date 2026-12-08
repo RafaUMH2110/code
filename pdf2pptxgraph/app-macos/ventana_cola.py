@@ -231,6 +231,10 @@ class ColaMixin:
         self._al_registrar("")
         self._marcar("Fin", total)
         self._al_registrar(("⚠ " if mal else "✓ ") + f"{resumen} · {total}")
+        gasto = sum(r.coste or 0.0 for r in resultados if r.bien)
+        if gasto:
+            cifra = f"{gasto:.2f}".replace(".", ",") if gasto >= 0.01 else "menos de 0,01"
+            self._al_registrar(f"Coste aproximado de la carpeta: {cifra} $")
         if mal:
             self._al_registrar(
                 "  Para volver a intentar solo los que no salieron: "

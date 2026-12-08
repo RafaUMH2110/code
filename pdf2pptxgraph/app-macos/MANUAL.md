@@ -1036,3 +1036,6 @@ respeta tal cual.
 - Con **Llevar las figuras**, el modelo recibe la lista de figuras de cada página con su pie y
   elige la de cada diapositiva. Las de una página sin diapositiva reciben una propia. Lo que
   decidas en la galería manda sobre el modelo.
+
+En el registro, **Inicio** y **Fin** van resaltados y las cifras de coste, en rojo.
+La ventana de la carpeta es independiente: se abre a un lado y puedes poner la principal delante.
