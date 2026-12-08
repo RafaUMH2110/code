@@ -3377,6 +3377,26 @@ def prueba_figuras_del_modelo() -> None:
     comprobar(constructor.figuras_puestas == 3, f"y no se queda ninguna fuera ({constructor.figuras_puestas})")
 
 
+def prueba_maximo_y_revision() -> None:
+    """Máximo automático, diapositivas repetidas y accesibilidad."""
+    print("\n38 ter) Máximo automático, repetidas y accesibilidad")
+    pdf = ENTRADAS / "referencia.pdf"
+    comprobar(app.tope_de(app.Config(max_diapositivas=7)) == 7, "un máximo fijado manda")
+    auto = app.Config(pdf=pdf, max_diapositivas=0)
+    comprobar(app.tope_de(auto, 18) == 54 and app.tope_de(auto) >= 12, "el automático sale de las páginas")
+    info = app.analizar_pdf(pdf)
+    comprobar(not app.prever_diapositivas(auto, info).recortado, "en automático no se avisa de recorte")
+    puntos = ["El protocolo orientado a conexión garantiza entrega ordenada mediante acuses"]
+    guion = app.Guion(diapositivas=app.convertir_diapositivas([
+        {"titulo": "TCP", "puntos": puntos}, {"titulo": "tcp", "puntos": puntos},
+        {"titulo": "UDP", "puntos": ["Datagramas sin conexión ni garantías, con cabecera corta y rápida de procesar siempre"]},
+    ]))
+    comprobar(app.diapositivas_repetidas(guion.diapositivas) == [(1, 2)], "detecta la repetida")
+    avisos = app.revisar_accesibilidad(guion, app.cargar_plantilla(""))
+    comprobar(len(avisos) == 1 and "1 y 2" in avisos[0], f"avisa de títulos iguales ({avisos})")
+    comprobar(round(app.contraste("000000", "FFFFFF")) == 21, "calcula bien el contraste")
+
+
 def prueba_fase_uno() -> None:
     """Caché ligada a las instrucciones, registro en fichero e informe de lo que falta."""
     print("\n35) Caché, registro e informe de lo que queda fuera")
@@ -3495,6 +3515,7 @@ if __name__ == "__main__":
     prueba_fase_uno()
     prueba_moodle_y_pdf()
     prueba_figuras_del_modelo()
+    prueba_maximo_y_revision()
     prueba_ecuaciones_en_linea()
     prueba_agrupar_ecuaciones()
     prueba_ecuaciones_editables()

@@ -1244,3 +1244,11 @@ Con `--figuras`, el modelo recibe la lista numerada de figuras (F9.1 es la prime
 página 9) y dice cuál usa cada diapositiva. Las de una página sin diapositiva reciben una propia.
 
 Si una página tiene más figuras que diapositivas, las que sobran reciben una diapositiva propia.
+
+## Máximo automático y revisión
+
+- **Máx. diapositivas → Automático** (o `--max-diapositivas 0`): el tope se ajusta a cada PDF
+  (tres por página, mínimo 12) y no recorta.
+- Al terminar se avisa de **diapositivas que parecen repetidas** y de **accesibilidad**:
+  diapositivas sin título o con el mismo, y colores de la plantilla con poco contraste.
+  Solo avisa; no cambia nada.

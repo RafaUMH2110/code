@@ -141,7 +141,7 @@ class AccionesMixin:
         """Con la sección plegada, sus valores se leen de un vistazo."""
         self.resumen_avanzado.setText(
             f"{voc.valor(self.combo_effort)} · {self.spin_tokens.value():,} tokens · "
-            f"{self.spin_lote.value()} págs./lote · {self.spin_diapositivas.value()} diap."
+            f"{self.spin_lote.value()} págs./lote · {self.spin_diapositivas.value() or 'auto'} diap."
             .replace(",", ".")
         )
 
