@@ -6,6 +6,7 @@ historial de conversiones y bloques temáticos.
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
@@ -793,11 +794,14 @@ def mostrar_acerca_de(padre, version: str, motor: str = "") -> None:
 
 def _fecha_del_codigo() -> str:
     """La fecha sellada en main.py: dice qué versión del código lleva la app."""
-    try:
-        texto = Path(__file__).with_name("main.py").read_text(encoding="utf-8")
-    except OSError:
-        return "desconocida"
-    hallado = re.search(r'"última modificación (\d{4})-(\d\d)-(\d\d) (\d\d:\d\d)"', texto)
+    # Dentro de la app empaquetada no hay main.py que leer: está cargado como __main__.
+    sello = getattr(sys.modules.get("__main__"), "_ULTIMA_MODIFICACION", "")
+    if not sello:
+        try:
+            sello = Path(__file__).with_name("main.py").read_text(encoding="utf-8")
+        except OSError:
+            return "desconocida"
+    hallado = re.search(r'última modificación (\d{4})-(\d\d)-(\d\d) (\d\d:\d\d)(?!\d| \()', sello)
     return f"{hallado[3]}/{hallado[2]}/{hallado[1]} {hallado[4]}" if hallado else "desconocida"
 
 
