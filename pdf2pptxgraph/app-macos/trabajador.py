@@ -45,6 +45,7 @@ class Peticion:
     guardar_guion: bool = False
     # Parámetros del motor
     modelo: str = ""
+    comparar_con: str = ""  # el segundo modelo, para la tarea «comparar»
     effort: str = "high"
     max_tokens: int = 16_000
     modo: str = "auto"
@@ -324,6 +325,10 @@ class Trabajador(QObject):
                 resultado = self._crear_plantilla()
             elif self.peticion.tarea == "desde_guion":
                 resultado = self._desde_guion()
+            elif self.peticion.tarea == "traducir":
+                resultado = self._traducir()
+            elif self.peticion.tarea == "comparar":
+                resultado = self._comparar()
             elif self.peticion.tarea == "copiar":
                 resultado = self._copiar()
             elif self.peticion.tarea == "montar":
@@ -523,6 +528,45 @@ class Trabajador(QObject):
             "diapositivas": self._cuenta,
             "plantilla": cfg.plantilla.nombre,
             "uso": "sin llamadas a la API",
+        }
+
+    def _traducir(self) -> dict[str, Any]:
+        """Guion JSON → el mismo en otro idioma (y su .pptx)."""
+        p = self.peticion
+        if p.guion is None:
+            raise nucleo.ErrorDeUso("No has elegido ningún guion.")
+        self.total = 1
+        cfg = self._configuracion()
+        guion = nucleo.cargar_guion(p.guion)
+        nucleo.traducir_guion(nucleo.crear_cliente(cfg.clave), cfg, guion, p.idioma)
+        nuevo = nucleo.guardar_guion(guion, p.guion.with_name(f"{p.guion.stem}-{p.idioma}.json"))
+        self.registro.emit(f"Guion traducido: {nuevo.name}")
+        salida = self._montar(cfg, guion, nuevo.with_suffix(".pptx"))
+        return {
+            "tarea": "convertir",
+            "salida": salida,
+            "diapositivas": self._cuenta,
+            "plantilla": cfg.plantilla.nombre,
+            "uso": cfg.contador.resumen(),
+            "coste": cfg.contador.coste_escrito(cfg.modelo),
+        }
+
+    def _comparar(self) -> dict[str, Any]:
+        """El mismo PDF con dos modelos, a dos ficheros."""
+        cfg = self._configuracion()
+        if cfg.pdf is None:
+            raise nucleo.ErrorDeUso("No has elegido ningún PDF.")
+        self.total = 2
+        hechos = nucleo.comparar_conversion(cfg, [cfg.modelo, self.peticion.comparar_con])
+        ultimo = hechos[-1][1]
+        total = sum(r.coste or 0.0 for _, r in hechos)
+        return {
+            "tarea": "convertir",
+            "salida": ultimo.salida,
+            "diapositivas": ultimo.diapositivas,
+            "plantilla": cfg.plantilla.nombre,
+            "uso": "dos conversiones: " + " y ".join(m for m, _ in hechos),
+            "coste": f"Coste aproximado de las dos: {total:.2f} $".replace(".", ","),
         }
 
     def _montar(self, cfg: nucleo.Config, guion: Any, por_defecto: Path) -> Path:

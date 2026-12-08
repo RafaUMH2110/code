@@ -3397,6 +3397,55 @@ def prueba_maximo_y_revision() -> None:
     comprobar(round(app.contraste("000000", "FFFFFF")) == 21, "calcula bien el contraste")
 
 
+def prueba_unir_traducir_comparar() -> None:
+    """Unir PDF, traducir un guion y comparar modelos, sin llamar a la API."""
+    print("\n38 quater) Unir, traducir y comparar")
+    pdf = ENTRADAS / "referencia.pdf"
+    paginas = app.analizar_pdf(pdf).paginas
+    unido = app.unir_pdfs([pdf, pdf], SALIDAS / "unido.pdf")
+    comprobar(app.analizar_pdf(unido).paginas == 2 * paginas, "el unido tiene las páginas de los dos")
+
+    guion = app.Guion(titulo="Redes", indice=["Redes"], diapositivas=app.convertir_diapositivas([
+        {"titulo": "Redes", "puntos": ["Puerto"], "codigo": "int x;"},
+    ]))
+    original, pedidos = app.llamar_modelo, []
+
+    def falso(*_a, contenido, **_k):
+        textos = json.loads(contenido[0]["text"])
+        pedidos.extend(textos)
+        return {"traducciones": [t.upper() for t in textos]}
+
+    app.llamar_modelo = falso
+    try:
+        cfg = app.Config()
+        app.traducir_guion(None, cfg, guion, "inglés")
+        d = guion.diapositivas[0]
+        comprobar((guion.titulo, d.titulo, d.puntos[0].texto) == ("REDES", "REDES", "PUERTO"), "traduce los textos")
+        comprobar(d.codigo == "int x;" and cfg.idioma == "inglés", "deja el código y marca el idioma")
+        comprobar(sorted(pedidos) == ["Puerto", "Redes"], f"cada texto se pide una vez ({pedidos})")
+        app.llamar_modelo = lambda *_a, **_k: {"traducciones": []}
+        try:
+            app.traducir_guion(None, cfg, guion, "francés")
+            comprobar(False, "rechaza una traducción incompleta")
+        except app.ErrorDeUso:
+            comprobar(guion.titulo == "REDES", "rechaza una traducción incompleta sin tocar nada")
+    finally:
+        app.llamar_modelo = original
+
+    anterior, vistos = app.convertir_uno, []
+
+    def convertir(cfg):
+        vistos.append((cfg.modelo, cfg.salida.name))
+        return app.ResultadoDeFichero(pdf=cfg.pdf, salida=cfg.salida, diapositivas=3, coste=0.1)
+
+    app.convertir_uno = convertir
+    try:
+        app.comparar_conversion(app.Config(pdf=pdf), ["a", "b"])
+    finally:
+        app.convertir_uno = anterior
+    comprobar([m for m, _ in vistos] == ["a", "b"] and vistos[0][1] != vistos[1][1], f"dos ficheros ({vistos})")
+
+
 def prueba_fase_uno() -> None:
     """Caché ligada a las instrucciones, registro en fichero e informe de lo que falta."""
     print("\n35) Caché, registro e informe de lo que queda fuera")
@@ -3516,6 +3565,7 @@ if __name__ == "__main__":
     prueba_moodle_y_pdf()
     prueba_figuras_del_modelo()
     prueba_maximo_y_revision()
+    prueba_unir_traducir_comparar()
     prueba_ecuaciones_en_linea()
     prueba_agrupar_ecuaciones()
     prueba_ecuaciones_editables()
