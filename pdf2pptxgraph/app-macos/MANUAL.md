@@ -1025,5 +1025,6 @@ respeta tal cual.
   `.gift` para importarlo en el banco de preguntas (formato GIFT, una categoría por bloque).
 - **Tiempos y coste:** cada lote muestra lo gastado hasta ese momento y, al acabar el guion,
   se anota lo que ha tardado cada fase. El modo lote de carpeta deja también su registro.
-- **PDF:** **Archivo → Exportar el resultado a PDF** (necesita LibreOffice instalado).
+- **PDF:** **Archivo → Exportar el resultado a PDF**, solo en Linux (necesita LibreOffice).
+- **Carpeta:** **Seleccionar carpeta…**, bajo el fichero, convierte todos los PDF de una carpeta.
 - **Errores de clave:** el aviso trae el botón **Abrir Preferencias…**.

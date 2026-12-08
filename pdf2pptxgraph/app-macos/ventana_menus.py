@@ -52,7 +52,8 @@ class MenusMixin:
         self.accion_repetir_carpeta.setEnabled(False)
         archivo.addAction(self.accion_repetir_carpeta)
         archivo.addAction(self._accion("Construir desde un guion…", self.desde_guion, "Ctrl+Shift+O"))
-        archivo.addAction(self._accion("Exportar el resultado a PDF", self.exportar_resultado_a_pdf))
+        if not aj.ES_MAC:  # necesita LibreOffice, que en el Mac no se usa
+            archivo.addAction(self._accion("Exportar el resultado a PDF", self.exportar_resultado_a_pdf))
         archivo.addSeparator()
         archivo.addAction(self._accion("Abrir la carpeta de salidas", self.abrir_carpeta_salidas))
         archivo.addAction(

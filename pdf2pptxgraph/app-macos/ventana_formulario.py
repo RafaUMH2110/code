@@ -257,6 +257,14 @@ class FormularioMixin:
         boton = QPushButton("Elegir…")
         boton.clicked.connect(self.abrir_pdf)
         formulario.addRow("Fichero:", self._con_boton(self.campo_pdf, boton))
+        # En su propia fila: junto a «Elegir…» ensancharía la columna.
+        self.boton_carpeta = QPushButton("Seleccionar carpeta…")
+        self.boton_carpeta.setToolTip("Convierte todos los PDF de una carpeta; antes puedes desmarcar los que no quieras")
+        self.boton_carpeta.clicked.connect(self.convertir_carpeta)
+        fila_carpeta = QHBoxLayout()
+        fila_carpeta.addWidget(self.boton_carpeta)
+        fila_carpeta.addStretch(1)
+        formulario.addRow("", fila_carpeta)
 
         self.info_pdf = QLabel("Ningún PDF elegido todavía.")
         self.info_pdf.setWordWrap(True)
@@ -799,7 +807,14 @@ class FormularioMixin:
         fila.addWidget(self.boton_regenerar, 1)
         fila.addWidget(self.boton_cancelar, 1)
         caja.addLayout(fila)
-        caja.addWidget(self.boton_borrar_cache)
+        self.boton_borrar_registro = QPushButton("Borrar texto")
+        self.boton_borrar_registro.setMinimumHeight(30)
+        self.boton_borrar_registro.setToolTip("Vacía el registro de la conversión")
+        fila_borrar = QHBoxLayout()
+        fila_borrar.setSpacing(8)
+        fila_borrar.addWidget(self.boton_borrar_cache, 1)
+        fila_borrar.addWidget(self.boton_borrar_registro, 1)
+        caja.addLayout(fila_borrar)
 
         self.prevision = QLabel()
         self.prevision.setWordWrap(True)
@@ -842,6 +857,7 @@ class FormularioMixin:
         self.registro.setMinimumWidth(320)
         self.registro.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         caja.addWidget(self.registro, 1)
+        self.boton_borrar_registro.clicked.connect(self.registro.clear)
 
         self.boton_abrir = QPushButton("Abrir presentación")
         self.boton_abrir.setEnabled(False)
@@ -860,13 +876,4 @@ class FormularioMixin:
         fila.addWidget(self.boton_diapositivas)
         fila.addStretch(1)
         caja.addLayout(fila)
-        # Aparte de los otros tres: cuatro botones en una fila ensanchan el panel y el
-        # formulario de la izquierda pierde su segunda columna en pantallas de ~1400 px.
-        self.boton_borrar_registro = QPushButton("Borrar texto")
-        self.boton_borrar_registro.setToolTip("Vacía el registro de la conversión")
-        self.boton_borrar_registro.clicked.connect(self.registro.clear)
-        fila_borrar = QHBoxLayout()
-        fila_borrar.addStretch(1)
-        fila_borrar.addWidget(self.boton_borrar_registro)
-        caja.addLayout(fila_borrar)
         return panel
