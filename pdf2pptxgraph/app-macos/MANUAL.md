@@ -221,8 +221,8 @@ Los cinco modelos, de más capaz a más económico:
 |---|---|
 | `claude-opus-5-5` | El más capaz; PDF densos o con mucha figura |
 | `claude-opus-5` | Muy capaz; buen criterio de síntesis |
-| `claude-sonnet-5-5` | Equilibrio entre calidad, velocidad y coste |
-| `claude-sonnet-5` | Por defecto: va bien para apuntes y artículos |
+| `claude-sonnet-5-5` | Por defecto: va bien para apuntes y artículos |
+| `claude-sonnet-5` | El anterior por defecto |
 | `claude-haiku-5-5` | El más rápido y económico; PDF sencillos |
 
 ### 4.5 Diseño
@@ -1018,3 +1018,24 @@ Los guiones nuevos (*Solo el guion*, o la casilla de guardar el guion) se escrib
 `salidas/json/tema.json`. *Montar desde un guion…* empieza a buscar ahí si existe. Con la CLI, un
 `--guion-salida guion.json` suelto también va a `json/guion.json`; si pones una ruta con carpeta, se
 respeta tal cual.
+
+## Moodle, PDF, tiempos y coste
+
+- **Moodle:** si las preguntas de repaso van a documento (o a ambos), junto al `.md` sale un
+  `.gift` para importarlo en el banco de preguntas (formato GIFT, una categoría por bloque).
+- **Tiempos y coste:** cada lote muestra lo gastado hasta ese momento y, al acabar el guion,
+  se anota lo que ha tardado cada fase. El modo lote de carpeta deja también su registro.
+- **PDF:** **Archivo → Exportar el resultado a PDF**, solo en Linux (necesita LibreOffice).
+- **Carpeta:** **Seleccionar carpeta…**, bajo el fichero, convierte todos los PDF de una carpeta.
+- **Errores de clave:** el aviso trae el botón **Abrir Preferencias…**.
+
+## Cambiar parámetros con la carpeta abierta, y figuras
+
+- La ventana de **Seleccionar carpeta…** no bloquea la principal: cambia modelo, plantilla o
+  lo que quieras y pulsa **Convertir**; se usa lo que haya en ese momento.
+- Con **Llevar las figuras**, el modelo recibe la lista de figuras de cada página con su pie y
+  elige la de cada diapositiva. Las de una página sin diapositiva reciben una propia. Lo que
+  decidas en la galería manda sobre el modelo.
+
+En el registro, **Inicio** y **Fin** van resaltados y las cifras de coste, en rojo.
+La ventana de la carpeta es independiente: se abre a un lado y puedes poner la principal delante.

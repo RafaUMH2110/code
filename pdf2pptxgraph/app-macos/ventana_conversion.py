@@ -7,8 +7,8 @@ Se mezcla en `Ventana` (ventana.py); todos los métodos usan `self` de la ventan
 from __future__ import annotations
 
 import html
-from datetime import datetime
 import re
+from datetime import datetime
 import time
 from pathlib import Path
 from typing import Any
@@ -365,9 +365,19 @@ class ConversionMixin:
             tono, negrita = "aviso", True
         elif desnudo.startswith("Coste aproximado"):
             tono = "error"  # el gasto, en rojo para que no pase desapercibido
+        elif desnudo.startswith(("Inicio:", "Fin:", "Reanudado:")):
+            tono, negrita = "acento", True
 
         sangria = len(linea) - len(linea.lstrip(" "))
         texto = "&nbsp;" * sangria + html.escape(linea.strip())
+        if tono != "error":
+            # Las cifras de dinero, en rojo también dentro de otra línea.
+            rojo = estilo.color("error", self).name()
+            texto = re.sub(
+                r"(menos de )?\d+(,\d+)? \$",
+                lambda m: f'<span style="color:{rojo};font-weight:600">{m.group(0)}</span>',
+                texto,
+            )
         if tono is None:
             return f'<span style="white-space:pre">{texto}</span>'
         peso = "600" if negrita else "400"
@@ -594,7 +604,20 @@ class ConversionMixin:
         self._poner_estado(f"Ha fallado · tiempo total {total}", "error")
         self.statusBar().showMessage("Ha fallado", 8000)
         self._notificar("La conversión ha fallado", mensaje[:140])
-        QMessageBox.warning(self, "No he podido terminar", mensaje)
+        self._avisar_del_fallo(mensaje)
+
+    def _avisar_del_fallo(self, mensaje: str) -> None:
+        """El aviso del fallo; si se arregla en Preferencias, con un botón que lleva allí."""
+        texto = mensaje.lower()
+        if not any(x in texto for x in ("clave de api", "anthropic_api_key", "preferencias")):
+            QMessageBox.warning(self, "No he podido terminar", mensaje)
+            return
+        caja = QMessageBox(QMessageBox.Icon.Warning, "No he podido terminar", mensaje, parent=self)
+        abrir = caja.addButton("Abrir Preferencias…", QMessageBox.ButtonRole.ActionRole)
+        caja.addButton(QMessageBox.StandardButton.Close)
+        caja.exec()
+        if caja.clickedButton() is abrir:
+            self.preferencias()
 
     @Slot()
     def _al_detener(self) -> None:

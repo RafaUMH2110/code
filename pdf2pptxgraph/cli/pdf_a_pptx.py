@@ -49,7 +49,10 @@ import math
 import os
 import random
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 from collections import Counter
@@ -98,12 +101,12 @@ except ModuleNotFoundError as exc:  # pragma: no cover - solo en instalación in
 MODELOS: Final[dict[str, str]] = {
     "claude-opus-5-5": "El más capaz; PDF densos o con mucha figura",
     "claude-opus-5": "Muy capaz; buen criterio de síntesis",
-    "claude-sonnet-5-5": "Equilibrio entre calidad, velocidad y coste",
-    "claude-sonnet-5": "Por defecto: va bien para apuntes y artículos",
+    "claude-sonnet-5-5": "Por defecto: va bien para apuntes y artículos",
+    "claude-sonnet-5": "El anterior por defecto",
     "claude-haiku-5-5": "El más rápido y económico; PDF sencillos",
 }
 
-MODELO: str = "claude-sonnet-5"
+MODELO: str = "claude-sonnet-5-5"
 
 # ── 1.2 Parámetros de generación ─────────────────────────────────────────────
 # IMPORTANTE (API de Anthropic, generación 5.x):
@@ -455,7 +458,8 @@ class Diapositiva:
     pagina: int = 0  # página del PDF de la que proviene (0 = sin determinar)
     seccion: str = ""  # bloque al que pertenece; se usa como etiqueta (kicker)
     sin_figura: bool = False  # quien repasa el guion ha dicho que aquí no va figura
-    figura: int = 0  # huella de la figura elegida a mano (0 = la que mejor puntúe)
+    figura: int = 0  # huella de la figura elegida (0 = la que mejor puntúe)
+    figura_id: str = ""  # la que ha pedido el modelo («F9.1»); no se guarda en el JSON
     figura_propia: str = ""  # ruta de una imagen del disco que sustituye a la del PDF
     recorte: list[float] = field(default_factory=list)  # (x0, y0, x1, y1) de 0 a 1
     codigo: str = ""  # listado que se enseña tal cual, con su sangría
@@ -3992,6 +3996,99 @@ def resumen_de_extractos(ruta: Path, desde: int, hasta: int, contrasena: str | N
     )
 
 
+def figuras_numeradas(
+    ruta: Path, desde: int, hasta: int, contrasena: str | None = None
+) -> dict[str, Figura]:
+    """
+    Las figuras de esas páginas con un identificador estable: «F9.1» es la primera
+    de la página 9 en orden de lectura. No entran las ecuaciones ni la foto de un
+    listado o de una tabla, que ya van escritos.
+    """
+    salida: dict[str, Figura] = {}
+    for numero in range(desde, hasta + 1):
+        escritos = [e.caja for e in extractos_de_pagina(ruta, numero, contrasena)]
+        suyas = [
+            f for f in figuras_de_pagina(ruta, numero, contrasena)
+            if f.tipo != "ecuación"
+            and not (f.caja and any(_solapan(f.caja, caja) > 0.6 for caja in escritos))
+        ]
+        suyas.sort(key=lambda f: (f.caja[1], f.caja[0]) if f.caja else (0.0, 0.0))
+        for orden, figura in enumerate(suyas, 1):
+            salida[f"F{numero}.{orden}"] = figura
+    return salida
+
+
+def resumen_de_figuras(ruta: Path, desde: int, hasta: int, contrasena: str | None) -> str:
+    """La lista de figuras, para que el modelo diga cuál usa cada diapositiva."""
+    lineas = [
+        f"[{clave}] página {f.pagina}: {' '.join(f.rotulo.split()) or 'sin pie'}"
+        for clave, f in figuras_numeradas(ruta, desde, hasta, contrasena).items()
+    ]
+    if not lineas:
+        return ""
+    return (
+        "\n\nFIGURAS DE ESTAS PÁGINAS, numeradas en orden de lectura. En «figura_id» pon la "
+        "que ilustra cada diapositiva de contenido, y en «pagina» su página. No repitas "
+        "ninguna y procura que no quede sin usar la que enseñe algo:\n" + "\n".join(lineas)
+    )
+
+
+def asignar_figuras(diapositivas: Sequence[Diapositiva], cfg: Config) -> None:
+    """
+    Convierte la figura que ha pedido el modelo en la huella que usa el montaje.
+
+    Manda lo decidido a mano en la galería, y cada figura va a una sola diapositiva.
+    """
+    if not (cfg.figuras and cfg.pdf):
+        return
+    catalogo: dict[int, dict[str, Figura]] = {}
+    dadas: set[str] = set()
+    for d in diapositivas:
+        hallado = re.fullmatch(r"F(\d+)\.\d+", d.figura_id)
+        if not hallado or d.tipo != "contenido" or d.codigo or d.tabla or d.sin_figura:
+            continue
+        pagina = int(hallado.group(1))
+        if pagina not in catalogo:
+            catalogo[pagina] = figuras_numeradas(cfg.pdf, pagina, pagina, cfg.contrasena)
+        figura = catalogo[pagina].get(d.figura_id)
+        if figura is None or d.figura_id in dadas:
+            continue
+        if pagina in cfg.figuras_elegidas or pagina in cfg.figuras_propias:
+            continue
+        d.figura, d.pagina = figura.huella, pagina
+        dadas.add(d.figura_id)
+
+
+def colocar_huerfanas(
+    diapositivas: list[Diapositiva], cfg: Config, lotes: Sequence[tuple[int, int]]
+) -> int:
+    """
+    Da diapositiva propia a las figuras que no tienen dónde ir: las de una página
+    sin ninguna diapositiva que pueda llevarlas. Devuelve cuántas ha añadido.
+    """
+    if not (cfg.figuras and cfg.pdf):
+        return 0
+    con_sitio = {d.pagina for d in diapositivas if pide_figura(d)}
+    puestas = [d.figura for d in diapositivas if d.figura]
+    anadidas = 0
+    for desde, hasta in lotes:
+        for figura in figuras_numeradas(cfg.pdf, desde, hasta, cfg.contrasena).values():
+            if figura.pagina in con_sitio or any(
+                _parecidas(figura.huella, otra) for otra in [*puestas, *cfg.figuras_excluidas]
+            ):
+                continue
+            titulo = " ".join(figura.rotulo.split()) or f"Figura de la página {figura.pagina}"
+            donde = next(
+                (i for i, d in enumerate(diapositivas) if d.pagina > figura.pagina), len(diapositivas)
+            )
+            diapositivas.insert(
+                donde, Diapositiva(titulo=titulo[:70], pagina=figura.pagina, figura=figura.huella)
+            )
+            puestas.append(figura.huella)
+            anadidas += 1
+    return anadidas
+
+
 def _sin_espacios(linea: str) -> str:
     return "".join(linea.split())
 
@@ -4384,10 +4481,17 @@ ESQUEMA_LOTE: Final[dict[str, Any]] = {
                         "type": "integer",
                         "description": "Página del PDF de la que sale el contenido; 0 si no se puede precisar.",
                     },
+                    "figura_id": {
+                        "type": "string",
+                        "description": (
+                            "Identificador, de la lista de figuras, de la que ilustra esta "
+                            "diapositiva de contenido (por ejemplo F9.1). Cadena vacía si ninguna."
+                        ),
+                    },
                 },
                 "required": [
                     "tipo", "titulo", "subtitulo", "puntos", "codigo", "lenguaje", "tabla",
-                    "remate", "notas", "pagina",
+                    "remate", "notas", "pagina", "figura_id",
                 ],
                 "additionalProperties": False,
             },
@@ -4543,6 +4647,8 @@ TODAVÍA NO redactes las diapositivas: prepara solo el plan de la presentación.
 - Como máximo {cupo} diapositivas, sin contar portada, índice ni cierre.
 - Reparte el contenido de forma equilibrada: ninguna con una o dos ideas sueltas
   y ninguna idea repetida en dos.
+- Si dos conceptos se explican comparándolos, planifica UNA diapositiva para los
+  dos y di en «contenido» que va a dos columnas.
 - Agrúpalas en pocos bloques temáticos y repite el nombre del bloque tal cual.
 - No dejes fuera figuras, esquemas, tablas, listados ni ejemplos que enseñen
   algo, y di en «contenido» cuál es.
@@ -4965,6 +5071,42 @@ def preguntas_a_diapositivas(preguntas: Sequence[Pregunta]) -> list[Diapositiva]
     return hechas
 
 
+def _gift(texto: str) -> str:
+    """Escapa lo que en formato GIFT tiene significado propio."""
+    texto = " ".join(texto.split())
+    return re.sub(r"([\\~=#{}:])", r"\\\1", texto)
+
+
+def preguntas_a_gift(guion: Guion, preguntas: Sequence[Pregunta]) -> str:
+    """
+    Las preguntas en formato GIFT, para importarlas en el banco de Moodle.
+
+    Las de opciones salen como elección múltiple y las abiertas como ensayo.
+    Cada bloque va a su propia categoría.
+    """
+    raiz = " ".join((guion.titulo or TITULO_PREGUNTAS).replace("/", "-").split())
+    lineas: list[str] = []
+    categoria = ""
+    for numero, pregunta in enumerate(preguntas, 1):
+        bloque = " ".join(pregunta.bloque.replace("/", "-").split())
+        nueva = f"$course$/{raiz}" + (f"/{bloque}" if bloque else "")
+        if nueva != categoria:
+            categoria = nueva
+            lineas += [f"$CATEGORY: {categoria}", ""]
+        cabecera = f"::P{numero:02d}::{_gift(pregunta.enunciado)}"
+        porque = f"####{_gift(pregunta.porque)}" if pregunta.porque else ""
+        if pregunta.abierta:
+            lineas += [cabecera + " {}", ""]
+            continue
+        lineas.append(cabecera + " {")
+        for i, opcion in enumerate(pregunta.opciones):
+            lineas.append(f"  {'=' if i == pregunta.correcta else '~'}{_gift(opcion)}")
+        if porque:
+            lineas.append(f"  {porque}")
+        lineas += ["}", ""]
+    return "\n".join(lineas).rstrip() + "\n"
+
+
 def preguntas_a_markdown(guion: Guion, preguntas: Sequence[Pregunta]) -> str:
     """
     Las preguntas como documento aparte, con las respuestas al final.
@@ -5134,16 +5276,56 @@ def guardar_extras(cfg: Config, guion: Guion, salida: Path) -> list[Path]:
         elif extra == "resumen":
             destino = ruta_libre(salida.with_name(salida.stem + "-resumen.md"))
             destino.write_text(guion_a_markdown(guion), encoding="utf-8")
+        elif extra == "pdf":
+            try:
+                destino = exportar_a_pdf(salida)
+            except ErrorDeUso as exc:  # el .pptx ya está hecho: se avisa y se sigue
+                log.warning("⚠ %s", exc)
+                continue
         else:
             continue
         escritos.append(destino)
     return escritos
 
 
+def buscar_libreoffice() -> str | None:
+    """Ruta de LibreOffice (en el PATH o en /Applications), o None."""
+    mac = Path("/Applications/LibreOffice.app/Contents/MacOS/soffice")
+    return shutil.which("soffice") or shutil.which("libreoffice") or (str(mac) if mac.is_file() else None)
+
+
+def exportar_a_pdf(pptx: Path) -> Path:
+    """Convierte el .pptx en un PDF a su lado, con LibreOffice. No pisa ninguno."""
+    soffice = buscar_libreoffice()
+    if soffice is None:
+        raise ErrorDeUso("Para exportar a PDF hace falta LibreOffice y no lo encuentro.")
+    pptx = pptx.resolve()
+    with tempfile.TemporaryDirectory(prefix="pdf2pptxgraph-pdf-") as temporal:
+        carpeta = Path(temporal)
+        # Perfil propio: con LibreOffice ya abierto, el del usuario está ocupado.
+        orden = [
+            soffice, f"-env:UserInstallation={(carpeta / 'perfil').as_uri()}", "--headless",
+            "--norestore", "--convert-to", "pdf", "--outdir", str(carpeta), str(pptx),
+        ]
+        try:
+            subprocess.run(orden, check=True, capture_output=True, timeout=180)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ErrorDeUso(f"LibreOffice no ha podido exportar a PDF: {exc}") from exc
+        hecho = carpeta / f"{pptx.stem}.pdf"
+        if not hecho.is_file():
+            raise ErrorDeUso("LibreOffice no ha generado el PDF.")
+        destino = ruta_libre(pptx.with_suffix(".pdf"))
+        shutil.move(hecho, destino)
+    return destino
+
+
 def guardar_preguntas(guion: Guion, preguntas: Sequence[Pregunta], salida: Path) -> Path:
-    """Escribe el documento de preguntas junto al .pptx."""
+    """Escribe junto al .pptx el documento de preguntas y su versión para Moodle."""
     destino = ruta_libre(salida.with_name(salida.stem + "-preguntas.md"))
     destino.write_text(preguntas_a_markdown(guion, preguntas), encoding="utf-8")
+    moodle = ruta_libre(destino.with_suffix(".gift"))
+    moodle.write_text(preguntas_a_gift(guion, preguntas), encoding="utf-8")
+    log.info("  Para Moodle: %s", moodle.name)
     return destino
 
 
@@ -5678,6 +5860,7 @@ def convertir_diapositivas(bruto: Any) -> list[Diapositiva]:
                 seccion=normalizar_texto(item.get("seccion")),
                 sin_figura=bool(item.get("sin_figura")),
                 figura=int(item.get("figura") or 0),
+                figura_id=str(item.get("figura_id") or "").strip().strip("[]").upper(),
                 figura_propia=str(item.get("figura_propia") or ""),
                 recorte=_recorte_valido(item.get("recorte")),
                 codigo=codigo,
@@ -5737,6 +5920,7 @@ def dividir_largas(diapositivas: Iterable[Diapositiva], maximo: int) -> list[Dia
                     notas=d.notas if i == 0 else "",
                     pagina=d.pagina,
                     seccion=d.seccion,
+                    figura=d.figura if i == 0 else 0,
                     codigo=d.codigo if i == 0 else "",
                     lenguaje=d.lenguaje if i == 0 else "",
                     tabla=d.tabla if i == 0 else [],
@@ -6643,6 +6827,15 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     hechos: dict[str, Any] = dict(guardado.get("lotes") or {})
     _anunciar_conversion(cfg, info, modo, lotes, hechos)
 
+    tiempos: dict[str, float] = {}
+    marca = time.monotonic()
+
+    def cronometrar(fase: str) -> None:
+        nonlocal marca
+        ahora = time.monotonic()
+        tiempos[fase] = ahora - marca
+        marca = ahora
+
     plan: list[dict[str, Any]] = []
     if cfg.planificar:
         plan = guardado.get("plan") or pedir_plan(cliente, cfg, info, modo, lotes, sistema)
@@ -6650,6 +6843,7 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
         if clave and plan:
             guardado = {**guardado, "plan": plan, "pdf": info.ruta.name}
             escribir_cache(clave, guardado)
+        cronometrar("plan")
 
     for n, (desde, hasta) in enumerate(lotes, 1):
         comprobar_cancelacion(cfg)
@@ -6677,7 +6871,8 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
             )
             contenido = construir_contenido(cfg, modo, desde, hasta, instrucciones)
 
-            log.info("→ %s", etiqueta)
+            gastado = cfg.contador.coste(cfg.modelo) if cfg.contador.llamadas else None
+            log.info("→ %s%s", etiqueta, f" · van {gastado:.2f} $".replace(".", ",") if gastado else "")
             datos = llamar_modelo(
                 cliente,
                 cfg,
@@ -6704,17 +6899,22 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
             "prueba --modo documento con un modelo más capaz."
         )
 
+    cronometrar("lotes")
     _pulir_guion(cliente, cfg, info, modo, guion, lotes)
+    cronometrar("revisión")
 
     # Marco (portada, índice, cierre) con todo el contenido ya a la vista.
     comprobar_cancelacion(cfg)
     guardado = _poner_marco(cliente, cfg, info, guion, sistema, clave, guardado, hechos)
+    cronometrar("marco")
 
     # Las preguntas se piden al final, con el guion entero escrito: así solo
     # preguntan por lo que se ha contado, y no por todo lo que había en el PDF.
     if cfg.preguntas:
         guardado = _poner_preguntas(cliente, cfg, guion, clave, guardado)
+        cronometrar("preguntas")
 
+    log.info("Tiempos: %s", " · ".join(f"{fase} {s:.1f} s" for fase, s in tiempos.items()))
     return guion
 
 
@@ -6778,6 +6978,7 @@ def _pulir_guion(
 def _repartir_contenido(cfg: Config, guion: Guion, lotes: Sequence[tuple[int, int]]) -> None:
     """Coteja código y tablas, une lo pobre, parte lo que no cabe y marca secciones."""
     ajustar_a_origen(guion.diapositivas, cfg)
+    asignar_figuras(guion.diapositivas, cfg)
     guion.diapositivas = fusionar_pobres(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA, cfg.figuras)
     guion.diapositivas = dividir_largas(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA)
     if len(guion.diapositivas) > cfg.max_diapositivas:
@@ -6788,6 +6989,9 @@ def _repartir_contenido(cfg: Config, guion: Guion, lotes: Sequence[tuple[int, in
     if anadidas:
         log.info("Añado %d diapositiva(s) con código o tablas que no estaban en el guion.", anadidas)
     guion.diapositivas = partir_codigo_y_tablas(guion.diapositivas)
+    sueltas = colocar_huerfanas(guion.diapositivas, cfg, lotes)
+    if sueltas:
+        log.info("Añado %d diapositiva(s) con figuras que no tenían sitio.", sueltas)
     marcar_secciones(guion.diapositivas)
 
 
@@ -6861,6 +7065,7 @@ def construir_contenido(
     """Prepara el mensaje del lote: el PDF recortado o su texto, más instrucciones."""
     assert cfg.pdf is not None
     instrucciones += resumen_de_extractos(cfg.pdf, desde, hasta, cfg.contrasena)
+    instrucciones += resumen_de_figuras(cfg.pdf, desde, hasta, cfg.contrasena)
     if modo == "documento":
         datos = recortar_pdf(cfg.pdf, desde, hasta, cfg.contrasena)
         megas = len(datos) * 4 / 3 / 1_048_576  # el base64 crece un tercio
@@ -8010,6 +8215,10 @@ class ConstructorPptx:
         # misma página, la segunda recibe la siguiente figura, no la misma.
         usadas: set[tuple[int, bytes]] = set()
         repartos = Counter(d.pagina for d in guion.diapositivas if pide_figura(d))
+        asignadas: dict[int, set[int]] = {}
+        for d in guion.diapositivas:
+            if d.figura:
+                asignadas.setdefault(d.pagina, set()).add(d.figura)
         for diapositiva in guion.diapositivas:
             figura = None
             if (
@@ -8025,7 +8234,9 @@ class ConstructorPptx:
                     diapositiva.pagina,
                     self.cfg.contrasena,
                     usadas,
-                    self.cfg.figuras_excluidas,
+                    # La que otra diapositiva tiene asignada no se reparte.
+                    self.cfg.figuras_excluidas
+                    | (set() if diapositiva.figura else asignadas.get(diapositiva.pagina, set())),
                     diapositiva.figura or self.cfg.figuras_elegidas.get(diapositiva.pagina),
                     diapositiva.figura_propia
                     or self.cfg.figuras_propias.get(diapositiva.pagina, ""),
@@ -9584,6 +9795,11 @@ def _opciones_de_extras(g: argparse._ArgumentGroup) -> None:
         help="escribe además un guion de clase en Markdown, con las notas del ponente",
     )
     g.add_argument(
+        "--exportar-pdf",
+        action="store_true",
+        help="exporta además la presentación a PDF (necesita LibreOffice)",
+    )
+    g.add_argument(
         "--resumen",
         action="store_true",
         help="escribe además un resumen en Markdown de lo expuesto, para publicarlo",
@@ -9791,6 +10007,7 @@ def configurar(args: argparse.Namespace) -> Config:
         extras=[
             *(["guion-clase"] if args.guion_de_clase else []),
             *(["resumen"] if args.resumen else []),
+            *(["pdf"] if args.exportar_pdf else []),
         ],
         figuras_propias=_figuras_propias(args.figura),
         plantilla=cargar_plantilla(args.plantilla),
@@ -10212,6 +10429,19 @@ def convertir_carpeta(
 
 
 def _convertir_carpeta_por_lotes(
+    cfg: Config,
+    rutas: Sequence[Path],
+    progreso: Callable[[int, int, Path], None] | None,
+    al_acabar: Callable[[ResultadoDeFichero], None] | None,
+    destino: Path | None = None,
+    figuras_por_pdf: FigurasPorPdf | None = None,
+) -> list[ResultadoDeFichero]:
+    """El modo lote de una carpeta, con su fichero de registro."""
+    with RegistroEnFichero("lote-carpeta"):
+        return _por_lotes(cfg, rutas, progreso, al_acabar, destino, figuras_por_pdf)
+
+
+def _por_lotes(
     cfg: Config,
     rutas: Sequence[Path],
     progreso: Callable[[int, int, Path], None] | None,

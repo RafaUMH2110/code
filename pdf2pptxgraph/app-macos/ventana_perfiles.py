@@ -48,7 +48,7 @@ class PerfilesMixin:
         try:
             self.combo_clave.clear()
             for clave in disponibles:
-                self.combo_clave.addItem(clave.nombre, clave.nombre)
+                self.combo_clave.addItem(aj.nombre_visible(clave.nombre), clave.nombre)
                 self.combo_clave.setItemData(
                     self.combo_clave.count() - 1,
                     f"Sale de {clave.origen}",

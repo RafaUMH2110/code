@@ -10,7 +10,7 @@ import platform
 import subprocess
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import (
     QDesktopServices,
 )
@@ -208,12 +208,43 @@ class AccionesMixin:
 
         from cola import DialogoCola
 
+        if self.dialogo_cola is not None:
+            self.dialogo_cola.close()
         dialogo = DialogoCola(self, Path(carpeta), peticion)
-        # El diálogo solo prepara: al aceptar se cierra y el avance se sigue aquí,
-        # en la barra de estado y en el registro.
-        if not dialogo.exec() or not dialogo.rutas:
+        # Ventana independiente y no modal: con ella abierta se cambian los parámetros,
+        # y la principal puede ponerse delante.
+        dialogo.setWindowFlags(Qt.WindowType.Window)
+        dialogo.setModal(False)
+        dialogo.accepted.connect(lambda: self._convertir_lo_preparado(dialogo))
+        self.dialogo_cola = dialogo
+        # A la derecha de la principal, o hasta donde dé la pantalla, para no taparla.
+        pantalla = self.screen().availableGeometry()
+        dialogo.move(
+            min(self.frameGeometry().right() + 8, pantalla.right() - dialogo.width()),
+            max(pantalla.top(), self.frameGeometry().top()),
+        )
+        dialogo.show()
+
+    def _convertir_lo_preparado(self, dialogo) -> None:
+        """Lanza la cola con los parámetros que haya en la ventana en este momento."""
+        if not dialogo.rutas or self._ocupado():
             return
-        self._arrancar_cola(peticion, dialogo.rutas, Path(carpeta), dialogo.decisiones)
+        try:
+            peticion = self._peticion_base()
+        except ErrorDeUso as exc:
+            QMessageBox.warning(self, "Parámetros", str(exc))
+            dialogo.show()
+            return
+        if not peticion.clave_api:
+            self._avisar_sin_clave()
+            return
+        peticion.pdf = None
+        peticion.salida = None
+        peticion.tarea = "convertir"
+        peticion.modo_lote = dialogo.casilla_lote.isChecked()
+        if dialogo.decisiones:  # quien decide sobre figuras las quiere
+            peticion.figuras = True
+        self._arrancar_cola(peticion, dialogo.rutas, dialogo.carpeta, dialogo.decisiones)
 
     def vaciar_cache(self) -> None:
         """Borra lo guardado de conversiones anteriores y lo leído de las ecuaciones."""
@@ -315,6 +346,22 @@ class AccionesMixin:
             return False
         self.abrir_asistente()
         return True
+
+    def exportar_resultado_a_pdf(self) -> None:
+        """La última presentación generada, como PDF a su lado (con LibreOffice)."""
+        if self.ultima_salida is None or not self.ultima_salida.is_file():
+            QMessageBox.information(self, "Exportar a PDF", "Todavía no hay ninguna presentación generada.")
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            pdf = nucleo.exportar_a_pdf(self.ultima_salida)
+        except (ErrorDeUso, OSError) as exc:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Exportar a PDF", str(exc))
+            return
+        QApplication.restoreOverrideCursor()
+        self._al_registrar(f"✓ PDF: {pdf}")
+        self.statusBar().showMessage(f"Exportado {pdf.name}", 8000)
 
     def abrir_registros(self) -> None:
         """La carpeta con el registro de cada conversión."""
