@@ -240,9 +240,10 @@ Estado a 2026-12-09. Los PR están **apilados** (uno depende del anterior):
 | PR | Rama | Base | Qué trae |
 |---|---|---|---|
 | #111 | `fix/pdf2pptxgraph-maximo-automatico` | `main` | Máx. diapositivas «Automático» aparece y se guarda bien |
-| #112 | `refactor/pdf2pptxgraph-motor-paquete` | #111 | El motor pasa a ser un paquete con una sola copia |
+| #112 | `refactor/pdf2pptxgraph-motor-paquete` | #111 | El motor pasa a ser un paquete con una sola copia (llegó a `main` con el #116) |
 | #113 | `feat/pdf2pptxgraph-dmg` | `main` | Ventana del `.dmg` rediseñada |
-| #114 | `feat/pdf2pptxgraph-figuras-multiples` | #112 | Hasta tres figuras por diapositiva |
+| #114 | `feat/pdf2pptxgraph-figuras-multiples` | #112 | Hasta tres figuras por diapositiva (llegó a `main` con el #116) |
+| #116 | `feat/pdf2pptxgraph-figuras-multiples` | `main` | #112 y #114 juntos; ya fusionado |
 
 ### 5.1 Qué significa «apilado»
 
@@ -250,6 +251,8 @@ Estado a 2026-12-09. Los PR están **apilados** (uno depende del anterior):
 
 - Si pruebas `#114` estás probando también `#111` y `#112`.
 - **Orden de fusión: #111 → #112 → #114.** `#113` es independiente y puede ir en cualquier momento.
+- **Antes de fusionar un PR apilado, cambia su base a `main`** (botón *Edit* junto al título del PR, campo *base*). Si no, se fusiona en la rama de debajo y su contenido **no llega a `main`**: pasó con #112 y #114 (hubo que abrir el #116). Con la base en `main`, además, el PR muestra solo sus commits propios una vez fusionado el anterior.
+- Si ya has fusionado uno en la rama equivocada, no pasa nada: la rama sigue teniendo todo; se abre un PR nuevo de esa rama a `main`.
 - Al fusionar #111 y **borrar su rama** (botón «Delete branch»), GitHub cambia solo la base de #112 a `main`. Haz lo mismo con #112 → #114. Si no lo hiciera, edita la base en el PR (botón *Edit* junto al título).
 
 ### 5.2 Cómo probar el apilado entero con una sola rama
