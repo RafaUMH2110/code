@@ -185,6 +185,9 @@ IDIOMA: str = "español"
 PUBLICO: str = "alumnado universitario"
 TONO: str = "docente, claro y concreto"
 MAX_DIAPOSITIVAS: int = 30  # sin contar portada, índice y cierre
+# Con el máximo en 0 (automático) el tope sale de las páginas: holgado, para no recortar.
+DIAPOSITIVAS_POR_PAGINA_AUTO: int = 3
+MINIMO_AUTOMATICO: int = 12
 MAX_PUNTOS_POR_DIAPOSITIVA: int = 6  # si el modelo se pasa, se parte en dos
 INCLUIR_NOTAS: bool = True  # notas del ponente en cada diapositiva
 INCLUIR_INDICE: bool = True
@@ -4701,7 +4704,7 @@ def tramos_del_plan(lotes: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
 
 def _cupo_del_tramo(cfg: Config, desde: int, hasta: int, lotes: Sequence[tuple[int, int]]) -> int:
     total = lotes[-1][1] - lotes[0][0] + 1
-    return max(2, round(cfg.max_diapositivas * (hasta - desde + 1) / total))
+    return max(2, round(tope_de(cfg) * (hasta - desde + 1) / total))
 
 
 def pedir_plan(
@@ -5401,7 +5404,7 @@ def repescar_paginas(
     recuperadas = 0
     for desde, hasta in tramos:
         comprobar_cancelacion(cfg)
-        if len(guion.diapositivas) >= cfg.max_diapositivas:
+        if len(guion.diapositivas) >= tope_de(cfg):
             break
         etiqueta = f"repesca (págs. {desde}-{hasta})"
         cupo = max(1, min(4, hasta - desde + 1))
@@ -5716,8 +5719,10 @@ def estimar_tokens(cfg: Config, info: InfoPdf, modo: str) -> Estimacion:
 
     # El cupo por lote es el mismo reparto que hace `generar_guion`, y el
     # modelo rara vez lo agota: se cuenta entero porque es el techo razonable.
-    cupo = max(2, math.ceil(cfg.max_diapositivas / len(lotes)))
-    diapositivas = min(cfg.max_diapositivas, cupo * len(lotes))
+    # En automático el tope es holgado: se cuentan dos por página.
+    tope = cfg.max_diapositivas or max(MINIMO_AUTOMATICO, 2 * sum(h - d + 1 for d, h in lotes))
+    cupo = max(2, math.ceil(tope / len(lotes)))
+    diapositivas = min(tope, cupo * len(lotes))
     salida = min(diapositivas * TOKENS_POR_DIAPOSITIVA, cfg.max_tokens * len(lotes))
 
     if cfg.planificar:
@@ -5762,6 +5767,22 @@ class PrevisionDiapositivas:
         return f"~{self.probable} diapositivas ({self.minimo}–{self.maximo})"
 
 
+def tope_de(cfg: Config, paginas: int | None = None) -> int:
+    """
+    El máximo de diapositivas de contenido que rige: el fijado o, con 0
+    («automático»), uno proporcional a las páginas que se convierten.
+    """
+    if cfg.max_diapositivas > 0:
+        return cfg.max_diapositivas
+    if paginas is None:
+        if cfg.paginas:
+            paginas = cfg.paginas[1] - cfg.paginas[0] + 1
+        else:
+            assert cfg.pdf is not None
+            paginas = len(abrir_pdf(cfg.pdf, cfg.contrasena).pages)
+    return max(MINIMO_AUTOMATICO, paginas * DIAPOSITIVAS_POR_PAGINA_AUTO)
+
+
 def prever_diapositivas(
     cfg: Config, info: InfoPdf, apuntes: Sequence[Apunte] = ()
 ) -> PrevisionDiapositivas:
@@ -5797,8 +5818,10 @@ def prever_diapositivas(
     esperado = max(1, round(paginas * ritmo))
     alto = max(esperado, round(esperado * HORQUILLA_DIAPOSITIVAS[1]))
     bajo = max(1, round(esperado * HORQUILLA_DIAPOSITIVAS[0]))
-    tope = cfg.max_diapositivas
-    recortado = alto > tope
+    tope = tope_de(cfg, paginas)
+    recortado = cfg.max_diapositivas > 0 and alto > tope
+    if not cfg.max_diapositivas:
+        tope = max(tope, alto)
     sugerido = alto if recortado else 0
     return PrevisionDiapositivas(
         minimo=min(bajo, tope) + extras,
@@ -6099,6 +6122,63 @@ def avisos_del_guion(guion: Guion) -> list[tuple[int, str, list[str]]]:
     ]
 
 
+def diapositivas_repetidas(diapositivas: Sequence[Diapositiva]) -> list[tuple[int, int]]:
+    """Parejas de diapositivas de contenido que dicen casi lo mismo (números desde 1)."""
+    textos: list[tuple[int, set[str]]] = []
+    for numero, d in enumerate(diapositivas, 1):
+        if d.tipo != "contenido" or d.codigo or d.tabla:
+            continue
+        palabras = set(re.findall(r"\w{3,}", " ".join(p.texto for p in d.puntos).lower()))
+        if len(palabras) >= 8:  # con cuatro palabras, parecerse no dice nada
+            textos.append((numero, palabras))
+    return [
+        (a, b)
+        for i, (a, unas) in enumerate(textos)
+        for b, otras in textos[i + 1 :]
+        if len(unas & otras) / len(unas | otras) >= 0.8
+    ]
+
+
+def contraste(uno: str, otro: str) -> float:
+    """Relación de contraste WCAG entre dos colores en hexadecimal (de 1 a 21)."""
+
+    def luz(color: str) -> float:
+        canales = (int(color[i : i + 2], 16) / 255 for i in (0, 2, 4))
+        r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in canales)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    claro, oscuro = sorted((luz(uno), luz(otro)), reverse=True)
+    return (claro + 0.05) / (oscuro + 0.05)
+
+
+def revisar_accesibilidad(guion: Guion, plantilla: Plantilla) -> list[str]:
+    """Lo que dificulta leer o recorrer la presentación: títulos y colores."""
+    avisos = []
+    contenido = [(n, d) for n, d in enumerate(guion.diapositivas, 1) if d.tipo != "seccion"]
+    sin_titulo = [n for n, d in contenido if not d.titulo.strip()]
+    if sin_titulo:
+        avisos.append("sin título: " + ", ".join(map(str, sin_titulo)))
+    titulos: dict[str, list[int]] = {}
+    for n, d in contenido:
+        if d.titulo.strip():
+            titulos.setdefault(d.titulo.strip().lower(), []).append(n)
+    iguales = [" y ".join(map(str, ns)) for ns in titulos.values() if len(ns) > 1]
+    if iguales:
+        avisos.append("con el mismo título (no se distinguen en el índice): " + "; ".join(iguales))
+    # (texto, fondo, mínimo, qué es): 4,5 para letra normal y 3 para la grande.
+    for texto, fondo, minimo, que in (
+        ("texto", "fondo", 4.5, "el texto"),
+        ("texto_suave", "fondo", 4.5, "el texto secundario"),
+        ("principal", "fondo", 3.0, "los títulos"),
+        ("texto_sobre_oscuro", "principal", 4.5, "el texto sobre fondo oscuro"),
+    ):
+        razon = contraste(plantilla.color(texto), plantilla.color(fondo))
+        if razon < minimo:
+            cifra = f"{razon:.1f}".replace(".", ",")
+            avisos.append(f"poco contraste en {que} de la plantilla ({cifra}:1)")
+    return avisos
+
+
 def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tuple[int, int]]) -> None:
     """
     Avisa de lo que el guion se ha dejado por el camino.
@@ -6109,6 +6189,15 @@ def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tupl
     """
     if not lotes:
         return
+    repetidas = diapositivas_repetidas(guion.diapositivas)
+    if repetidas:
+        log.warning(
+            "⚠ Diapositivas que parecen repetidas: %s",
+            "; ".join(f"{a} y {b}" for a, b in repetidas[:6]),
+        )
+    accesibilidad = revisar_accesibilidad(guion, cfg.plantilla)
+    if accesibilidad:
+        log.warning("⚠ Accesibilidad:\n%s", "\n".join(f"   {a}" for a in accesibilidad))
     pedidas = {p for desde, hasta in lotes for p in range(desde, hasta + 1)}
     cubiertas = {d.pagina for d in guion.diapositivas if d.pagina}
     sin_cubrir = sorted(pedidas - cubiertas)
@@ -6384,7 +6473,7 @@ def _preparar_trabajos(cfg: Config, rutas: Sequence[Path]) -> list[_EnCurso]:
                     info=info,
                     modo=modo,
                     lotes=lotes,
-                    cupo=max(2, math.ceil(cfg.max_diapositivas / len(lotes))),
+                    cupo=max(2, math.ceil(tope_de(suyo) / len(lotes))),
                     guion=Guion(origen=ruta.name),
                     indice_bloques=bloques_del_pdf(ruta, cfg.contrasena) if cfg.bloques else [],
                     clave=clave,
@@ -6447,7 +6536,7 @@ def _ronda_de_contenido(
     for numero, trabajo in enumerate(enCurso):
         if k >= len(trabajo.lotes) or trabajo.error:
             continue
-        if len(trabajo.guion.diapositivas) >= cfg.max_diapositivas:
+        if len(trabajo.guion.diapositivas) >= tope_de(replace(cfg, pdf=trabajo.ruta)):
             continue
         desde, hasta = trabajo.lotes[k]
         apartado = f"{desde}-{hasta}"
@@ -6818,7 +6907,7 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     """Recorre el PDF por lotes y devuelve el guion completo."""
     assert cfg.pdf is not None
     lotes = partir_en_lotes(info.paginas, cfg.paginas_por_lote, cfg.paginas)
-    cupo = max(2, math.ceil(cfg.max_diapositivas / len(lotes)))
+    cupo = max(2, math.ceil(tope_de(cfg) / len(lotes)))
     sistema = prompt_sistema(cfg)
     guion = Guion(origen=info.ruta.name)
     # Las páginas de cada bloque salen de los marcadores del PDF, si los trae:
@@ -6855,8 +6944,8 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     for n, (desde, hasta) in enumerate(lotes, 1):
         comprobar_cancelacion(cfg)
         etiqueta = f"lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
-        if len(guion.diapositivas) >= cfg.max_diapositivas:
-            log.info("Alcanzado el máximo de %d diapositivas; dejo el resto del PDF.", cfg.max_diapositivas)
+        if len(guion.diapositivas) >= tope_de(cfg):
+            log.info("Alcanzado el máximo de %d diapositivas; dejo el resto del PDF.", tope_de(cfg))
             break
 
         apartado = f"{desde}-{hasta}"
@@ -6988,9 +7077,10 @@ def _repartir_contenido(cfg: Config, guion: Guion, lotes: Sequence[tuple[int, in
     asignar_figuras(guion.diapositivas, cfg)
     guion.diapositivas = fusionar_pobres(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA, cfg.figuras)
     guion.diapositivas = dividir_largas(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA)
-    if len(guion.diapositivas) > cfg.max_diapositivas:
-        log.info("Recorto de %d a %d diapositivas.", len(guion.diapositivas), cfg.max_diapositivas)
-        guion.diapositivas = guion.diapositivas[: cfg.max_diapositivas]
+    tope = tope_de(cfg)
+    if len(guion.diapositivas) > tope:
+        log.info("Recorto de %d a %d diapositivas.", len(guion.diapositivas), tope)
+        guion.diapositivas = guion.diapositivas[:tope]
     # El código y las tablas del PDF no se pierden, aunque se pase del máximo.
     anadidas = anadir_lo_que_falta(guion.diapositivas, cfg, lotes)
     if anadidas:
@@ -9733,7 +9823,7 @@ def _opciones_de_lectura(parser: argparse.ArgumentParser) -> None:
 def _opciones_de_contenido(g: argparse._ArgumentGroup) -> None:
     """Qué lleva la presentación: idioma, público, tono, partes y figuras."""
     g.add_argument(
-        "--max-diapositivas", type=int, default=MAX_DIAPOSITIVAS, help=f"sin portada ni cierre ({MAX_DIAPOSITIVAS})"
+        "--max-diapositivas", type=int, default=MAX_DIAPOSITIVAS, help=f"sin portada ni cierre; 0 = automático ({MAX_DIAPOSITIVAS})"
     )
     g.add_argument("--idioma", default=IDIOMA, help=f"idioma de la presentación ({IDIOMA})")
     g.add_argument("--publico", default=PUBLICO, help=f"a quién va dirigida ({PUBLICO})")
@@ -10042,8 +10132,8 @@ def configurar(args: argparse.Namespace) -> Config:
         raise ErrorDeUso("--max-tokens debe ser al menos 1000.")
     if cfg.paginas_por_lote < 1:
         raise ErrorDeUso("--paginas-por-lote debe ser 1 o más.")
-    if cfg.max_diapositivas < 1:
-        raise ErrorDeUso("--max-diapositivas debe ser 1 o más.")
+    if cfg.max_diapositivas < 0:
+        raise ErrorDeUso("--max-diapositivas debe ser 1 o más, o 0 para automático.")
     if cfg.color and not re.fullmatch(r"#?[0-9A-Fa-f]{6}", cfg.color):
         raise ErrorDeUso(f"--color debe ser un hexadecimal de 6 dígitos, no {cfg.color!r}.")
 

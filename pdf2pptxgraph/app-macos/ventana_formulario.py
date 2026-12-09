@@ -536,9 +536,13 @@ class FormularioMixin:
         formulario.addRow("Páginas por lote:", self.spin_lote)
 
         self.spin_diapositivas = QSpinBox()
-        self.spin_diapositivas.setRange(1, 200)
+        self.spin_diapositivas.setRange(0, 200)
+        self.spin_diapositivas.setSpecialValueText("Automático")  # el 0
         self.spin_diapositivas.setMinimumWidth(ANCHO_CORTO)
-        self.spin_diapositivas.setToolTip("Sin contar portada, índice ni cierre")
+        self.spin_diapositivas.setToolTip(
+            "Sin contar portada, índice ni cierre.\n"
+            "«Automático» (bájalo hasta el final) lo ajusta a cada PDF y no recorta."
+        )
         formulario.addRow("Máx. diapositivas:", self.spin_diapositivas)
 
         self._form_modelo = formulario

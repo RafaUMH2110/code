@@ -49,7 +49,7 @@ POR_DEFECTO: dict[str, Any] = {
     "max_tokens": MAX_TOKENS,
     "modo": "auto",
     "paginas_por_lote": 12,
-    "max_diapositivas": 30,
+    "max_diapositivas": 0,  # automático
     "idioma": "español",
     "publico": "alumnado universitario",
     "tono": "docente, claro y concreto",

@@ -1041,3 +1041,11 @@ En el registro, **Inicio** y **Fin** van resaltados y las cifras de coste, en ro
 La ventana de la carpeta es independiente: se abre a un lado y puedes poner la principal delante.
 
 Si una página tiene más figuras que diapositivas, las que sobran reciben una diapositiva propia.
+
+## Máximo automático y revisión
+
+- **Máx. diapositivas → Automático** (o `--max-diapositivas 0`): el tope se ajusta a cada PDF
+  (tres por página, mínimo 12) y no recorta.
+- Al terminar se avisa de **diapositivas que parecen repetidas** y de **accesibilidad**:
+  diapositivas sin título o con el mismo, y colores de la plantilla con poco contraste.
+  Solo avisa; no cambia nada.
