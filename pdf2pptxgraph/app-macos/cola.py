@@ -63,6 +63,7 @@ class PuenteCola(logging.Handler):
         try:
             texto = self.format(registro)
         except Exception:  # noqa: BLE001 - un fallo al formatear no debe parar nada
+            self.handleError(registro)  # lo anota en stderr, como hace `logging`; no relanza
             return
         for linea in texto.splitlines():
             self.trabajador.registro.emit(linea)
