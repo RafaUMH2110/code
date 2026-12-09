@@ -189,7 +189,10 @@ Y cuatro casillas:
 - **Llevar las figuras del PDF a las diapositivas** — busca esquemas, gráficas,
   tablas y fotos en la página de origen de cada diapositiva y lleva la mejor.
   Descarta logotipos, cabeceras y párrafos enmarcados, y no repite la misma
-  figura dos veces.
+  figura dos veces. Si el modelo pide varias de la misma página para una
+  diapositiva (por ejemplo «antes y después»), llevan hasta **tres** figuras,
+  colocadas en fila o en columna según la forma del hueco, sin pisarse; en el
+  JSON del guion van en `figuras_extra`.
   - **Dejar un hueco en vez de la imagen** (debajo, solo activa con la anterior)
     — marca dónde iría cada figura con un recuadro de su forma y la página de la
     que sale, para pegarla tú a mano. La maqueta queda igual.

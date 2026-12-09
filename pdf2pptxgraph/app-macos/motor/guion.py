@@ -184,6 +184,7 @@ def rehacer_diapositiva(
     rehecha.seccion = diapositiva.seccion
     rehecha.sin_figura = diapositiva.sin_figura
     rehecha.figura = diapositiva.figura
+    rehecha.figuras_extra = list(diapositiva.figuras_extra)
     ajustar_a_origen([rehecha], cfg)
     return rehecha
 

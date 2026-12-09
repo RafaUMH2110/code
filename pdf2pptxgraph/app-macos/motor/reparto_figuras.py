@@ -8,6 +8,9 @@ import re
 from pathlib import Path
 from typing import Sequence
 
+from .configuracion import (
+    MAX_FIGURAS_POR_DIAPOSITIVA,
+)
 from .datos import (
     Config,
     Diapositiva,
@@ -59,8 +62,11 @@ def resumen_de_figuras(ruta: Path, desde: int, hasta: int, contrasena: str | Non
         return ""
     return (
         "\n\nFIGURAS DE ESTAS PÁGINAS, numeradas en orden de lectura. En «figura_id» pon la "
-        "que ilustra cada diapositiva de contenido, y en «pagina» su página. No repitas "
-        "ninguna y procura que no quede sin usar la que enseñe algo:\n" + "\n".join(lineas)
+        "que ilustra cada diapositiva de contenido, y en «pagina» su página. Si dos o tres "
+        "figuras de la misma página se explican juntas (un antes y un después, las partes de "
+        "un mismo esquema), ponlas en la misma diapositiva separadas por comas («F9.1, F9.2»); "
+        "si no, una por diapositiva. No repitas ninguna y procura que no quede sin usar la que "
+        "enseñe algo:\n" + "\n".join(lineas)
     )
 
 
@@ -75,19 +81,24 @@ def asignar_figuras(diapositivas: Sequence[Diapositiva], cfg: Config) -> None:
     catalogo: dict[int, dict[str, Figura]] = {}
     dadas: set[str] = set()
     for d in diapositivas:
-        hallado = re.fullmatch(r"F(\d+)\.\d+", d.figura_id)
-        if not hallado or d.tipo != "contenido" or d.codigo or d.tabla or d.sin_figura:
+        pedidas = re.findall(r"F\d+\.\d+", d.figura_id)
+        if not pedidas or d.tipo != "contenido" or d.codigo or d.tabla or d.sin_figura:
             continue
-        pagina = int(hallado.group(1))
+        # Todas de la página de la primera, y como mucho tres por diapositiva.
+        pagina = int(pedidas[0][1:].split(".")[0])
+        pedidas = [p for p in dict.fromkeys(pedidas) if int(p[1:].split(".")[0]) == pagina][:MAX_FIGURAS_POR_DIAPOSITIVA]
         if pagina not in catalogo:
             catalogo[pagina] = figuras_numeradas(cfg.pdf, pagina, pagina, cfg.contrasena)
-        figura = catalogo[pagina].get(d.figura_id)
-        if figura is None or d.figura_id in dadas:
-            continue
         if pagina in cfg.figuras_elegidas or pagina in cfg.figuras_propias:
             continue
-        d.figura, d.pagina = figura.huella, pagina
-        dadas.add(d.figura_id)
+        huellas = []
+        for clave in pedidas:
+            figura = catalogo[pagina].get(clave)
+            if figura is not None and clave not in dadas:
+                huellas.append(figura.huella)
+                dadas.add(clave)
+        if huellas:
+            d.figura, d.figuras_extra, d.pagina = huellas[0], huellas[1:], pagina
 
 
 def colocar_huerfanas(
@@ -103,7 +114,7 @@ def colocar_huerfanas(
     """
     if not (cfg.figuras and cfg.pdf):
         return 0
-    puestas = [d.figura for d in diapositivas if d.figura]
+    puestas = [h for d in diapositivas for h in (d.figura, *d.figuras_extra) if h]
     anadidas = 0
     for desde, hasta in lotes:
         por_pagina: dict[int, list[Figura]] = {}
