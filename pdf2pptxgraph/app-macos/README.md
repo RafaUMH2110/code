@@ -97,7 +97,10 @@ app-macos/
 │   ├── configuracion.py, datos.py, claves.py, plantillas.py, perfiles.py, historial.py…
 │   ├── pdf_origen.py, figuras_*.py, extractos.py ← leer el PDF y buscar figuras, tablas y código
 │   ├── redaccion.py, guion.py, lotes.py, cache.py, cliente.py ← el modelo: prompts, lotes, caché
-│   ├── constructor.py, texto_pptx.py, ecuaciones.py, copia_pptx.py ← escribir el .pptx
+│   ├── constructor.py ← monta y guarda el .pptx; ConstructorPptx hereda de los módulos de abajo
+│   ├── constructor_dibujo.py, constructor_figuras.py ← primitivas de dibujo y colocación de figuras
+│   ├── diapositiva_portada.py, _seccion, _contenido, _codigo_tabla, _columnas, _cita ← un módulo por tipo de diapositiva
+│   ├── texto_pptx.py, ecuaciones.py, copia_pptx.py ← texto con formato, ecuaciones, copia del .pptx
 │   ├── terminal.py, argumentos.py, ejecucion.py ← la línea de órdenes
 │   ├── __init__.py                 ← reexporta lo que usa la app
 │   ├── plantillas_pptx/             ← respaldo de las plantillas XML de python-pptx (ver su LEEME)
