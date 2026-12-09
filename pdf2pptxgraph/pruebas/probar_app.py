@@ -2774,7 +2774,8 @@ def _revisar_crear_dmg() -> None:
     codigo, salida, registro = lanzar(DMG_SENCILLO="")
     comprobar(codigo == 0 and "decorada" in salida, f"con dmgbuild, decora la ventana ({codigo}: {salida[-100:]})")
     comprobar("dmgbuild -s dmg_ajustes.py" in registro and "app=dist/PDF2PPTXGraph.app" in registro
-              and "fondo=dist/.dmg-fondo/fondo.png" in registro,
+              and ("fondo=dist/.dmg-fondo/fondo.png" in registro
+                   or "fondo=dist/.dmg-fondo/fondo.tiff" in registro),  # en macOS, con tiffutil, sale el TIFF Retina
               "le pasa los ajustes, la app y el fondo")
     comprobar("diskutil image create" not in registro, "y no crea además el sencillo")
     comprobar(not (base / "dist" / ".dmg-fondo").exists(), "ni deja el fondo por medio")
