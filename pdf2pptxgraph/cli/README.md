@@ -32,6 +32,12 @@ pip install -r requirements.txt
 cp .env.example .env               # y pega tu clave dentro
 ```
 
+> **Qué es esta carpeta.** `pdf_a_pptx.py` es solo el **lanzador** de la línea de órdenes: el
+> motor es el paquete [`app-macos/motor/`](../app-macos/motor/), que es su única copia y
+> también usa la app de escritorio. Por eso hay que tener `pdf2pptxgraph/app-macos/` junto a
+> `cli/` (no se puede copiar el script suelto a otro sitio). Las plantillas y los perfiles
+> viven en `app-macos/motor/plantillas/`.
+
 La clave de API se obtiene en [console.anthropic.com](https://console.anthropic.com) → *API
 Keys*. Es **de pago por uso**: hay que tener saldo en la cuenta (la suscripción a Claude es
 otro producto y no sirve). El script lee `ANTHROPIC_API_KEY` del entorno o del `.env`, que
@@ -135,7 +141,7 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--sin-verificar` | — | No contrasta las cifras y las siglas del guion con el PDF |
 | `-v`, `--verbose` | — | Registro detallado |
 
-Los valores por defecto están **al principio del script**, en el bloque de configuración,
+Los valores por defecto están **al principio de `app-macos/motor/configuracion.py`**, en el bloque de configuración,
 junto con la autoría del pie, la tipografía, los colores y los límites de reintentos.
 
 ### Sobre `temperature` y `top_p`
@@ -245,7 +251,7 @@ python pdf_a_pptx.py apunte.pdf --plantilla umh-azul
 python pdf_a_pptx.py --crear-plantilla presentacion.pptx --nombre-plantilla mi-estilo
 ```
 
-Las que vienen en `plantillas/`:
+Las que vienen en `app-macos/motor/plantillas/`:
 
 | Plantilla | Aspecto |
 |---|---|
@@ -260,11 +266,11 @@ Las que vienen en `plantillas/`:
 | `lavanda-suave` | Diapositivas de contenido con fondo violeta `E4DEF3` (no blanco), títulos en Constantia (serif), portada y cierre oscuros |
 
 **Dónde viven.** El script busca primero en `DIR_PLANTILLAS`
-(`/Users/rafa/Programas/tmp/plantillas_pptx`) y después en la carpeta `plantillas/` que hay
-junto al script, así que funciona igual en otro equipo. Las presentaciones generadas van a
+(`/Users/rafa/Programas/tmp/plantillas_pptx`) y después en la carpeta `plantillas/` del propio
+motor (`app-macos/motor/plantillas/`), así que funciona igual en otro equipo. Las presentaciones generadas van a
 `DIR_SALIDAS` (`/Users/rafa/Programas/tmp/salidas_pptx`) cuando `-o` es un nombre suelto;
 si se indica una ruta con carpeta, se respeta, y si esa carpeta no se puede crear, el
-`.pptx` se escribe junto al PDF. Las dos rutas están al principio del script.
+`.pptx` se escribe junto al PDF. Las dos rutas están al principio de `app-macos/motor/configuracion.py`.
 
 **Crear una a partir de una presentación tuya.** `--crear-plantilla` mira los colores,
 tipografías y tamaños más repetidos y reparte los papeles: el color de los fondos oscuros

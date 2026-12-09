@@ -1016,7 +1016,10 @@ def prueba_coste_limites_y_perfiles() -> None:
     import tempfile
     with tempfile.TemporaryDirectory() as temporal:
         previa = app.DIR_PLANTILLAS
+        local_previa = app.DIR_PLANTILLAS_LOCAL
         app.DIR_PLANTILLAS = Path(temporal)
+        # El motor trae un perfil de ejemplo en su carpeta: aquí se parte de cero.
+        app.DIR_PLANTILLAS_LOCAL = Path(temporal) / "sin-nada"
         try:
             perfil = app.Perfil(
                 nombre="Primero de carrera", publico="alumnos de primero, sin base previa",
@@ -1064,6 +1067,7 @@ def prueba_coste_limites_y_perfiles() -> None:
                 comprobar("Disponibles" in str(exc), "avisa y enumera los disponibles si no existe")
         finally:
             app.DIR_PLANTILLAS = previa
+            app.DIR_PLANTILLAS_LOCAL = local_previa
 
 
 def prueba_huecos_de_figura() -> None:
@@ -2991,7 +2995,7 @@ def prueba_scripts_de_construccion() -> None:
     import subprocess
 
     print("\n27) Scripts de construcción: variables seguidas de texto no ASCII")
-    carpeta = Path(app.__file__).resolve().parent.parent / "app-macos"
+    carpeta = PROYECTO.parent / "app-macos"
     scripts = sorted(carpeta.glob("*.sh"))
     comprobar({p.name for p in scripts} >= {"construir_app.sh", "crear_dmg.sh", "ejecutar.sh"},
               f"se revisan los scripts ({[p.name for p in scripts]})")
@@ -3377,6 +3381,74 @@ def prueba_figuras_del_modelo() -> None:
     comprobar(constructor.figuras_puestas == 3, f"y no se queda ninguna fuera ({constructor.figuras_puestas})")
 
 
+def prueba_varias_figuras() -> None:
+    """Una diapositiva puede llevar dos o tres figuras: se piden, se guardan y se colocan."""
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    print("\n38 bis 2) Varias figuras en una diapositiva")
+
+    def cabe(celdas, ancho, alto):
+        return all(x >= -1e-9 and y >= -1e-9 and x + w <= ancho + 1e-9 and y + h <= alto + 1e-9
+                   for x, y, w, h in celdas)
+
+    _, celdas = app.disposicion_de_figuras([1.0, 1.0], 10, 4)
+    comprobar(cabe(celdas, 10, 4) and celdas[0][0] + celdas[0][2] <= celdas[1][0],
+              "dos cuadradas en un sitio ancho van en fila")
+    _, celdas = app.disposicion_de_figuras([2.0, 2.0], 4, 10)
+    comprobar(cabe(celdas, 4, 10) and celdas[0][1] + celdas[0][3] <= celdas[1][1],
+              "dos altas en un sitio alto van en columna")
+    area, celdas = app.disposicion_de_figuras([0.5], 8, 6)
+    comprobar(abs(area - 8 * 4) < 1e-9 and cabe(celdas, 8, 6), "una sola: lo más grande que quepa")
+    _, celdas = app.disposicion_de_figuras([0.75, 1.0, 0.5], 9, 5)
+    comprobar(len(celdas) == 3 and cabe(celdas, 9, 5), "tres caben en el rectángulo")
+
+    pdf = ENTRADAS / "referencia.pdf"
+    catalogo = app.figuras_numeradas(pdf, 1, 3)
+    cfg = app.Config(pdf=pdf, figuras=True, plantilla=app.cargar_plantilla(""))
+    diapositivas = app.convertir_diapositivas([
+        {"titulo": "Antes y después", "pagina": 1, "figura_id": "[F1.1], F1.2, F1.1, F3.1", "puntos": ["x"]},
+        {"titulo": "Solo figuras", "pagina": 1, "figura_id": "F1.1, F1.2", "puntos": []},
+    ])
+    app.asignar_figuras(diapositivas, cfg)
+    primera, segunda = diapositivas
+    comprobar(primera.figura == catalogo["F1.1"].huella and primera.figuras_extra == [catalogo["F1.2"].huella],
+              "pide dos de la misma página, sin repetir ni mezclar páginas")
+    comprobar(segunda.figura == 0 and segunda.figuras_extra == [], "y cada figura va a una sola diapositiva")
+
+    guion = app.Guion(titulo="t", diapositivas=[primera])
+    vuelta = app.json_a_guion(app.guion_a_json(guion)).diapositivas[0]
+    comprobar(vuelta.figuras_extra == primera.figuras_extra, "las extra viajan en el JSON del guion")
+    comprobar(app.json_a_guion(app.guion_a_json(app.Guion(titulo="t", diapositivas=[
+        app.Diapositiva(titulo="u", figura=5)]))).diapositivas[0].figuras_extra == [],
+              "y sin ellas no se escribe nada")
+
+    def imagenes(constructor, titulo):
+        for diapositiva in constructor.presentacion.slides:
+            if any(f.has_text_frame and titulo in f.text_frame.text for f in diapositiva.shapes):
+                return [f for f in diapositiva.shapes if f.shape_type == MSO_SHAPE_TYPE.PICTURE]
+        return []
+
+    constructor = app.ConstructorPptx(cfg)
+    constructor.construir(app.Guion(titulo="t", diapositivas=[primera]))
+    fotos = imagenes(constructor, "Antes y después")
+    comprobar(constructor.figuras_puestas == 2 and len(fotos) == 2, f"se colocan las dos ({len(fotos)})")
+    a, b = fotos
+    separadas = a.left + a.width <= b.left or b.left + b.width <= a.left \
+        or a.top + a.height <= b.top or b.top + b.height <= a.top
+    ancho_diapositiva = constructor.presentacion.slide_width
+    comprobar(separadas and all(f.left >= 0 and f.left + f.width <= ancho_diapositiva for f in fotos),
+              "sin pisarse y dentro de la diapositiva")
+    sin_texto = app.Diapositiva(titulo="Solo figuras", pagina=1, figura=primera.figura,
+                                figuras_extra=list(primera.figuras_extra))
+    constructor = app.ConstructorPptx(cfg)
+    constructor.construir(app.Guion(titulo="t", diapositivas=[sin_texto]))
+    comprobar(len(imagenes(constructor, "Solo figuras")) == 2, "también sin texto")
+    hueco = app.Config(pdf=pdf, figuras=True, figuras_hueco=True, plantilla=app.cargar_plantilla(""))
+    constructor = app.ConstructorPptx(hueco)
+    constructor.construir(app.Guion(titulo="t", diapositivas=[primera]))
+    comprobar(constructor.figuras_puestas == 2, "y en modo hueco, dos huecos")
+
+
 def prueba_maximo_y_revision() -> None:
     """Máximo automático, diapositivas repetidas y accesibilidad."""
     print("\n38 ter) Máximo automático, repetidas y accesibilidad")
@@ -3602,6 +3674,7 @@ if __name__ == "__main__":
     prueba_fase_uno()
     prueba_moodle_y_pdf()
     prueba_figuras_del_modelo()
+    prueba_varias_figuras()
     prueba_maximo_y_revision()
     prueba_unir_traducir_comparar()
     prueba_texto_y_modificar()

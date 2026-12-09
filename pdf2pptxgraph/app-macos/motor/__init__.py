@@ -1,19 +1,16 @@
 """
 Motor de conversión PDF → PowerPoint.
 
-`pdf_a_pptx.py` es una **copia** del script de línea de órdenes que está en
-`pdf2pptxgraph/cli/`. La app lleva el suyo para poder abrirse y construirse sola.
-
-Si cambias uno de los dos, replica el cambio en el otro. La tarea de VS Code
-«Comprobar que el motor está al día» compara ambos ficheros y avisa si difieren.
+Es un paquete de módulos pequeños (`configuracion`, `datos`, `figuras_*`, `redaccion`,
+`lotes`, `constructor`…) y **la única copia**: la línea de órdenes de `pdf2pptxgraph/cli/`
+solo es un lanzador que lo importa desde aquí. `pdf_a_pptx.py` es la fachada que reúne
+todos los nombres; ver `docs/GUIA_APP_MACOS.md`, §9.
 """
 
 from __future__ import annotations
 
 from .pdf_a_pptx import (  # noqa: F401 - se reexportan para la app
     AUTORIA,
-    DIR_PLANTILLAS,
-    DIR_SALIDAS,
     EFFORT,
     MAX_TOKENS,
     MODELO,
@@ -57,6 +54,7 @@ from .pdf_a_pptx import (  # noqa: F401 - se reexportan para la app
     registrar_clave,
     resolver_salida,
 )
+from .configuracion import DIR_PLANTILLAS, DIR_SALIDAS  # noqa: F401
 from .pdf_a_pptx import PRECIOS  # noqa: F401 - tarifas, para enseñar el coste
 
 __all__ = [

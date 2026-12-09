@@ -77,7 +77,7 @@ DEFINICIONES: list[dict[str, Any]] = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "ruta": _ruta_param("Fichero a leer, p. ej. «codigo/cli/pdf_a_pptx.py» o «docs/mejoras.md»."),
+                "ruta": _ruta_param("Fichero a leer, p. ej. «codigo/app-macos/motor/guion.py» o «docs/mejoras.md»."),
                 "desde": {"type": "integer", "description": "Primera línea (empieza en 1)."},
                 "hasta": {"type": "integer", "description": "Última línea."},
             },

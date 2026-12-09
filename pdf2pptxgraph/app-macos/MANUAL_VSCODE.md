@@ -74,7 +74,7 @@ la app de macOS, la línea de órdenes, las pruebas y la app de Linux, cada una 
 **Dónde está cada cosa** (ver también [`docs/GUIA_APP_MACOS.md`](docs/GUIA_APP_MACOS.md)):
 
 - **Añadir un parámetro nuevo al formulario:** el widget va en `ventana_formulario.py` (el método `_grupo_…` del panel que toque), su valor por defecto en `ajustes.POR_DEFECTO`, su lectura/escritura en `_cargar_valores`/`_guardar_valores` (`ventana_valores.py`), y su paso al motor en `Peticion` (`trabajador.py`) y en `Trabajador._configuracion`.
-- **Cambiar el comportamiento de la conversión:** eso vive en el motor (`motor/pdf_a_pptx.py`), no en la interfaz. Cámbialo primero en [`pdf2pptxgraph/cli/pdf_a_pptx.py`](../cli/pdf_a_pptx.py) (la versión de línea de órdenes) y luego cópialo aquí — ver la tarea del §4.
+- **Cambiar el comportamiento de la conversión:** eso vive en el motor (el paquete `motor/`, un módulo por tema: `redaccion.py`, `figuras_*.py`, `constructor.py`…), no en la interfaz. Es la única copia: lo que cambies aquí vale también para la línea de órdenes.
 - **Añadir un diálogo:** `dialogos.py`.
 - **Plantillas incorporadas:** `motor/plantillas/*.json`. Se cargan también las de la carpeta configurada en Preferencias (por defecto, `/Users/rafa/Programas/tmp/plantillas_pptx`).
 
@@ -88,7 +88,7 @@ la app de macOS, la línea de órdenes, las pruebas y la app de Linux, cada una 
 |---|---|
 | **PDF2PPTXGraph (app)** | Lanza `main.py`, la app de verdad |
 | **PDF2PPTXGraph (sin pantalla, para probar)** | Igual, con `QT_QPA_PLATFORM=offscreen` (sin ventana visible; útil en CI o sin Mac) |
-| **Motor: pdf_a_pptx.py (línea de órdenes)** | Lanza el motor directamente con `--help`, para probar la copia de `motor/` |
+| **Motor: pdf_a_pptx.py (línea de órdenes)** | Lanza el lanzador `cli/pdf_a_pptx.py` con `--help`; usa el motor de `motor/` |
 
 **Fuera de VS Code:** `./ejecutar.sh` abre la app con ese mismo `.venv` (no crea ni
 instala nada; si falta una dependencia, dice cuál). `./ejecutar.sh --comprobar`
@@ -110,7 +110,7 @@ VS Code con la app empaquetada.
 | **Probar sin pantalla** | Arranca la app con `QT_QPA_PLATFORM=offscreen` |
 | **Revisar el código (ruff + mypy)** | `ruff` busca errores y nombres sin usar; `mypy` revisa los tipos del motor y de la app (necesitan `pip install ruff mypy`; la configuración está en `ruff.toml` y `mypy.ini`). Las mezclas `ventana_*.py` quedan fuera de `mypy` a propósito (ver `mypy.ini`). También corren en GitHub en cada PR |
 | **Ejecutar las pruebas (motor + app)** | Corre `../pruebas/probar.py` y `../pruebas/probar_app.py` con un cliente de API simulado (sin gastar tokens). Necesitan `reportlab` solo la primera vez, para crear los PDF de ejemplo (`pip install reportlab`). En GitHub las lanza solas el flujo `.github/workflows/pdf2pptxgraph.yml` |
-| **Comprobar que el motor está al día** | Compara `motor/pdf_a_pptx.py` con `pdf2pptxgraph/cli/pdf_a_pptx.py` y avisa si han divergido |
+| **Comprobar que el motor carga** | Importa el paquete `motor/` y enseña su versión; falla si falta un módulo o hay una importación rota |
 | **Construir la app (.app con PyInstaller)** | `Cmd+Shift+B`. Ejecuta `construir_app.sh` |
 
 ---
@@ -198,7 +198,7 @@ PERFIL_NOTARIZACION=mi-perfil ./construir_app.sh
 El script firma con *runtime endurecido* (obligatorio para notarizar), envía el `.zip`, espera, **grapa** el resultado en la app y vuelve a empaquetar, para que el otro Mac no necesite conexión al abrirla. Después hace lo mismo con el `.dmg`.
 
 Sin cuenta de desarrollador, la vía honrada es la primera: avisa a quien la reciba de que tendrá que hacer clic derecho → Abrir la primera vez.
-| «Comprobar que el motor está al día» avisa de diferencias | Se editó un lado sin replicar en el otro | Copia los cambios entre `pdf2pptxgraph/cli/pdf_a_pptx.py` y `pdf2pptxgraph/app-macos/motor/pdf_a_pptx.py` |
+| «Comprobar que el motor carga» da un `ImportError` | Un módulo nuevo del paquete no está importado donde se usa, o un nombre cambió de módulo | Mira el módulo que nombra el error; `ruff check motor` encuentra los nombres que faltan |
 | La app se abre con la ventana en blanco en Linux/CI | Falta `QT_QPA_PLATFORM=offscreen` | Normal fuera de macOS: usa la configuración «sin pantalla» para probar |
 
 ---

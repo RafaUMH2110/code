@@ -29,7 +29,7 @@
             "name": "Motor: pdf_a_pptx.py (línea de órdenes)",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/motor/pdf_a_pptx.py",
+            "program": "${workspaceFolder}/../cli/pdf_a_pptx.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "args": [
