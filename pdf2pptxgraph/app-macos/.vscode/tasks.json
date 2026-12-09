@@ -36,9 +36,9 @@
             }
         },
         {
-            "label": "Comprobar que el motor está al día",
+            "label": "Comprobar que el motor carga",
             "type": "shell",
-            "command": "diff -q motor/pdf_a_pptx.py ../cli/pdf_a_pptx.py && echo '✓ El motor coincide con pdf2pptxgraph/pdf_a_pptx.py' || echo '⚠ El motor ha divergido: revisa las diferencias con -u'",
+            "command": "python3 -c \"from motor import pdf_a_pptx as m; print('✓ Motor', m.VERSION)\"",
             "problemMatcher": [],
             "presentation": {
                 "reveal": "always"

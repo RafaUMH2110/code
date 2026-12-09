@@ -18,7 +18,7 @@ if [ ! -x "$APP/PDF2PPTXGraph" ]; then
 fi
 
 # La fecha en la versión hace que apt vea cada reconstrucción como una actualización.
-BASE=$(sed -n 's/^VERSION: Final\[str\] = "\(.*\)"/\1/p' ../app-macos/motor/pdf_a_pptx.py)
+BASE=$(sed -n 's/^VERSION: Final\[str\] = "\(.*\)"/\1/p' ../app-macos/motor/configuracion.py)
 VERSION="${VERSION:-${BASE:-1.0.0}+$(date +%Y%m%d.%H%M)}"
 ARQUITECTURA=$(dpkg --print-architecture)
 MANTENEDOR="${MANTENEDOR:-Rafael Puerto <r.puerto@umh.es>}"

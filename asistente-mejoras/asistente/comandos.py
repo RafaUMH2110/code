@@ -359,7 +359,7 @@ class Comandos:
 
     def cmd_revertir(self, argumento: str) -> None:
         if not argumento:
-            self.terminal.error("Indica el fichero: /revertir codigo/cli/pdf_a_pptx.py")
+            self.terminal.error("Indica el fichero: /revertir codigo/app-macos/motor/guion.py")
             return
         resultado = self.agente.herramientas.revertir(argumento)
         (self.terminal.error if resultado.error else self.terminal.exito)(resultado.texto)
