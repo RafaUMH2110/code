@@ -1064,7 +1064,7 @@ IPv4 con un octeto mayor que 255, prefijos mayores que /32, máscaras de subred 
 existir, fechas que no existen ni como día/mes ni como mes/día (31/04, 13/13) y puertos de más
 de 65535. Una serie como `1.2.3.4567` sin contexto de red se toma por una versión y se deja
 pasar. Solo se avisa: el programa no decide qué quiso decir el autor. Se desactiva con
-`--sin-verificar`.
+`--sin-verificar` (en la app, con la casilla «Contrastar con el PDF y avisar de erratas»).
 
 ---
 

@@ -52,7 +52,8 @@ class ValoresMixin:
         for casilla in (
             self.casilla_notas, self.casilla_indice, self.casilla_cierre,
             self.casilla_figuras, self.casilla_hueco, self.casilla_svg, self.casilla_guion, self.casilla_color,
-            self.casilla_planificar, self.casilla_repaso, self.casilla_guion_clase, self.casilla_resumen,
+            self.casilla_planificar, self.casilla_repaso, self.casilla_verificar,
+            self.casilla_guion_clase, self.casilla_resumen,
             self.casilla_ecuaciones,
         ):
             casilla.toggled.connect(self._programar_guardado)
@@ -112,6 +113,7 @@ class ValoresMixin:
         self.campo_instrucciones.setPlainText(str(a.obtener("instrucciones")))
         self.casilla_guion.setChecked(bool(a.obtener("guardar_guion")))
         self.casilla_planificar.setChecked(bool(a.obtener("planificar")))
+        self.casilla_verificar.setChecked(bool(a.obtener("verificar")))
         self.casilla_ecuaciones.setChecked(bool(a.obtener("ecuaciones_editables")))
         self.casilla_repaso.setChecked(bool(a.obtener("repasar_guion")))
         self.casilla_guion_clase.setChecked(bool(a.obtener("guion_de_clase")))
@@ -150,6 +152,7 @@ class ValoresMixin:
                 "perfil": self.combo_perfil.currentText(),
                 "guardar_guion": self.casilla_guion.isChecked(),
                 "planificar": self.casilla_planificar.isChecked(),
+                "verificar": self.casilla_verificar.isChecked(),
                 "ecuaciones_editables": self.casilla_ecuaciones.isChecked(),
                 "repasar_guion": self.casilla_repaso.isChecked(),
                 "guion_de_clase": self.casilla_guion_clase.isChecked(),

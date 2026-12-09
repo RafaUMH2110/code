@@ -61,6 +61,7 @@ POR_DEFECTO: dict[str, Any] = {
     "guardar_guion": False,
     "ecuaciones_editables": False,  # al copiar un PowerPoint, las ecuaciones como ecuaciones (usa la API)
     "planificar": False,  # una llamada previa que reparte el contenido
+    "verificar": True,  # contrastar cifras y siglas con el PDF y avisar de erratas
     "repasar_guion": False,  # abrir el guion para corregirlo antes de montar
     "guion_de_clase": False,  # .md con las notas del ponente
     "resumen": False,  # .md con lo expuesto, para publicar
