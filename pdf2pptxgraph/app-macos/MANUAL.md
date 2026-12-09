@@ -45,6 +45,9 @@ Le das un PDF y te devuelve un `.pptx`. Por el camino:
 3. **Repasa lo que ha salido**: si se ha saltado páginas, las vuelve a pedir; y
    contrasta las cifras y siglas del guion con el texto del PDF,
    para marcar lo que no cuadre.
+   También avisa de valores imposibles en el propio PDF (una IP con un octeto de
+   2555, el 31 de abril…), sin corregirlos: aparecen en el registro como
+   «Posibles erratas en el PDF original».
 4. **Pide la portada, el índice y el cierre** con todo el contenido ya a la
    vista, que es cuando se puede titular bien.
 5. **Monta el `.pptx`**: aplica la plantilla, reparte los puntos, mete las

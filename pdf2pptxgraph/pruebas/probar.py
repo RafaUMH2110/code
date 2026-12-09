@@ -3506,6 +3506,47 @@ def prueba_marcadores_reales() -> None:
               "sin diseños con título, cae a cuadros de texto sin fallar")
 
 
+def prueba_erratas_del_original() -> None:
+    """Valores imposibles en el PDF (IP, máscara, fecha, puerto): se avisa, sin corregir."""
+    import logging
+
+    print("\n38 bis 5) Erratas del original")
+
+    def hallar(texto: str) -> list[str]:
+        return [e.fragmento for e in app.buscar_erratas({1: texto})]
+
+    comprobar(hallar("La dirección IP 10.255.255.2555 es del host") == ["10.255.255.2555"], "un octeto de 2555")
+    comprobar(hallar("Red 192.168.1.0/33") == ["192.168.1.0/33"], "un prefijo /33")
+    comprobar(hallar("máscara 255.255.255.250") == ["255.255.255.250"], "una máscara imposible")
+    comprobar(hallar("máscara 255.255.255.248 y red 10.0.0.1/24") == [], "las válidas no se señalan")
+    comprobar(hallar("versión 1.2.3.4567 del programa") == [], "una versión no es una dirección")
+    comprobar(hallar("construcción 2024.10.3.12") == [], "ni una fecha de compilación")
+    comprobar(hallar("el 31/04/2020") == ["31/04/2020"], "el 31 de abril no existe")
+    comprobar(hallar("el 13/13/2020") == ["13/13/2020"], "ni el mes 13")
+    comprobar(hallar("el 12/25/2020 y el 25/12/2020") == [], "las dos lecturas de una fecha valen")
+    comprobar(hallar("el puerto 70000 y el puerto 8080") == ["puerto 70000"], "un puerto de 70000")
+    comprobar(hallar("10.255.255.2555 y otra vez 10.255.255.2555") == ["10.255.255.2555"], "sin repetidos")
+    erratas = app.buscar_erratas({3: "nada", 17: "IP 10.255.255.2555"})
+    comprobar(erratas[0].pagina == 17, "dice en qué página está")
+
+    registros: list[logging.LogRecord] = []
+
+    class Captura(logging.Handler):
+        def emit(self, registro: logging.LogRecord) -> None:
+            registros.append(registro)
+
+    captura = Captura(level=logging.WARNING)
+    app.log.addHandler(captura)
+    try:
+        n = app.avisar_de_erratas({17: "IP 10.255.255.2555"})
+    finally:
+        app.log.removeHandler(captura)
+    textos = " ".join(r.getMessage() for r in registros)
+    comprobar(n == 1 and "pág. 17" in textos and "10.255.255.2555" in textos, "el aviso lo cuenta y lo localiza")
+    comprobar("no se han corregido" in textos, "y dice que no se ha tocado nada")
+    comprobar(app.avisar_de_erratas({1: "todo en orden"}) == 0, "sin erratas, sin aviso")
+
+
 def prueba_lotes_en_paralelo() -> None:
     """Los lotes se redactan a la vez con plan, en orden y sin perder cuentas ni caché."""
     import threading
@@ -3825,6 +3866,7 @@ if __name__ == "__main__":
     prueba_varias_figuras()
     prueba_marcadores_reales()
     prueba_lotes_en_paralelo()
+    prueba_erratas_del_original()
     prueba_maximo_y_revision()
     prueba_unir_traducir_comparar()
     prueba_texto_y_modificar()
