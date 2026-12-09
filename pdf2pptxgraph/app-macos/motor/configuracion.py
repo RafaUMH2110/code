@@ -117,6 +117,10 @@ MODO_LECTURA: str = "auto"
 
 
 PAGINAS_POR_LOTE: int = 12  # páginas que se envían en cada llamada
+# Lotes que se redactan a la vez. Más de 4 casi siempre topa con los límites de la API
+# (peticiones y tokens por minuto) y los reintentos se comen lo ganado.
+MAX_LOTES_PARALELO: int = 4
+LOTES_PARALELO_AUTOMATICO: int = 3  # con «Planificar antes de redactar» y varios lotes
 
 
 LIMITE_PAGINAS_MODO_DOCUMENTO: int = 40  # por encima, "auto" elige modo texto

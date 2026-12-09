@@ -5,7 +5,9 @@ Módulo `guion` del motor de PDF2PPTXGraph.
 from __future__ import annotations
 
 import math
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 from typing import Sequence
 
@@ -34,6 +36,8 @@ from .cobertura import (
     partir_codigo_y_tablas,
 )
 from .configuracion import (
+    LOTES_PARALELO_AUTOMATICO,
+    MAX_LOTES_PARALELO,
     MAX_PUNTOS_POR_DIAPOSITIVA,
     log,
 )
@@ -189,6 +193,93 @@ def rehacer_diapositiva(
     return rehecha
 
 
+def lotes_a_la_vez(cfg: Config, pendientes: int, hay_plan: bool) -> int:
+    """
+    Cuántos lotes se redactan a la vez.
+
+    En serie, cada lote ve los títulos de los anteriores y evita repetirlos. A la vez eso
+    no es posible, y lo que lo sustituye es el plan («Planificar antes de redactar»), que
+    ya reparte el contenido entre los lotes. Por eso, en automático (0), solo se hacen en
+    paralelo con plan. Quien fija un número a mano manda, con el riesgo de repetidas.
+    """
+    if pendientes < 2:
+        return 1
+    if cfg.lotes_paralelo <= 0:
+        return min(LOTES_PARALELO_AUTOMATICO, pendientes) if hay_plan else 1
+    return max(1, min(cfg.lotes_paralelo, MAX_LOTES_PARALELO, pendientes))
+
+
+def _adelantar_lotes(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    info: InfoPdf,
+    modo: str,
+    lotes: Sequence[tuple[int, int]],
+    hechos: dict[str, Any],
+    *,
+    simultaneos: int,
+    cupo: int,
+    sistema: str,
+    indice_bloques: Sequence[Any],
+    plan: Sequence[dict[str, Any]],
+    guardar: Any,
+) -> set[str]:
+    """
+    Pide a la vez los lotes que faltan y los deja en `hechos`; devuelve cuáles ha pedido.
+
+    Los mensajes se preparan aquí, uno tras otro (leen el PDF, y eso no se comparte
+    entre hilos); solo las llamadas a la API van en paralelo. Cada respuesta se guarda en
+    la caché en cuanto llega, así que si algo falla, lo ya pagado no se pierde.
+    """
+    pendientes = [
+        (n, desde, hasta)
+        for n, (desde, hasta) in enumerate(lotes, 1)
+        if f"{desde}-{hasta}" not in hechos
+    ]
+    preparados = []
+    for n, desde, hasta in pendientes:
+        comprobar_cancelacion(cfg)
+        # Títulos ya conocidos de lotes anteriores (los de la caché); los demás aún no existen.
+        previos = [
+            d.titulo
+            for (d0, h0) in lotes[: n - 1]
+            if f"{d0}-{h0}" in hechos
+            for d in convertir_diapositivas(hechos[f"{d0}-{h0}"].get("diapositivas"))
+        ]
+        instrucciones = prompt_lote(
+            cfg, desde, hasta, info.paginas, cupo, previos,
+            bloques_en_paginas(cfg.bloques, indice_bloques, desde, hasta) if cfg.bloques else (),
+            plan,
+        )
+        etiqueta = f"lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
+        preparados.append((f"{desde}-{hasta}", etiqueta, construir_contenido(cfg, modo, desde, hasta, instrucciones)))
+
+    log.info("Redacto %d lote(s) a la vez (de %d pendientes).", simultaneos, len(preparados))
+    cerrojo = threading.Lock()
+
+    def pedir(apartado: str, etiqueta: str, contenido: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
+        log.info("→ %s", etiqueta)
+        datos = _cliente.llamar_modelo(
+            cliente, cfg, sistema=sistema, contenido=contenido, esquema=ESQUEMA_LOTE, etiqueta=etiqueta
+        )
+        with cerrojo:
+            hechos[apartado] = datos
+            guardar()
+        return apartado, datos
+
+    with ThreadPoolExecutor(max_workers=simultaneos, thread_name_prefix="lote") as pool:
+        trabajos = [pool.submit(pedir, *p) for p in preparados]
+        try:
+            for trabajo in as_completed(trabajos):
+                trabajo.result()  # relanza el primer fallo
+        except BaseException:
+            # Lo que no ha empezado no se pide; lo que va en vuelo termina y queda en la caché.
+            for trabajo in trabajos:
+                trabajo.cancel()
+            raise
+    return {apartado for apartado, _, _ in preparados}
+
+
 def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo: str) -> Guion:
     """Recorre el PDF por lotes y devuelve el guion completo."""
     assert cfg.pdf is not None
@@ -227,6 +318,24 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
             escribir_cache(clave, guardado)
         cronometrar("plan")
 
+    # En paralelo se piden de golpe los lotes que faltan y el bucle de abajo los recoge en orden.
+    recien: set[str] = set()
+    a_la_vez = lotes_a_la_vez(cfg, sum(1 for d, h in lotes if f"{d}-{h}" not in hechos), bool(plan))
+    if a_la_vez > 1:
+        if not plan:
+            log.warning("⚠ Sin plan, los lotes a la vez no saben qué cuentan los demás: puede haber repetidas.")
+
+        def guardar() -> None:
+            if clave:
+                escribir_cache(clave, {**guardado, "lotes": hechos, "pdf": info.ruta.name})
+
+        recien = _adelantar_lotes(
+            cliente, cfg, info, modo, lotes, hechos,
+            simultaneos=a_la_vez, cupo=cupo, sistema=sistema,
+            indice_bloques=indice_bloques, plan=plan, guardar=guardar,
+        )
+        cronometrar("lotes en paralelo")
+
     for n, (desde, hasta) in enumerate(lotes, 1):
         comprobar_cancelacion(cfg)
         etiqueta = f"lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
@@ -236,7 +345,8 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
 
         apartado = f"{desde}-{hasta}"
         if apartado in hechos:
-            log.info("→ %s · ⚡ de la caché, sin llamar a la API", etiqueta)
+            if apartado not in recien:
+                log.info("→ %s · ⚡ de la caché, sin llamar a la API", etiqueta)
             datos = hechos[apartado]
         else:
             instrucciones = prompt_lote(

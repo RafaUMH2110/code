@@ -313,6 +313,19 @@ class DialogoPreferencias(QDialog):
         formulario.addRow("Modelo:", self.modelo)
         formulario.addRow("Esfuerzo:", self.effort)
         formulario.addRow("Máx. tokens por llamada:", self.max_tokens)
+        self.lotes_paralelo = QSpinBox()
+        self.lotes_paralelo.setRange(0, nucleo.MAX_LOTES_PARALELO)
+        self.lotes_paralelo.setSpecialValueText("Automático")
+        self.lotes_paralelo.setValue(int(self.ajustes.obtener("lotes_paralelo")))
+        self.lotes_paralelo.setToolTip(
+            "Cuántos lotes de páginas se redactan a la vez, para acabar antes.\n"
+            "Automático: 3 a la vez si está marcado «Planificar antes de redactar» (el plan\n"
+            "evita que se repitan), y uno a uno si no. 1 = siempre uno a uno.\n"
+            "Más de 4 no se permite: la API limita las peticiones por minuto.\n"
+            "El tope de coste puede pasarse por el de las llamadas que ya van en vuelo."
+        )
+        estilo.acortar(self.lotes_paralelo)
+        formulario.addRow("Lotes a la vez:", self.lotes_paralelo)
         formulario.addRow(self.ayuda_modelo)
         self.avisar_al_terminar = QCheckBox("Avisar al terminar si la ventana está detrás")
         self.avisar_al_terminar.setToolTip(
@@ -440,6 +453,7 @@ class DialogoPreferencias(QDialog):
                 "modelo": self.modelo.currentText().strip(),
                 "effort": voc.valor(self.effort),
                 "max_tokens": self.max_tokens.value(),
+                "lotes_paralelo": self.lotes_paralelo.value(),
                 "abrir_al_terminar": self.abrir_al_terminar.isChecked(),
                 "avisar_al_terminar": self.avisar_al_terminar.isChecked(),
                 "aviso_coste": self.aviso_coste.value(),

@@ -47,6 +47,7 @@ POR_DEFECTO: dict[str, Any] = {
     "modelo": MODELO,
     "effort": EFFORT or "high",
     "max_tokens": MAX_TOKENS,
+    "lotes_paralelo": 0,  # lotes que se redactan a la vez; 0 = automático
     "modo": "auto",
     "paginas_por_lote": 12,
     "max_diapositivas": 0,  # automático

@@ -12,6 +12,7 @@ import json
 import re
 import os
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -3505,6 +3506,97 @@ def prueba_marcadores_reales() -> None:
               "sin diseños con título, cae a cuadros de texto sin fallar")
 
 
+def prueba_lotes_en_paralelo() -> None:
+    """Los lotes se redactan a la vez con plan, en orden y sin perder cuentas ni caché."""
+    import threading
+
+    print("\n38 bis 4) Lotes en paralelo")
+    pdf = ENTRADAS / "apunte.pdf"
+    info = app.analizar_pdf(pdf)
+    ClienteFalso.libreto_global = []  # pruebas anteriores pueden haber dejado fallos preparados
+
+    def cfg(**cambios):
+        base = dict(pdf=pdf, modo="texto", cache=False, historial=False, paginas_por_lote=1,
+                    planificar=True, verificar=False, indice=False, cierre=False)
+        return app.Config(**{**base, **cambios})
+
+    comprobar(app.lotes_a_la_vez(cfg(), 3, True) == 3, "automático con plan: tres a la vez")
+    comprobar(app.lotes_a_la_vez(cfg(), 3, False) == 1, "automático sin plan: uno a uno (no sabrían qué han contado los otros)")
+    comprobar(app.lotes_a_la_vez(cfg(), 1, True) == 1, "con un solo lote pendiente, no hay nada que paralelizar")
+    comprobar(app.lotes_a_la_vez(cfg(lotes_paralelo=2), 5, False) == 2, "un número fijado a mano manda")
+    comprobar(app.lotes_a_la_vez(cfg(lotes_paralelo=99), 9, True) == app.MAX_LOTES_PARALELO, "y no pasa del tope")
+    comprobar(app.lotes_a_la_vez(cfg(lotes_paralelo=1), 5, True) == 1, "1 = siempre uno a uno")
+
+    # Cuántas llamadas de lote coinciden en el tiempo, y en qué orden salen las diapositivas.
+    original = MensajesFalsos.create
+    activas = {"ahora": 0, "maximo": 0}
+    cerrojo = threading.Lock()
+
+    def lenta(self, **kwargs):  # noqa: ANN001, ANN003
+        esquema = kwargs["output_config"]["format"]["schema"]["properties"]
+        es_lote = "diapositivas" in esquema and "titulo" not in esquema
+        if es_lote:
+            with cerrojo:
+                activas["ahora"] += 1
+                activas["maximo"] = max(activas["maximo"], activas["ahora"])
+            time.sleep(0.25)
+        try:
+            return original(self, **kwargs)
+        finally:
+            if es_lote:
+                with cerrojo:
+                    activas["ahora"] -= 1
+
+    MensajesFalsos.create = lenta
+    try:
+        def generar(**cambios):
+            activas.update(ahora=0, maximo=0)
+            cliente = ClienteFalso()
+            configuracion = cfg(**cambios)
+            inicio = time.monotonic()
+            guion = app.generar_guion(cliente, configuracion, info, "texto")
+            return guion, cliente, configuracion, time.monotonic() - inicio
+
+        en_serie, _, _, t_serie = generar(lotes_paralelo=1)
+        maximo_serie = activas["maximo"]
+        a_la_vez, cliente, configuracion, t_paralelo = generar()
+        comprobar(maximo_serie == 1, f"uno a uno: nunca dos a la vez ({maximo_serie})")
+        comprobar(activas["maximo"] >= 2, f"con plan: varios a la vez ({activas['maximo']})")
+        comprobar(t_paralelo < t_serie, f"y se tarda menos ({t_paralelo:.2f} s frente a {t_serie:.2f} s)")
+        comprobar([d.titulo for d in a_la_vez.diapositivas] == [d.titulo for d in en_serie.diapositivas]
+                  and [d.pagina for d in a_la_vez.diapositivas] == [d.pagina for d in en_serie.diapositivas],
+                  "el guion sale igual y en el mismo orden")
+        lotes_pedidos = sum(1 for ll in cliente.llamadas
+                            if "diapositivas" in ll["output_config"]["format"]["schema"]["properties"]
+                            and "titulo" not in ll["output_config"]["format"]["schema"]["properties"])
+        comprobar(configuracion.contador.llamadas == len(cliente.llamadas),
+                  f"el contador suma todas las llamadas ({configuracion.contador.llamadas} de {len(cliente.llamadas)})")
+        comprobar(lotes_pedidos == len(app.partir_en_lotes(info.paginas, 1, None)), f"un lote por llamada ({lotes_pedidos})")
+
+        # Con caché: lo pagado a la vez queda guardado y la segunda vez no llama.
+        app.vaciar_cache()
+        _, primera, _, _ = generar(cache=True)
+        _, segunda, _, _ = generar(cache=True)
+        de_lote = lambda c: sum(1 for ll in c.llamadas  # noqa: E731
+                                if "titulo" not in ll["output_config"]["format"]["schema"]["properties"]
+                                and "diapositivas" in ll["output_config"]["format"]["schema"]["properties"])
+        comprobar(de_lote(primera) >= 2 and de_lote(segunda) == 0,
+                  f"la caché guarda lo redactado a la vez ({de_lote(primera)} lotes y luego {de_lote(segunda)})")
+
+        # Un fallo en un lote: se avisa, y lo que ya llegó no se pierde.
+        activas.update(ahora=0, maximo=0)
+        cliente = ClienteFalso()
+        ClienteFalso.libreto_global = []
+        cliente.libreto = ["bien", "rechazo"]  # el plan sale bien («bien» no es un fallo); el primer lote, rechazado
+        try:
+            app.generar_guion(cliente, cfg(), info, "texto")
+            comprobar(False, "un rechazo debería cortar la conversión")
+        except app.ErrorDeUso:
+            comprobar(True, "un lote rechazado corta la conversión con un error claro")
+    finally:
+        MensajesFalsos.create = original
+
+
 def prueba_maximo_y_revision() -> None:
     """Máximo automático, diapositivas repetidas y accesibilidad."""
     print("\n38 ter) Máximo automático, repetidas y accesibilidad")
@@ -3732,6 +3824,7 @@ if __name__ == "__main__":
     prueba_figuras_del_modelo()
     prueba_varias_figuras()
     prueba_marcadores_reales()
+    prueba_lotes_en_paralelo()
     prueba_maximo_y_revision()
     prueba_unir_traducir_comparar()
     prueba_texto_y_modificar()

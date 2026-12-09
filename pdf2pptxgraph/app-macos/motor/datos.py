@@ -5,6 +5,7 @@ Módulo `datos` del motor de PDF2PPTXGraph.
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass
 from dataclasses import field
 from datetime import date
@@ -210,12 +211,16 @@ class Contador:
     cache_lectura: int = 0
     llamadas: int = 0
 
+    # Los lotes en paralelo suman a la vez; sin el cerrojo, «+=» puede perder cuentas.
+    _cerrojo: Any = field(default_factory=threading.Lock, repr=False, compare=False)
+
     def sumar(self, uso: Any) -> None:
-        self.llamadas += 1
-        self.entrada += getattr(uso, "input_tokens", 0) or 0
-        self.salida += getattr(uso, "output_tokens", 0) or 0
-        self.cache_escritura += getattr(uso, "cache_creation_input_tokens", 0) or 0
-        self.cache_lectura += getattr(uso, "cache_read_input_tokens", 0) or 0
+        with self._cerrojo:
+            self.llamadas += 1
+            self.entrada += getattr(uso, "input_tokens", 0) or 0
+            self.salida += getattr(uso, "output_tokens", 0) or 0
+            self.cache_escritura += getattr(uso, "cache_creation_input_tokens", 0) or 0
+            self.cache_lectura += getattr(uso, "cache_read_input_tokens", 0) or 0
 
     def resumen(self) -> str:
         return (
@@ -259,18 +264,34 @@ class Contador:
         return f"Coste aproximado {texto} · tarifa de {FECHA_TARIFA}"
 
 
+# `Config` se declara en capas, de lo básico a lo accesorio, para poder leerla por
+# temas. Es una cadena de herencia (y no varios padres) porque las clases con
+# `slots` no admiten más de un padre con campos. Para el resto del código sigue
+# siendo un solo objeto plano: `cfg.figuras`, `cfg.modelo`…
+
+
 @dataclass(slots=True)
-class Config:
-    """Configuración efectiva de una ejecución (constantes + línea de órdenes)."""
+class _ConfigModelo:
+    """Qué documento se convierte y con qué modelo."""
 
     pdf: Path | None = None
     salida: Path | None = None
+    guion_salida: Path | None = None
+    contrasena: str | None = None
+    paginas: tuple[int, int] | None = None  # rango 1-based inclusivo
     modelo: str = MODELO
     effort: str | None = EFFORT
     max_tokens: int = MAX_TOKENS
+    clave: str = ""  # nombre de la clave de API a usar; "" = la preferida
+
+
+@dataclass(slots=True)
+class _ConfigRedaccion(_ConfigModelo):
+    """Cómo se redacta el contenido: reparto en lotes, público, tono, extras."""
+
     modo: str = MODO_LECTURA
-    paginas: tuple[int, int] | None = None  # rango 1-based inclusivo
     paginas_por_lote: int = PAGINAS_POR_LOTE
+    lotes_paralelo: int = 0  # lotes que se redactan a la vez; 0 = automático (ver guion.lotes_a_la_vez)
     max_diapositivas: int = MAX_DIAPOSITIVAS
     idioma: str = IDIOMA
     publico: str = PUBLICO
@@ -278,6 +299,22 @@ class Config:
     notas: bool = INCLUIR_NOTAS
     indice: bool = INCLUIR_INDICE
     cierre: bool = INCLUIR_CIERRE
+    repesca: bool = REPESCAR_PAGINAS  # reintentar las páginas sin diapositiva
+    planificar: bool = False  # una llamada previa que reparte el contenido
+    verificar: bool = True  # contrastar cifras y siglas con el PDF de origen
+    instrucciones: str = ""  # instrucciones adicionales libres, que se añaden al prompt
+    # Bloques temáticos decididos de antemano. Si están, el modelo reparte el
+    # contenido entre ellos en vez de inventarse los suyos lote a lote.
+    bloques: list[str] = field(default_factory=list)
+    preguntas: int = 0  # preguntas de repaso por bloque (0 = ninguna)
+    preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
+    extras: list[str] = field(default_factory=list)  # ver EXTRAS
+
+
+@dataclass(slots=True)
+class _ConfigFiguras(_ConfigRedaccion):
+    """Figuras y ecuaciones: cuáles entran, cómo y qué se ha decidido a mano."""
+
     figuras: bool = INCLUIR_FIGURAS
     figuras_hueco: bool = False  # dejar un marco vacío en vez de la imagen
     figuras_vectoriales: bool = False  # las figuras vectoriales, además, como SVG editable
@@ -288,25 +325,30 @@ class Config:
     figuras_elegidas: dict[int, int] = field(default_factory=dict)
     # Imagen propia que sustituye a la de una página: {página: ruta}.
     figuras_propias: dict[int, str] = field(default_factory=dict)
-    repesca: bool = REPESCAR_PAGINAS  # reintentar las páginas sin diapositiva
-    planificar: bool = False  # una llamada previa que reparte el contenido
     ecuaciones_editables: bool = False  # en la copia desde PowerPoint: las ecuaciones, como ecuaciones
-    verificar: bool = True  # contrastar cifras y siglas con el PDF de origen
-    instrucciones: str = ""  # instrucciones adicionales libres, que se añaden al prompt
-    # Bloques temáticos decididos de antemano. Si están, el modelo reparte el
-    # contenido entre ellos en vez de inventarse los suyos lote a lote.
-    bloques: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class _ConfigAspecto(_ConfigFiguras):
+    """Aspecto de la presentación."""
+
+    plantilla: Plantilla = field(default_factory=Plantilla)
+    color: str = ""  # si se indica, sustituye al color principal de la plantilla
+
+
+@dataclass(slots=True)
+class Config(_ConfigAspecto):
+    """
+    Configuración efectiva de una ejecución (constantes + línea de órdenes).
+
+    Los campos están repartidos por temas en las clases `_Config*` de arriba: modelo y
+    documento, redacción, figuras y aspecto. Aquí quedan los de la ejecución: caché,
+    historial, modo lote, contador, cancelación y tope de coste.
+    """
+
     historial: bool = True  # anotar la conversión al terminar
     cache: bool = True  # reutilizar y guardar lo ya generado
     modo_lote: bool = False  # mandar por la Batch API: mitad de precio, sin prisa
-    preguntas: int = 0  # preguntas de repaso por bloque (0 = ninguna)
-    preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
-    extras: list[str] = field(default_factory=list)  # ver EXTRAS
-    plantilla: Plantilla = field(default_factory=Plantilla)
-    color: str = ""  # si se indica, sustituye al color principal de la plantilla
-    guion_salida: Path | None = None
-    contrasena: str | None = None
-    clave: str = ""  # nombre de la clave de API a usar; "" = la preferida
     contador: Contador = field(default_factory=Contador)
     # Devuelve True para detener la conversión (lo usa la app de escritorio).
     cancelado: Callable[[], bool] | None = None
