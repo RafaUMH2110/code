@@ -12,6 +12,7 @@ chmod +x clonar-todo.sh
 ./clonar-todo.sh                          # clona o actualiza code y apps
 ./clonar-todo.sh -n                       # simulación: no cambia nada
 ./clonar-todo.sh -p                       # además sube tus commits locales
+./clonar-todo.sh -W                       # sin crear el espacio de trabajo de VS Code
 ./clonar-todo.sh -o ~/Proyectos           # otra carpeta de destino
 ./clonar-todo.sh -r "code apps telemetria"  # otra lista de repos
 ```
@@ -25,6 +26,7 @@ chmod +x clonar-todo.sh
 | `-o CARPETA` | Carpeta que contendrá los clones | `~/RafaUMH2110` |
 | `-p` | Sube (`git push`) los commits locales pendientes | — |
 | `-n` | Simulación: solo hace `fetch` y cuenta qué haría | — |
+| `-W` | No crea el espacio de trabajo de VS Code | crea uno |
 | `-h`, `--help` | Ayuda | — |
 
 ## Qué hace con un repo que ya existe
@@ -43,6 +45,10 @@ chmod +x clonar-todo.sh
 | Fichero sin seguir que estorba (GitHub trae uno con el mismo nombre, p. ej. `.DS_Store`) | Lo **aparta** (no lo borra) a `CARPETA/.apartados/REPO/FECHA/`, avisa y reintenta la actualización |
 
 Cada repo aparece en el resumen final con su estado (`✓` correcto, `↻` simulación, `!` o `✗` requiere atención). Códigos de salida: `0` todo bien · `1` algún repo con aviso o error · `2` opción desconocida.
+
+## Espacio de trabajo de VS Code
+
+Al terminar crea `~/RafaUMH2110/rafaumh2110.code-workspace` (en la carpeta de destino), con una carpeta por repo clonado (`code`, `apps`…), rutas relativas y los ajustes habituales (ocultar `__pycache__` y `.venv`, formateo con Ruff). Ábrelo en VS Code con **File → Open Workspace from File…**. Si ya existe **no se toca**, así que puedes personalizarlo; `-W` no lo crea. Dentro de `code`, `code.code-workspace` y `pdf2pptxgraph/pdf2pptxgraph.code-workspace` abren las apps por separado.
 
 ## Notas
 

@@ -18,12 +18,16 @@
 #   con -p además se suben a GitHub.
 # - Si algo no puede resolverse solo (conflictos, HEAD suelto, rebase a medias…),
 #   deja el repo como estaba, lo avisa y dice qué hacer.
+# - Al terminar crea ORIGEN/rafaumh2110.code-workspace, un espacio de trabajo de VS Code
+#   con una carpeta por repo, para editar el código desde ahí (File → Open Workspace
+#   from File…). Si ya existe no lo toca, así que puedes personalizarlo; -W no lo crea.
 # - Es idempotente: se puede ejecutar cuantas veces quieras.
 #
 # Uso:
 #   chmod +x clonar-todo.sh && ./clonar-todo.sh
 #   ./clonar-todo.sh -p                        # además sube tus commits locales
 #   ./clonar-todo.sh -n                        # simulación: no cambia nada
+#   ./clonar-todo.sh -W                        # sin crear el espacio de trabajo de VS Code
 #   ./clonar-todo.sh -o ~/Proyectos            # otra carpeta de destino
 #   ./clonar-todo.sh -r "code apps telemetria" # otra lista de repos
 #   ./clonar-todo.sh -h
@@ -35,6 +39,7 @@ REPOS="code apps"
 ORIGEN="$HOME/RafaUMH2110"
 SUBIR=0
 SIMULAR=0
+WORKSPACE=1
 
 uso() {
   cat <<'EOF2'
@@ -46,6 +51,8 @@ Uso: ./clonar-todo.sh [opciones]
   -p           Sube (git push) los commits locales pendientes
   -n           Simulación: muestra qué haría sin cambiar nada
                (solo consulta GitHub con fetch)
+  -W           No crea el espacio de trabajo de VS Code
+               (CARPETA/rafaumh2110.code-workspace; si ya existe, no se toca)
   -h           Esta ayuda
 
 Cada repo queda en CARPETA/REPO, p. ej. ~/RafaUMH2110/code.
@@ -68,6 +75,7 @@ while [ $# -gt 0 ]; do
     -o) ORIGEN="${2:?falta la carpeta}"; shift 2 ;;
     -p) SUBIR=1; shift ;;
     -n) SIMULAR=1; shift ;;
+    -W) WORKSPACE=0; shift ;;
     -h|--help) uso; exit 0 ;;
     *) echo "Opción desconocida: $1" >&2; uso >&2; exit 2 ;;
   esac
@@ -256,6 +264,53 @@ for REPO in $REPOS; do
   [ "$modif" -eq 0 ] || extras="$extras; $modif $(plural "$modif" fichero ficheros) con cambios sin commit"
   resumen="$resumen\n  ✓ $REPO: $estado$extras"
 done
+
+# --- Espacio de trabajo de VS Code ---------------------------------------------
+# Una carpeta por repo, con rutas relativas: sirve aunque muevas CARPETA entera.
+crear_workspace() {
+  local fichero="$ORIGEN/rafaumh2110.code-workspace" repo coma="" carpetas=""
+  [ "$WORKSPACE" -eq 1 ] || return 0
+  if [ -e "$fichero" ]; then
+    log "Espacio de trabajo: ya existe, no lo toco → $fichero"
+    return 0
+  fi
+  if [ "$SIMULAR" -eq 1 ]; then
+    log "Simulación: se crearía el espacio de trabajo $fichero"
+    return 0
+  fi
+  for repo in $REPOS; do
+    [ -d "$ORIGEN/$repo" ] || continue   # solo los repos que se han podido clonar
+    carpetas="$carpetas$coma
+    { \"name\": \"$repo\", \"path\": \"$repo\" }"
+    coma=","
+  done
+  if [ -z "$carpetas" ]; then
+    log "Espacio de trabajo: no se crea (no hay ningún repo clonado)"
+    return 0
+  fi
+  cat > "$fichero" <<EOF2
+{
+  // Espacio de trabajo de VS Code creado por clonar-todo.sh. Una carpeta por repo.
+  //  · Ábrelo con: File → Open Workspace from File… → rafaumh2110.code-workspace
+  //  · Cada app conserva su propio .vscode/ (intérprete, depuración, tareas).
+  //  · Dentro del repo «code», code.code-workspace abre las apps por separado.
+  //  · Puedes editarlo: clonar-todo.sh no lo vuelve a escribir.
+  "folders": [$carpetas
+  ],
+  "settings": {
+    "files.exclude": { "**/.DS_Store": true, "**/__pycache__": true, "**/.ruff_cache": true, "**/.mypy_cache": true },
+    "search.exclude": { "**/.venv*": true, "**/build": true, "**/dist": true, "**/salidas": true },
+    "files.watcherExclude": { "**/.venv*/**": true, "**/build/**": true, "**/dist/**": true },
+    "[python]": { "editor.defaultFormatter": "charliermarsh.ruff" }
+  },
+  "extensions": {
+    "recommendations": ["ms-python.python", "ms-python.debugpy", "charliermarsh.ruff"]
+  }
+}
+EOF2
+  log "Espacio de trabajo creado: $fichero"
+}
+crear_workspace
 
 log ""
 log "=== Resumen ==="
