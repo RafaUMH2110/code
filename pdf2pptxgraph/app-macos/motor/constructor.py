@@ -19,7 +19,9 @@ from .terceros import (  # noqa: F401
     MSO_LINE,
     MSO_SHAPE,
     OxmlElement,
+    MSO_AUTO_SIZE,
     PP_ALIGN,
+    PP_PLACEHOLDER,
     Part,
     Presentation,
     Pt,
@@ -70,6 +72,12 @@ from .utiles import (
     rgb,
     ruta_libre,
 )
+
+_TIPOS_TITULO = (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
+_TIPOS_CUERPO = (PP_PLACEHOLDER.BODY, PP_PLACEHOLDER.OBJECT)
+# Fecha, pie y número no se clonan al crear una diapositiva.
+_TIPOS_SIN_CLONAR = (PP_PLACEHOLDER.DATE, PP_PLACEHOLDER.FOOTER, PP_PLACEHOLDER.SLIDE_NUMBER)
+
 
 def disposicion_de_figuras(
     proporciones: Sequence[float], ancho: float, alto: float, hueco: float = 0.2
@@ -139,6 +147,7 @@ class ConstructorPptx:
             self._vaciar()
             log.info("Plantilla «%s» sobre el patrón de %s", self.p.nombre, base.name)
         self.hereda_patron = base is not None
+        self._disenos: dict[bool, Any] = {}  # diseño con título (False) o con título y cuerpo (True)
         # Etiqueta de idioma (es-ES, fr-FR…) que se escribe en todos los textos.
         self.lang = etiqueta_de_idioma(cfg.idioma)
         if cfg.idioma and not self.lang:
@@ -175,9 +184,47 @@ class ConstructorPptx:
             self.presentacion.part.drop_rel(identificador.get(espacio))
             lista.remove(identificador)
 
-    def _lienzo(self, fondo: str | None = None):
-        """Diapositiva nueva con el diseño en blanco (índice 6 de la plantilla)."""
-        slide = self.presentacion.slides.add_slide(self.presentacion.slide_layouts[6])
+    def _diseno(self, cuerpo: bool):
+        """
+        Diseño de la plantilla con marcador de título y, si `cuerpo`, uno de contenido.
+
+        Se elige por su composición y no por su nombre, que cambia con el idioma de
+        PowerPoint. Con `cuerpo` falso se busca el que solo tiene título; si la
+        plantilla no tiene ninguno, se devuelve None y la diapositiva irá en blanco.
+        """
+        if cuerpo not in self._disenos:
+            elegido = None
+            mejor = 99
+            for diseno in self.presentacion.slide_layouts:
+                tipos = [
+                    f.placeholder_format.type
+                    for f in diseno.shapes
+                    if f.is_placeholder and f.placeholder_format.type not in _TIPOS_SIN_CLONAR
+                ]
+                titulos = [t for t in tipos if t in _TIPOS_TITULO]
+                resto = [t for t in tipos if t not in _TIPOS_TITULO]
+                if len(titulos) != 1:
+                    continue
+                if cuerpo:
+                    ok = len(resto) == 1 and resto[0] in _TIPOS_CUERPO
+                else:
+                    ok = not resto
+                # Entre varios válidos, el de menos adornos (menos formas) y el primero.
+                if ok and len(diseno.shapes) < mejor:
+                    elegido, mejor = diseno, len(diseno.shapes)
+            self._disenos[cuerpo] = elegido
+        return self._disenos[cuerpo]
+
+    def _lienzo(self, fondo: str | None = None, *, titulo: bool = False, cuerpo: bool = False):
+        """
+        Diapositiva nueva. Con `titulo` (y `cuerpo`) usa un diseño con marcadores reales
+        de PowerPoint, para que el esquema, la accesibilidad y «Restablecer» funcionen;
+        si no, el diseño en blanco (índice 6 de la plantilla).
+        """
+        diseno = self._diseno(cuerpo) if (titulo or cuerpo) else None
+        if diseno is None:
+            diseno = self.presentacion.slide_layouts[6]
+        slide = self.presentacion.slides.add_slide(diseno)
         color = fondo or self.p.color("fondo")
         # Con un patrón heredado no se pinta el fondo claro: dejamos que se vea.
         if not (self.hereda_patron and color == "FFFFFF"):
@@ -199,15 +246,47 @@ class ConstructorPptx:
         forma.shadow.inherit = False
         forma.text_frame.text = ""
 
-    def _caja(self, slide, x: float, y: float, ancho: float, alto: float, *, anclaje=MSO_ANCHOR.TOP):
-        """Cuadro de texto preparado para contenido con salto de línea."""
-        caja = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(ancho), Inches(alto))
-        marco = caja.text_frame
+    @staticmethod
+    def _preparar_marco(marco, anclaje=MSO_ANCHOR.TOP):
         marco.word_wrap = True
         marco.vertical_anchor = anclaje
         marco.margin_left = marco.margin_right = 0
         marco.margin_top = marco.margin_bottom = 0
         return marco
+
+    def _caja(self, slide, x: float, y: float, ancho: float, alto: float, *, anclaje=MSO_ANCHOR.TOP):
+        """Cuadro de texto preparado para contenido con salto de línea."""
+        caja = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(ancho), Inches(alto))
+        return self._preparar_marco(caja.text_frame, anclaje)
+
+    def _marcador(self, slide, tipos, x: float, y: float, ancho: float, alto: float, anclaje):
+        """El marcador de la diapositiva (si lo hay y está vacío) colocado y listo; si no, None."""
+        for forma in slide.placeholders:
+            if forma.placeholder_format.type in tipos and not forma.text_frame.text:
+                forma.left, forma.top = Inches(x), Inches(y)
+                forma.width, forma.height = Inches(ancho), Inches(alto)
+                marco = self._preparar_marco(forma.text_frame, anclaje)
+                marco.auto_size = MSO_AUTO_SIZE.NONE  # el tamaño lo calculamos nosotros
+                return marco
+        return None
+
+    def _marco_titulo(self, slide, x: float, y: float, ancho: float, alto: float, *, anclaje=MSO_ANCHOR.TOP):
+        """Marco para un título: el marcador de título de la diapositiva o, sin él, un cuadro."""
+        marco = self._marcador(slide, _TIPOS_TITULO, x, y, ancho, alto, anclaje)
+        return marco or self._caja(slide, x, y, ancho, alto, anclaje=anclaje)
+
+    def _marco_cuerpo(self, slide, x: float, y: float, ancho: float, alto: float, *, anclaje=MSO_ANCHOR.TOP):
+        """Marco para el texto principal: el marcador de contenido o, sin él, un cuadro."""
+        marco = self._marcador(slide, _TIPOS_CUERPO, x, y, ancho, alto, anclaje)
+        return marco or self._caja(slide, x, y, ancho, alto, anclaje=anclaje)
+
+    @staticmethod
+    def _limpiar_marcadores(presentacion) -> None:
+        """Quita los marcadores que se han quedado vacíos: en PowerPoint saldría «Haga clic para…»."""
+        for slide in presentacion.slides:
+            for forma in list(slide.placeholders):
+                if forma.has_text_frame and not forma.text_frame.text.strip():
+                    forma._element.getparent().remove(forma._element)  # noqa: SLF001
 
     @staticmethod
     def _escribir(
@@ -252,6 +331,9 @@ class ConstructorPptx:
         pPr = parrafo._p.get_or_add_pPr()
         pPr.set("marL", str(int(Emu(Inches(pulgadas + colgante)))))
         pPr.set("indent", str(-int(Emu(Inches(colgante)))) if colgante else "0")
+        # En un marcador de contenido el patrón pone su propia viñeta: aquí va escrita en el texto.
+        if pPr.find(qn("a:buNone")) is None:
+            pPr.append(OxmlElement("a:buNone"))
 
     def _alto_texto(self, puntos: Sequence[Punto], ancho: float, tamano: int) -> float:
         """Pulgadas que ocuparán los puntos a ese tamaño (estimación prudente)."""
@@ -302,7 +384,7 @@ class ConstructorPptx:
 
         base = self.p.tam("titulo")
         tamano = base if len(texto) <= 60 else base - 4 if len(texto) <= 85 else base - 8
-        marco = self._caja(slide, self.margen, y, self.ancho - 2 * self.margen, 1.0)
+        marco = self._marco_titulo(slide, self.margen, y, self.ancho - 2 * self.margen, 1.0)
         self._escribir(
             marco.paragraphs[0],
             texto,
@@ -432,7 +514,7 @@ class ConstructorPptx:
     def portada(self, guion: Guion) -> None:
         """Portada: banda o fondo de color, título, subtítulo y autoría."""
         oscura = bool(self.p.estilo("portada_oscura"))
-        slide = self._lienzo(self.p.color("principal") if oscura else None)
+        slide = self._lienzo(self.p.color("principal") if oscura else None, titulo=True)
 
         if oscura:
             x = self.margen + 0.2
@@ -458,7 +540,7 @@ class ConstructorPptx:
                 negrita=True,
             )
 
-        marco = self._caja(slide, x, 2.1, ancho, 2.4)
+        marco = self._marco_titulo(slide, x, 2.1, ancho, 2.4)
         base = self.p.tam("titulo_portada")
         self._escribir(
             marco.paragraphs[0],
@@ -508,7 +590,7 @@ class ConstructorPptx:
         if not entradas:
             return
         self.numero += 1
-        slide = self._lienzo()
+        slide = self._lienzo(titulo=True)
         y = self._titulo(slide, "Contenido", kicker="índice")
         dos_columnas = len(entradas) > 5
         ancho = (self.ancho - 2 * self.margen - 0.6) / 2 if dos_columnas else self.ancho - 2 * self.margen
@@ -536,7 +618,7 @@ class ConstructorPptx:
     def seccion(self, diapositiva: Diapositiva, orden: int) -> None:
         """Separador de bloque: fondo de color, número grande y título."""
         self.numero += 1
-        slide = self._lienzo(self.p.color("principal"))
+        slide = self._lienzo(self.p.color("principal"), titulo=True)
         self._rectangulo(slide, 0, self.alto - 0.12, self.ancho, 0.12, self.p.color("acento"))
 
         marco_num = self._caja(slide, self.margen + 0.35, 2.35, 2.0, 1.2)
@@ -548,7 +630,7 @@ class ConstructorPptx:
             fuente=self.p.fuente("titulos"),
             negrita=True,
         )
-        marco = self._caja(slide, self.margen + 0.45, 3.55, self.ancho - 2 * self.margen - 0.9, 1.6)
+        marco = self._marco_titulo(slide, self.margen + 0.45, 3.55, self.ancho - 2 * self.margen - 0.9, 1.6)
         self._escribir(
             marco.paragraphs[0],
             diapositiva.titulo,
@@ -574,7 +656,7 @@ class ConstructorPptx:
     ) -> None:
         """Título y, según lo que lleve, puntos, figura, código o tabla."""
         self.numero += 1
-        slide = self._lienzo()
+        slide = self._lienzo(titulo=True, cuerpo=bool(diapositiva.puntos))
         y = self._titulo(slide, diapositiva.titulo, diapositiva.subtitulo, diapositiva.seccion)
         alto_banda = self._banda(slide, diapositiva.remate)
         alto = self.alto - y - 0.75 - alto_banda
@@ -586,7 +668,7 @@ class ConstructorPptx:
             self._con_figura(slide, diapositiva, figura, y, alto, mas_figuras)
         elif diapositiva.puntos:
             ancho = self.ancho - 2 * self.margen
-            marco = self._caja(slide, self.margen, y, ancho, alto)
+            marco = self._marco_cuerpo(slide, self.margen, y, ancho, alto)
             self._cuerpo(marco, diapositiva.puntos, ancho, alto)
         self._pie(slide)
         self._notas(slide, diapositiva.notas)
@@ -631,7 +713,7 @@ class ConstructorPptx:
             opciones.append((area(ancho, alto - alto_texto - 0.15), ancho, alto_texto))
         _, ancho_texto, alto_texto = max(opciones, default=(0.0, ancho * 0.6, alto))
 
-        marco = self._caja(slide, self.margen, y, ancho_texto, alto_texto)
+        marco = self._marco_cuerpo(slide, self.margen, y, ancho_texto, alto_texto)
         self._cuerpo(marco, puntos, ancho_texto, alto_texto)
         if ancho_texto >= ancho:
             self._insertar_figuras(
@@ -669,7 +751,7 @@ class ConstructorPptx:
         ancho = self.ancho - 2 * self.margen
         tamano = min(18, self.p.tam("cuerpo"))
         alto_texto = min(alto * 0.4, self._alto_texto(puntos, ancho, tamano) + 0.05)
-        marco = self._caja(slide, self.margen, y, ancho, alto_texto)
+        marco = self._marco_cuerpo(slide, self.margen, y, ancho, alto_texto)
         tamano = min(tamano, self._tamano_cuerpo(puntos, ancho, alto_texto / 0.94))
         self._cuerpo(marco, puntos, ancho, alto_texto, tamano=tamano)
         return y + alto_texto + 0.15, alto - alto_texto - 0.15
@@ -779,7 +861,7 @@ class ConstructorPptx:
     def dos_columnas(self, diapositiva: Diapositiva) -> None:
         """Comparación en dos columnas (encabezados en «subtitulo», separados por |)."""
         self.numero += 1
-        slide = self._lienzo()
+        slide = self._lienzo(titulo=True)
         y = self._titulo(slide, diapositiva.titulo, kicker=diapositiva.seccion)
         alto_banda = self._banda(slide, diapositiva.remate)
         alto_cuerpo = self.alto - y - 0.75 - alto_banda
@@ -886,12 +968,12 @@ class ConstructorPptx:
             return
         self.numero += 1
         oscuro = bool(self.p.estilo("cierre_oscuro"))
-        slide = self._lienzo(self.p.color("principal") if oscuro else None)
+        slide = self._lienzo(self.p.color("principal") if oscuro else None, titulo=True)
 
         if oscuro:
             self._rectangulo(slide, 0, self.alto - 0.14, self.ancho, 0.14, self.p.color("acento"))
             y = 1.1
-            marco_t = self._caja(slide, self.margen, y, self.ancho - 2 * self.margen, 1.0)
+            marco_t = self._marco_titulo(slide, self.margen, y, self.ancho - 2 * self.margen, 1.0)
             self._escribir(
                 marco_t.paragraphs[0],
                 titulo,
@@ -1115,6 +1197,7 @@ class ConstructorPptx:
         if self.cfg.cierre:
             self.cierre(guion.cierre_titulo, guion.cierre_puntos)
 
+        self._limpiar_marcadores(self.presentacion)
         self.fuera = informar_de_lo_que_falta(guion.diapositivas, self.cfg, usadas)
 
         if self.cfg.figuras:
