@@ -3365,6 +3365,18 @@ def prueba_figuras_del_modelo() -> None:
     comprobar(constructor.figuras_puestas == 3, f"se colocan las tres ({constructor.figuras_puestas})")
 
 
+    # Dos figuras en una página con una sola diapositiva: ninguna se pierde.
+    pocas = app.convertir_diapositivas([
+        {"titulo": "Sola", "pagina": 1, "puntos": ["x"]},
+        {"titulo": "Otra", "pagina": 3, "puntos": ["y"]},
+    ])
+    nuevas = app.colocar_huerfanas(pocas, cfg, [(1, 3)])
+    comprobar(nuevas == 1 and [d.pagina for d in pocas] == [1, 1, 3], f"la segunda figura tiene sitio ({nuevas})")
+    constructor = app.ConstructorPptx(cfg)
+    constructor.construir(app.Guion(titulo="t", diapositivas=pocas))
+    comprobar(constructor.figuras_puestas == 3, f"y no se queda ninguna fuera ({constructor.figuras_puestas})")
+
+
 def prueba_fase_uno() -> None:
     """Caché ligada a las instrucciones, registro en fichero e informe de lo que falta."""
     print("\n35) Caché, registro e informe de lo que queda fuera")

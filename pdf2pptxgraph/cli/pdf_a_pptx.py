@@ -4063,29 +4063,46 @@ def colocar_huerfanas(
     diapositivas: list[Diapositiva], cfg: Config, lotes: Sequence[tuple[int, int]]
 ) -> int:
     """
-    Da diapositiva propia a las figuras que no tienen dónde ir: las de una página
-    sin ninguna diapositiva que pueda llevarlas. Devuelve cuántas ha añadido.
+    Que ninguna figura se quede fuera. Las que no tienen dueña van a las
+    diapositivas libres de su página y, si no bastan (dos figuras y una sola
+    diapositiva), a una propia. Devuelve cuántas diapositivas ha añadido.
+
+    En una página con figura elegida a mano en la galería no se reparte nada:
+    allí decide quien la eligió, y solo se añade si no hay dónde ponerla.
     """
     if not (cfg.figuras and cfg.pdf):
         return 0
-    con_sitio = {d.pagina for d in diapositivas if pide_figura(d)}
     puestas = [d.figura for d in diapositivas if d.figura]
     anadidas = 0
     for desde, hasta in lotes:
+        por_pagina: dict[int, list[Figura]] = {}
         for figura in figuras_numeradas(cfg.pdf, desde, hasta, cfg.contrasena).values():
-            if figura.pagina in con_sitio or any(
-                _parecidas(figura.huella, otra) for otra in [*puestas, *cfg.figuras_excluidas]
-            ):
+            if any(_parecidas(figura.huella, otra) for otra in [*puestas, *cfg.figuras_excluidas]):
                 continue
-            titulo = " ".join(figura.rotulo.split()) or f"Figura de la página {figura.pagina}"
-            donde = next(
-                (i for i, d in enumerate(diapositivas) if d.pagina > figura.pagina), len(diapositivas)
-            )
-            diapositivas.insert(
-                donde, Diapositiva(titulo=titulo[:70], pagina=figura.pagina, figura=figura.huella)
-            )
-            puestas.append(figura.huella)
-            anadidas += 1
+            por_pagina.setdefault(figura.pagina, []).append(figura)
+        for pagina, pendientes in por_pagina.items():
+            libres = [d for d in diapositivas if d.pagina == pagina and pide_figura(d)]
+            if pagina in cfg.figuras_elegidas or pagina in cfg.figuras_propias:
+                if libres:
+                    continue
+            else:
+                for diapositiva, figura in zip(libres, pendientes, strict=False):
+                    diapositiva.figura = figura.huella
+                    puestas.append(figura.huella)
+                pendientes = pendientes[len(libres):]
+            for figura in pendientes:
+                suyas = [d.titulo for d in diapositivas if d.pagina == pagina and d.titulo]
+                titulo = " ".join(figura.rotulo.split()) or (
+                    suyas[-1] if suyas else f"Figura de la página {pagina}"
+                )
+                donde = next(
+                    (i for i, d in enumerate(diapositivas) if d.pagina > pagina), len(diapositivas)
+                )
+                diapositivas.insert(
+                    donde, Diapositiva(titulo=titulo[:70], pagina=pagina, figura=figura.huella)
+                )
+                puestas.append(figura.huella)
+                anadidas += 1
     return anadidas
 
 
