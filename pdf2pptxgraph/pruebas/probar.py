@@ -2437,18 +2437,21 @@ def prueba_fallos_ignorados_dejan_rastro() -> None:
     con_traceback = [r for r in registros if r.exc_info and r.exc_info[0] is KeyError]
     comprobar(len(con_traceback) == 1, "pero el fallo queda en el registro de depuración con su traceback")
 
-    # Ningún «except Exception» del motor se queda mudo: o registra, o relanza, o
-    # informa (print/warning), o devuelve el propio error al que llama.
+    # Ningún «except Exception» se queda mudo, ni en el motor ni en la app: o
+    # registra, o relanza, o informa (print/warning), o devuelve el propio error.
+    # Se leen todos los módulos del paquete (la fachada ya no tiene ninguno).
     import ast
 
-    fuente = Path(app.__file__).read_text(encoding="utf-8")
     mudos = []
-    for nodo in ast.walk(ast.parse(fuente)):
-        if isinstance(nodo, ast.ExceptHandler) and isinstance(nodo.type, ast.Name) and nodo.type.id == "Exception":
-            texto = "\n".join(ast.get_source_segment(fuente, n) or "" for n in nodo.body)
-            if not any(clave in texto for clave in ("log.", "raise", "print(", "exc", "exc_info")):
-                mudos.append(nodo.lineno)
-    comprobar(not mudos, f"ningún «except Exception» del motor se traga el fallo en silencio (líneas {mudos})")
+    carpeta_motor = Path(app.__file__).resolve().parent
+    for fichero in sorted([*carpeta_motor.glob("*.py"), *carpeta_motor.parent.glob("*.py")]):
+        fuente = fichero.read_text(encoding="utf-8")
+        for nodo in ast.walk(ast.parse(fuente)):
+            if isinstance(nodo, ast.ExceptHandler) and isinstance(nodo.type, ast.Name) and nodo.type.id == "Exception":
+                texto = "\n".join(ast.get_source_segment(fuente, n) or "" for n in nodo.body)
+                if not any(clave in texto for clave in ("log.", "logging", "raise", "print(", "exc", "exc_info", "handleError", "emit(")):
+                    mudos.append(f"{fichero.name}:{nodo.lineno}")
+    comprobar(not mudos, f"ningún «except Exception» del motor ni de la app se traga el fallo en silencio ({mudos})")
 
 
 def prueba_figuras_vectoriales_en_svg() -> None:

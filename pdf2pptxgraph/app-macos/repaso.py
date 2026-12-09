@@ -20,6 +20,7 @@ nivel. En las diapositivas a dos columnas hay un cuadro por columna.
 from __future__ import annotations
 
 import copy
+import logging
 import re
 from pathlib import Path
 from typing import Any
@@ -609,6 +610,7 @@ class DialogoRepaso(QDialog):
                         Qt.TransformationMode.SmoothTransformation,
                     )
         except Exception:  # noqa: BLE001 - la miniatura es un extra, nunca un fallo
+            logging.getLogger(__name__).debug("Sin miniatura de la figura", exc_info=True)
             mapa = None
         self._miniaturas[clave] = mapa
         return mapa
@@ -734,6 +736,7 @@ class DialogoRepaso(QDialog):
                 turno = next((i for i, d in enumerate(hermanas) if d is diapositiva), 0)
             return figuras[min(turno, len(figuras) - 1)].datos if figuras else None
         except Exception:  # noqa: BLE001 - recortar es un extra, nunca un fallo
+            logging.getLogger(__name__).debug("No he podido recortar la figura", exc_info=True)
             return None
 
     def elegir_figura(self) -> None:
@@ -911,6 +914,7 @@ class DialogoRepaso(QDialog):
             imagen = QImage.fromData(datos)
             return None if imagen.isNull() else QPixmap.fromImage(imagen)
         except Exception:  # noqa: BLE001 - es una ayuda visual, nunca un fallo
+            logging.getLogger(__name__).debug("Sin vista de la página", exc_info=True)
             return None
 
     # ── Rehacer una diapositiva ─────────────────────────────────────────────

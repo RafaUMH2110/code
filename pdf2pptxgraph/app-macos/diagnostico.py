@@ -11,6 +11,7 @@ Nunca incluye claves de API: las que aparezcan en el registro se tachan.
 from __future__ import annotations
 
 import importlib
+import logging
 import platform
 import re
 import sys
@@ -46,6 +47,7 @@ def _version(modulo: str) -> str | None:
     try:
         mod = importlib.import_module(modulo)
     except Exception:  # noqa: BLE001 - un módulo roto cuenta como «no disponible»
+        logging.getLogger(__name__).debug("No he podido importar %s", modulo, exc_info=True)
         return None
     return str(getattr(mod, "__version__", None) or getattr(mod, "VersionBind", None) or "?")
 
