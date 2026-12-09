@@ -431,7 +431,12 @@ from .previsiones import (
     rangos,
     tope_de,
 )
+from .erratas import (
+    Errata,
+    buscar_erratas,
+)
 from .revision import (
+    avisar_de_erratas,
     PATRON_NUMERO,
     PATRON_SIGLA,
     SIGLAS_CORRIENTES,

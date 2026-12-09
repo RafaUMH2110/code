@@ -3129,6 +3129,14 @@ def _revisar_desde_pptx() -> None:
               "«Planificar antes de redactar» llega a la petición y a la orden")
     ventana.casilla_planificar.setChecked(False)
 
+    comprobar(ventana.casilla_verificar.isChecked() and ventana._peticion_base().verificar
+              and "--sin-verificar" not in ventana._orden_equivalente(),
+              "la verificación va activada por defecto")
+    ventana.casilla_verificar.setChecked(False)
+    comprobar(not ventana._peticion_base().verificar and "--sin-verificar" in ventana._orden_equivalente(),
+              "al desmarcar «Contrastar con el PDF», llega a la petición y a la orden")
+    ventana.casilla_verificar.setChecked(True)
+
     recibido: list = []
     trabajador = Trabajador(peticion_base(tarea="copiar", salida=SALIDAS / "copiada.pptx", clave_api=""))
     trabajador.terminado.connect(recibido.append)

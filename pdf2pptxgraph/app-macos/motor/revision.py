@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 from typing import Final
+from typing import Mapping
 from typing import Sequence
 
 from .cobertura import (
@@ -23,6 +24,7 @@ from .datos import (
     Guion,
     Plantilla,
 )
+from .erratas import buscar_erratas
 from .extractos import (
     extractos_de_pagina,
 )
@@ -90,6 +92,20 @@ def _siglas_comprobables(texto: str) -> set[str]:
     }
 
 
+def avisar_de_erratas(paginas: Mapping[int, str]) -> int:
+    """Avisa de valores imposibles en el PDF original (sin corregirlos). Devuelve cuántos."""
+    erratas = buscar_erratas(paginas)
+    if not erratas:
+        return 0
+    log.warning("⚠ Posibles erratas en el PDF original (no se han corregido):")
+    for e in erratas[:MAX_AVISOS_MOSTRADOS]:
+        log.warning("   pág. %d: «%s» — %s", e.pagina, e.fragmento, e.motivo)
+    if len(erratas) > MAX_AVISOS_MOSTRADOS:
+        log.warning("   … y %d más.", len(erratas) - MAX_AVISOS_MOSTRADOS)
+    log.warning("   Revisa cómo han quedado en las diapositivas: el modelo puede haberlas copiado o corregido.")
+    return len(erratas)
+
+
 def verificar_contra_origen(guion: Guion, cfg: Config) -> int:
     """
     Marca las cifras y siglas de cada diapositiva que no están en el PDF.
@@ -132,6 +148,7 @@ def verificar_contra_origen(guion: Guion, cfg: Config) -> int:
         )
         return 0
 
+    avisar_de_erratas(paginas)
     todo = "\n".join(paginas.values())
     numeros_documento = {_normalizar_numero(n) for n in _numeros_comprobables(todo)}
     siglas_documento = {s.lower() for s in _siglas_comprobables(todo)} | {

@@ -494,6 +494,11 @@ class FormularioMixin:
             "sale de ahí se monta sin volver a llamar a la API, así que no cuesta nada."
         )
         formulario.addRow(self.casilla_repaso)
+        self.casilla_verificar = QCheckBox("Contrastar con el PDF y avisar de erratas")
+        self.casilla_verificar.setToolTip(
+            "Busca las cifras y siglas del guion en el PDF y avisa de las que no están, y de valores\n"
+            "imposibles en el propio PDF (una IP con un octeto de 2555…) sin corregirlos. No cuesta nada.")
+        formulario.addRow(self.casilla_verificar)
 
         # Lo que casi nunca se toca va plegado: el formulario cabe sin hueco y
         # lo importante (clave, modelo, lectura) se ve de un vistazo.

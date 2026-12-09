@@ -96,6 +96,8 @@ class ConversionMixin:
                 partes.append("--figuras-vectoriales")
         if self.casilla_planificar.isChecked():
             partes.append("--planificar")
+        if not self.casilla_verificar.isChecked():
+            partes.append("--sin-verificar")
         if int(self.ajustes.obtener("lotes_paralelo")) > 0:
             partes.append(f"--lotes-a-la-vez {int(self.ajustes.obtener('lotes_paralelo'))}")
         instrucciones = self.campo_instrucciones.toPlainText().strip()
@@ -135,6 +137,7 @@ class ConversionMixin:
             figuras_vectoriales=self.casilla_svg.isChecked() and self.casilla_figuras.isChecked()
             and not self.casilla_hueco.isChecked(),
             planificar=self.casilla_planificar.isChecked(),
+            verificar=self.casilla_verificar.isChecked(),
             lotes_paralelo=int(self.ajustes.obtener("lotes_paralelo")),
             ecuaciones_editables=self.casilla_desde_pptx.isChecked() and self.casilla_ecuaciones.isChecked(),
             parar_en_guion=self.casilla_repaso.isChecked(),
