@@ -166,9 +166,9 @@ mano. La prueba 35 comprueba que cabecera y constante coinciden y que la fecha n
 
 ## El instalador (.dmg)
 
-Al terminar, `construir_app.sh` lanza `crear_dmg.sh` y deja **`dist/PDF2PPTXGraph.dmg`**: al abrirlo se ven la app y un acceso a *Aplicaciones*, y se instala arrastrando una sobre la otra. Va comprimido y, antes de darlo por bueno, el script lo monta y comprueba que lleva la app y el acceso.
+Al terminar, `construir_app.sh` lanza `crear_dmg.sh` y deja **`dist/PDF2PPTXGraph.dmg`**: al abrirlo se ve una ventana limpia, con la instrucción «Arrastra PDF2PPTXGraph a la carpeta Aplicaciones», una flecha y los dos iconos grandes (la app y el acceso a *Aplicaciones*), y se instala arrastrando una sobre la otra. El fondo lo dibuja `fondo_dmg.py` y las medidas de la ventana están en `dmg_ajustes.py` (cámbialos juntos: la flecha tiene que caer entre los iconos). Sin firma de desarrollador, la ventana añade al pie cómo abrirla la primera vez. Va comprimido y, antes de darlo por bueno, el script lo monta y comprueba que lleva la app y el acceso.
 
-El `.dmg` se crea siempre con `diskutil image create from` (macOS 14 o posterior); `hdiutil create`, obsoleto, ya no se usa. Si el Mac no tiene la orden, el script lo dice y termina (la app queda igualmente instalada y en `dist/`).
+La ventana decorada se hace con `dmgbuild`, que el script instala solo en el `.venv` la primera vez (necesita red). Si no se puede (sin red, sin Pillow…), avisa y crea el `.dmg` sencillo de siempre —solo la app y el acceso, sin decorar—, con `diskutil image create from` (macOS 14 o posterior); también se puede pedir a propósito con `DMG_SENCILLO=1 ./crear_dmg.sh`. Si el Mac no tiene esa orden, el script lo dice y termina (la app queda igualmente instalada y en `dist/`).
 
 Para rehacer solo el `.dmg` sin reconstruir la app: `./crear_dmg.sh` (usa la `dist/PDF2PPTXGraph.app` que ya haya). Hereda la firma de la app y, con las mismas variables de abajo, **firma y notariza también el `.dmg`** (primero la app, luego el instalador). Sin cuenta de desarrollador sale sin firmar, y en otro Mac pasa lo mismo que con el `.zip`: tras arrastrar la app a Aplicaciones, clic derecho → Abrir la primera vez.
 
