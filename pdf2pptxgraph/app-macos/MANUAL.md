@@ -767,6 +767,16 @@ terminar** cuando la ventana está detrás (§5), y los dos
 **Apariencia.** El **tamaño de letra del formulario** (0 = la del sistema) y el del
 **registro** y de la lista de avisos. Se aplican al guardar, sin reiniciar.
 
+**Se ajusta a tu pantalla.** Si la ventana es más baja que el formulario —por ejemplo a
+pantalla completa en un portátil de 14″ o en un monitor de 1920×1080— el formulario se
+compacta solo para caber sin barra de desplazamiento: primero baja un poco la letra (nunca
+de 8 pt), luego estrecha los espacios, acorta los cuadros de varias líneas y, si aún no
+basta, oculta la muestra de la plantilla. Al agrandar la ventana vuelve todo a su tamaño. El
+registro de la derecha también cede ancho para que el formulario siga en dos columnas.
+Desmarca *Reducir la letra del formulario si hace falta…* en Preferencias → Apariencia para
+dejarlo siempre como lo has elegido (y desplazarte si no cabe). En una ventana estrecha
+(una sola columna) no se toca.
+
 Debajo de *Máx. tokens por llamada* aparece lo que admite el modelo elegido y su
 tarifa, igual que en la ventana (§4.4): «claude-sonnet-5-5 admite hasta 128.000
 tokens de salida por llamada · 2,00 $/M de entrada y 10,00 $/M de salida». El

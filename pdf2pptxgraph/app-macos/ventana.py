@@ -46,6 +46,7 @@ from trabajador import ComprobadorClave, Trabajador
 
 
 from ventana_acciones import AccionesMixin
+from ventana_ajuste import AjusteMixin
 from ventana_cola import ColaMixin
 from ventana_comun import VERSION, SIN_PERFIL, SIN_PLANTILLA  # noqa: F401 - se reexportan
 from ventana_conversion import ConversionMixin
@@ -63,6 +64,7 @@ class Ventana(
     ValoresMixin,
     PerfilesMixin,
     AccionesMixin,
+    AjusteMixin,
     PrevisionMixin,
     ConversionMixin,
     ColaMixin,

@@ -67,6 +67,7 @@ app-macos/
 ├── main.py                  ← punto de entrada (F5 en VS Code)
 ├── ventana.py                ← ventana principal: arranque, geometría, arrastrar y soltar (226 líneas)
 ├── ventana_formulario.py    ← construye los paneles del formulario y la columna de trabajo
+├── ventana_ajuste.py        ← compacta letra y espacios del formulario si no cabe en la pantalla
 ├── ventana_menus.py          ← la barra de menús
 ├── ventana_valores.py       ← guardar y cargar el formulario, color, plantillas
 ├── campo_texto.py           ← cuadro de texto de varias líneas (público, tono, instrucciones)
