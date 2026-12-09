@@ -17,6 +17,7 @@ from PySide6.QtCore import QThread, QTimer, Slot
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
+    QInputDialog,
     QMessageBox,
 )
 
@@ -26,8 +27,9 @@ import vocabulario as voc
 from dialogos import (
     DialogoNuevaPlantilla,
 )
-from repaso import DialogoRepaso
 from motor import ErrorDeUso
+from motor import pdf_a_pptx as nucleo
+from repaso import DialogoRepaso
 from trabajador import Peticion, Trabajador
 from ventana_comun import en_hilo_principal
 
@@ -237,6 +239,83 @@ class ConversionMixin:
         if not self.campo_nombre.text().strip():
             peticion.salida = None
         self._arrancar(peticion, "Montando la presentación")
+
+    def unir_varios_pdf(self) -> None:
+        """Junta varios PDF y deja el resultado puesto como entrada."""
+        if self._ocupado():
+            return
+        elegidos, _ = QFileDialog.getOpenFileNames(
+            self, "Elige los PDF que quieres unir",
+            str(self.ajustes.obtener("ultima_carpeta_pdf")), "Documentos PDF (*.pdf)",
+        )
+        if not elegidos:
+            return
+        rutas = sorted((Path(r) for r in elegidos), key=lambda r: r.name.lower())
+        destino, _ = QFileDialog.getSaveFileName(
+            self, "Guardar el PDF unido como",
+            str(rutas[0].with_name(f"{rutas[0].stem}-unido.pdf")), "Documentos PDF (*.pdf)",
+        )
+        if not destino:
+            return
+        try:
+            unido = nucleo.unir_pdfs(rutas, Path(destino))
+        except (nucleo.ErrorDeUso, OSError) as exc:
+            QMessageBox.warning(self, "Unir PDF", str(exc))
+            return
+        self.cargar_pdf(unido)
+        self._al_registrar(f"✓ {len(rutas)} PDF unidos en {unido.name}: " + ", ".join(r.name for r in rutas))
+
+    def traducir_un_guion(self) -> None:
+        """Traduce un guion ya hecho y monta la presentación en ese idioma."""
+        if self._ocupado():
+            return
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Elige el guion que quieres traducir", self._carpeta_de_guiones(), "Guiones (*.json)"
+        )
+        if not ruta:
+            return
+        idioma, vale = QInputDialog.getItem(
+            self, "Traducir", "Idioma de la traducción:",
+            ["inglés", "valenciano", "francés", "alemán", "italiano", "portugués", "español"], 0, True,
+        )
+        if not vale or not idioma.strip():
+            return
+        peticion = self._peticion_base()
+        if not peticion.clave_api:
+            self._avisar_sin_clave()
+            return
+        peticion.tarea = "traducir"
+        peticion.guion = Path(ruta)
+        peticion.idioma = idioma.strip()
+        peticion.salida = None
+        self._arrancar(peticion, "Traduciendo")
+
+    def comparar_modelos_con_el_pdf(self) -> None:
+        """Convierte el PDF puesto con el modelo elegido y con otro."""
+        if self._ocupado():
+            return
+        pdf = self.campo_pdf.text().strip()
+        if not pdf:
+            QMessageBox.information(self, "Comparar", "Elige antes un PDF.")
+            return
+        peticion = self._peticion_base()
+        if not peticion.clave_api:
+            self._avisar_sin_clave()
+            return
+        otros = [m for m in nucleo.MODELOS if m != peticion.modelo]
+        otro, vale = QInputDialog.getItem(
+            self, "Comparar", f"Además de {peticion.modelo}, convertir con:", otros, 0, False
+        )
+        if not vale:
+            return
+        if QMessageBox.question(
+            self, "Comparar", "Se hacen dos conversiones completas y se pagan las dos. ¿Sigo?"
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        peticion.tarea = "comparar"
+        peticion.comparar_con = otro
+        peticion.pdf = Path(pdf).expanduser()
+        self._arrancar(peticion, "Comparando")
 
     def crear_plantilla(self) -> None:
         """Deduce una plantilla a partir de una presentación existente."""

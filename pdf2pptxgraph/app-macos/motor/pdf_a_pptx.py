@@ -10032,6 +10032,9 @@ def _opciones_de_diseno_y_salida(parser: argparse.ArgumentParser) -> None:
     g.add_argument("--color", default="", help="color principal en hexadecimal; manda sobre la plantilla")
     g.add_argument("--guion-salida", type=Path, help="guarda además el guion en JSON")
     g.add_argument("--desde-guion", type=Path, help="construye el .pptx desde un guion JSON (sin llamar a la API)")
+    g.add_argument("--unir", type=Path, nargs="+", metavar="PDF", help="une estos PDF al de entrada y convierte el resultado")
+    g.add_argument("--traducir", metavar="IDIOMA", help="traduce el guion de --desde-guion y monta la presentación")
+    g.add_argument("--comparar", nargs="+", metavar="MODELO", help="convierte con cada uno de estos modelos y compara")
     g.add_argument("-v", "--verbose", action="store_true", help="registro detallado")
 
 
@@ -10434,6 +10437,141 @@ def _convertir_uno(cfg: Config) -> ResultadoDeFichero:
 
 CARPETA_PPTX: Final[str] = "pptx"
 
+
+# ── Unir, traducir y comparar ───────────────────────────────────────────────
+
+
+def unir_pdfs(rutas: Sequence[Path], destino: Path) -> Path:
+    """
+    Junta varios PDF en uno, en el orden dado y con un marcador por fichero, que
+    la conversión puede usar como bloques. No pisa nada: devuelve la ruta escrita.
+    """
+    if len(rutas) < 2:
+        raise ErrorDeUso("Para unir hacen falta al menos dos PDF.")
+    escritor = PdfWriter()
+    for ruta in rutas:
+        lector = abrir_pdf(ruta)  # avisa con claridad si falta o está protegido
+        escritor.append(lector, outline_item=ruta.stem)
+    destino = ruta_libre(destino)
+    with destino.open("wb") as fichero:
+        escritor.write(fichero)
+    return destino
+
+
+TEXTOS_POR_LLAMADA: Final[int] = 120
+
+ESQUEMA_TRADUCCION: Final[dict[str, Any]] = {
+    "type": "object",
+    "properties": {"traducciones": {"type": "array", "items": {"type": "string"}}},
+    "required": ["traducciones"],
+    "additionalProperties": False,
+}
+
+
+def _huecos_de_texto(guion: Guion) -> list[tuple[str, Callable[[str], None]]]:
+    """Cada texto traducible del guion y cómo volver a ponerlo. El código no se toca."""
+    huecos: list[tuple[str, Callable[[str], None]]] = []
+
+    def atributo(objeto: Any, nombre: str) -> None:
+        if texto := getattr(objeto, nombre):
+            huecos.append((texto, lambda nuevo: setattr(objeto, nombre, nuevo)))
+
+    def en_posicion(textos: list[str], i: int) -> Callable[[str], None]:
+        def poner(nuevo: str) -> None:
+            textos[i] = nuevo
+
+        return poner
+
+    def lista(textos: list[str]) -> None:
+        huecos.extend((texto, en_posicion(textos, i)) for i, texto in enumerate(textos) if texto)
+
+    for nombre in ("titulo", "subtitulo", "cierre_titulo"):
+        atributo(guion, nombre)
+    lista(guion.indice)
+    lista(guion.cierre_puntos)
+    for d in guion.diapositivas:
+        for nombre in ("titulo", "subtitulo", "remate", "notas", "seccion"):
+            atributo(d, nombre)
+        for punto in d.puntos:
+            atributo(punto, "texto")
+        for fila in d.tabla:
+            lista(fila)
+    for pregunta in guion.preguntas:
+        atributo(pregunta, "enunciado")
+        atributo(pregunta, "porque")
+        lista(pregunta.opciones)
+    return huecos
+
+
+def traducir_guion(cliente: anthropic.Anthropic, cfg: Config, guion: Guion, idioma: str) -> Guion:
+    """
+    Traduce el guion en el sitio. Cada texto distinto se pide una sola vez, así
+    un título que se repite en el índice y en una sección queda igual.
+    """
+    huecos = _huecos_de_texto(guion)
+    unicos = list(dict.fromkeys(texto for texto, _ in huecos))
+    sistema = (
+        f"Traduces al {idioma} los textos de una presentación docente. Devuelve en «traducciones» "
+        "exactamente un elemento por cada texto recibido y en el mismo orden. No traduzcas código, "
+        "nombres de órdenes, siglas técnicas ni fórmulas, y no añadas ni quites información."
+    )
+    hechas: dict[str, str] = {}
+    tandas = range(0, len(unicos), TEXTOS_POR_LLAMADA)
+    for n, desde in enumerate(tandas, 1):
+        tanda = unicos[desde : desde + TEXTOS_POR_LLAMADA]
+        etiqueta = f"traducción {n}/{len(tandas)}"
+        log.info("→ %s", etiqueta)
+        datos = llamar_modelo(
+            cliente,
+            cfg,
+            sistema=sistema,
+            contenido=[{"type": "text", "text": json.dumps(tanda, ensure_ascii=False)}],
+            esquema=ESQUEMA_TRADUCCION,
+            etiqueta=etiqueta,
+        )
+        nuevos = datos.get("traducciones") or []
+        if len(nuevos) != len(tanda):
+            raise ErrorDeUso(
+                f"La {etiqueta} ha devuelto {len(nuevos)} textos en vez de {len(tanda)}: no la aplico."
+            )
+        hechas.update(zip(tanda, map(str, nuevos), strict=True))
+    for texto, poner in huecos:
+        poner(hechas[texto])
+    cfg.idioma = idioma
+    return guion
+
+
+def comparar_conversion(cfg: Config, modelos: Sequence[str]) -> list[tuple[str, ResultadoDeFichero]]:
+    """Convierte el mismo PDF con cada modelo, a ficheros distintos, y resume coste y tamaño."""
+    assert cfg.pdf is not None
+    if len(set(modelos)) < 2:
+        raise ErrorDeUso("Para comparar hacen falta dos modelos distintos.")
+    base = cfg.salida or cfg.pdf.with_suffix(".pptx")
+    hechos: list[tuple[str, ResultadoDeFichero]] = []
+    for modelo in dict.fromkeys(modelos):
+        comprobar_cancelacion(cfg)
+        log.info("\n── %s ──", modelo)
+        suyo = replace(
+            cfg,
+            modelo=modelo,
+            salida=base.with_name(f"{base.stem}-{modelo}.pptx"),
+            guion_salida=None,
+            contador=Contador(),
+        )
+        hechos.append((modelo, convertir_uno(suyo)))
+    log.info("\nComparación:")
+    for modelo, r in hechos:
+        coste = "sin tarifa" if r.coste is None else f"{r.coste:.2f} $".replace(".", ",")
+        log.info(
+            "  %s · %d diapositivas · %s · %.0f s · %s",
+            modelo,
+            r.diapositivas,
+            coste,
+            r.segundos,
+            r.salida.name if r.salida else r.error,
+        )
+    return hechos
+
 # Por PDF: (figuras descartadas, figuras elegidas por página), ambas por huella.
 FigurasPorPdf = dict[Path, tuple[set[int], dict[int, int]]]
 
@@ -10751,6 +10889,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             return crear_plantilla_desde_pptx(args.crear_plantilla, args.nombre_plantilla, None)
 
         cfg = configurar(args)
+        if args.unir:
+            if cfg.pdf is None:
+                raise ErrorDeUso("--unir necesita además el primer PDF.")
+            cfg.pdf = unir_pdfs([cfg.pdf, *args.unir], cfg.pdf.with_name(f"{cfg.pdf.stem}-unido.pdf"))
+            log.info("PDF unido: %s", cfg.pdf)
+        if args.traducir and not args.desde_guion:
+            raise ErrorDeUso("--traducir trabaja sobre un guion: añade --desde-guion GUION.json")
+        if args.comparar:
+            if cfg.pdf is None:
+                raise ErrorDeUso("--comparar necesita un PDF.")
+            comparar_conversion(cfg, args.comparar)
+            return 0
 
         if args.listar_bloques:
             return listar_bloques(cfg)
@@ -10778,10 +10928,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Reconstrucción desde un guion ya revisado: no se llama a la API.
         if args.desde_guion:
             guion = cargar_guion(args.desde_guion)
+            origen = args.desde_guion
+            if args.traducir:
+                traducir_guion(crear_cliente(cfg.clave), cfg, guion, args.traducir)
+                origen = guardar_guion(
+                    guion, origen.with_name(f"{origen.stem}-{args.traducir}.json")
+                )
+                log.info("Guion traducido: %s", origen)
             constructor = ConstructorPptx(cfg)
             constructor.construir(guion)
             salida = constructor.guardar(
-                resolver_salida(cfg.salida, args.desde_guion.with_suffix(".pptx"))
+                resolver_salida(cfg.salida, origen.with_suffix(".pptx"))
             )
             log.info(
                 "✓ %s · plantilla «%s» (desde %s)\n  %s",

@@ -1049,3 +1049,12 @@ Si una página tiene más figuras que diapositivas, las que sobran reciben una d
 - Al terminar se avisa de **diapositivas que parecen repetidas** y de **accesibilidad**:
   diapositivas sin título o con el mismo, y colores de la plantilla con poco contraste.
   Solo avisa; no cambia nada.
+
+## Unir, traducir y comparar
+
+- **Unir varios PDF** (menú Archivo, o `uno.pdf --unir dos.pdf tres.pdf`): los junta en orden
+  alfabético (en consola, en el orden escrito) con un marcador por fichero, y deja el unido como entrada.
+- **Traducir un guion** (o `--desde-guion g.json --traducir inglés`): guarda el guion traducido y
+  monta su presentación. El código no se traduce. Las figuras salen del PDF que tengas puesto.
+- **Comparar dos modelos** (o `--comparar modelo1 modelo2`): dos conversiones completas, a dos
+  ficheros, con diapositivas, coste y tiempo de cada una. Se pagan las dos.
