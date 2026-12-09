@@ -64,6 +64,7 @@ class Peticion:
     figuras_vectoriales: bool = False
     extras: list[str] = field(default_factory=list)  # ver nucleo.EXTRAS
     planificar: bool = False  # una llamada previa que reparte el contenido
+    lotes_paralelo: int = 0  # lotes a la vez; 0 = automático
     ecuaciones_editables: bool = False  # al copiar un PowerPoint: ecuaciones como ecuaciones
     preguntas: int = 0  # preguntas de repaso por bloque
     preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
@@ -191,6 +192,7 @@ def configuracion_de(p: Peticion) -> nucleo.Config:
         cierre=p.cierre,
         figuras=p.figuras,
         planificar=p.planificar,
+        lotes_paralelo=p.lotes_paralelo,
         ecuaciones_editables=p.ecuaciones_editables,
         figuras_hueco=p.figuras_hueco,
         figuras_vectoriales=p.figuras_vectoriales,

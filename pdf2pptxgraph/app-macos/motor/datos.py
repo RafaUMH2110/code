@@ -5,6 +5,7 @@ Módulo `datos` del motor de PDF2PPTXGraph.
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass
 from dataclasses import field
 from datetime import date
@@ -210,12 +211,16 @@ class Contador:
     cache_lectura: int = 0
     llamadas: int = 0
 
+    # Los lotes en paralelo suman a la vez; sin el cerrojo, «+=» puede perder cuentas.
+    _cerrojo: Any = field(default_factory=threading.Lock, repr=False, compare=False)
+
     def sumar(self, uso: Any) -> None:
-        self.llamadas += 1
-        self.entrada += getattr(uso, "input_tokens", 0) or 0
-        self.salida += getattr(uso, "output_tokens", 0) or 0
-        self.cache_escritura += getattr(uso, "cache_creation_input_tokens", 0) or 0
-        self.cache_lectura += getattr(uso, "cache_read_input_tokens", 0) or 0
+        with self._cerrojo:
+            self.llamadas += 1
+            self.entrada += getattr(uso, "input_tokens", 0) or 0
+            self.salida += getattr(uso, "output_tokens", 0) or 0
+            self.cache_escritura += getattr(uso, "cache_creation_input_tokens", 0) or 0
+            self.cache_lectura += getattr(uso, "cache_read_input_tokens", 0) or 0
 
     def resumen(self) -> str:
         return (
@@ -290,6 +295,7 @@ class Config:
     figuras_propias: dict[int, str] = field(default_factory=dict)
     repesca: bool = REPESCAR_PAGINAS  # reintentar las páginas sin diapositiva
     planificar: bool = False  # una llamada previa que reparte el contenido
+    lotes_paralelo: int = 0  # lotes que se redactan a la vez; 0 = automático (ver guion.lotes_a_la_vez)
     ecuaciones_editables: bool = False  # en la copia desde PowerPoint: las ecuaciones, como ecuaciones
     verificar: bool = True  # contrastar cifras y siglas con el PDF de origen
     instrucciones: str = ""  # instrucciones adicionales libres, que se añaden al prompt
