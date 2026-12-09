@@ -2,7 +2,7 @@
 """
 PDF2PPTXGraph · Punto de entrada de la app.
 
-Última modificación: 2026-12-10 00:14 (hora de España)
+Última modificación: 2026-12-10 00:16 (hora de España)
 
 Para ejecutarla desde VS Code: abre esta carpeta, pulsa F5 (la configuración
 de `.vscode/launch.json` ya apunta aquí) o simplemente:
@@ -16,12 +16,13 @@ La primera vez, instala las dependencias:
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from pathlib import Path
 
 # Se actualiza junto con la línea «Última modificación» de la cabecera.
-_ULTIMA_MODIFICACION = "última modificación 2026-12-10 00:14"
+_ULTIMA_MODIFICACION = "última modificación 2026-12-10 00:16"
 
 CARPETA_APP = Path(__file__).resolve().parent
 if str(CARPETA_APP) not in sys.path:
@@ -98,7 +99,7 @@ def main() -> int:
     try:
         import opentelemetry.propagate  # noqa: F401
     except Exception:  # noqa: BLE001 - es opcional: sin él, el SDK sigue funcionando
-        pass
+        logging.getLogger(__name__).debug("OpenTelemetry no se ha podido precargar", exc_info=True)
 
     aplicacion = QApplication(sys.argv)
     aplicacion.setApplicationDisplayName("PDF2PPTXGraph")
