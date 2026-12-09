@@ -3376,6 +3376,8 @@ def prueba_figuras_del_modelo() -> None:
     ])
     nuevas = app.colocar_huerfanas(pocas, cfg, [(1, 3)])
     comprobar(nuevas == 1 and [d.pagina for d in pocas] == [1, 1, 3], f"la segunda figura tiene sitio ({nuevas})")
+    titulos = [d.titulo for d in pocas]
+    comprobar(len(set(titulos)) == len(titulos), f"y su título no repite el de otra diapositiva ({titulos})")
     constructor = app.ConstructorPptx(cfg)
     constructor.construir(app.Guion(titulo="t", diapositivas=pocas))
     comprobar(constructor.figuras_puestas == 3, f"y no se queda ninguna fuera ({constructor.figuras_puestas})")
@@ -3447,6 +3449,60 @@ def prueba_varias_figuras() -> None:
     constructor = app.ConstructorPptx(hueco)
     constructor.construir(app.Guion(titulo="t", diapositivas=[primera]))
     comprobar(constructor.figuras_puestas == 2, "y en modo hueco, dos huecos")
+
+
+def prueba_marcadores_reales() -> None:
+    """Título y cuerpo son marcadores de PowerPoint, no cuadros sueltos; ninguno queda vacío."""
+    print("\n38 bis 3) Marcadores de posición reales")
+    from pptx.enum.shapes import PP_PLACEHOLDER as TIPO
+
+    guion = app.Guion(titulo="Redes", cierre_titulo="Ideas", cierre_puntos=["Una"], diapositivas=app.convertir_diapositivas([
+        {"titulo": "Bloque", "tipo": "seccion"},
+        {"titulo": "Contenido", "puntos": ["Primero", "Segundo"]},
+        {"titulo": "Código", "codigo": "int x;", "puntos": ["Antes"]},
+        {"titulo": "Dos", "tipo": "dos_columnas", "subtitulo": "A|B",
+         "puntos": [{"texto": "a", "columna": 0}, {"texto": "b", "columna": 1}]},
+    ]))
+    cfg = app.Config(plantilla=app.cargar_plantilla(""), cierre=True, indice=True)
+    constructor = app.ConstructorPptx(cfg)
+    constructor.construir(guion)
+    lista = list(constructor.presentacion.slides)
+    comprobar(lista[0].shapes.title is not None and "Redes" in lista[0].shapes.title.text_frame.text,
+              "la portada tiene su título en el marcador de título")
+
+    contenido = [d for d in lista if d.shapes.title is not None and d.shapes.title.text_frame.text == "Contenido"]
+    comprobar(len(contenido) >= 1, "se encuentra la diapositiva de contenido")
+    cuerpos = [f for f in contenido[-1].placeholders if f.placeholder_format.type in (TIPO.BODY, TIPO.OBJECT)]
+    comprobar(len(cuerpos) == 1 and "Primero" in cuerpos[0].text_frame.text, "el texto va en el marcador de contenido")
+    comprobar(not [f for d in lista for f in d.placeholders if not f.text_frame.text.strip()], "ningún marcador queda vacío")
+    antes = [d for d in lista if d.shapes.title is not None and d.shapes.title.text_frame.text == "Código"]
+    comprobar(len(antes) == 1, "las de código también llevan título de verdad")
+    pie = [f for f in contenido[-1].shapes if f.has_text_frame and f.name.startswith("TextBox") and "ISA" in f.text_frame.text
+           or f.has_text_frame and "Rafael" in f.text_frame.text]
+    comprobar(not any(f.is_placeholder for f in pie), "el pie y el número siguen siendo cuadros sueltos")
+
+    # Con un .pptx propio: se heredan sus diseños, y si no tiene uno válido, se cae a cuadros.
+    base = SALIDAS / "base_marcadores.pptx"
+    app.Presentation().save(str(base))
+    plantilla = app.cargar_plantilla("")
+    plantilla.datos["base_pptx"] = str(base)
+    constructor = app.ConstructorPptx(app.Config(plantilla=plantilla))
+    constructor.construir(app.Guion(titulo="t", diapositivas=app.convertir_diapositivas([
+        {"titulo": "Uno", "puntos": ["Primero"]}])))
+    titulos = [d.shapes.title.text_frame.text for d in constructor.presentacion.slides if d.shapes.title is not None]
+    comprobar("Uno" in titulos, f"con un .pptx base también hay marcadores ({titulos})")
+    # Plantilla sin ningún diseño con título: todo en cuadros, sin fallar.
+    sin = app.Presentation()
+    for diseno in list(sin.slide_layouts):
+        for forma in list(diseno.placeholders):
+            forma._element.getparent().remove(forma._element)  # noqa: SLF001
+    constructor = app.ConstructorPptx(app.Config(plantilla=app.cargar_plantilla("")))
+    constructor.presentacion = sin
+    constructor._disenos = {}  # noqa: SLF001
+    constructor.construir(app.Guion(titulo="t", diapositivas=app.convertir_diapositivas([
+        {"titulo": "Uno", "puntos": ["Primero"]}])))
+    comprobar(any("Uno" in f.text_frame.text for d in sin.slides for f in d.shapes if f.has_text_frame),
+              "sin diseños con título, cae a cuadros de texto sin fallar")
 
 
 def prueba_maximo_y_revision() -> None:
@@ -3675,6 +3731,7 @@ if __name__ == "__main__":
     prueba_moodle_y_pdf()
     prueba_figuras_del_modelo()
     prueba_varias_figuras()
+    prueba_marcadores_reales()
     prueba_maximo_y_revision()
     prueba_unir_traducir_comparar()
     prueba_texto_y_modificar()

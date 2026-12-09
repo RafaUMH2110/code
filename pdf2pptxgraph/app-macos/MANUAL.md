@@ -193,6 +193,12 @@ Y cuatro casillas:
   diapositiva (por ejemplo «antes y después»), llevan hasta **tres** figuras,
   colocadas en fila o en columna según la forma del hueco, sin pisarse; en el
   JSON del guion van en `figuras_extra`.
+- **Marcadores de PowerPoint de verdad.** Los títulos (y el texto principal de las
+  diapositivas de contenido) son marcadores del diseño de la plantilla, no cuadros
+  sueltos: aparecen en la vista Esquema, los lectores de pantalla los leen como
+  título y «Restablecer» los recoloca. Si la plantilla no tiene un diseño con
+  título, se usan cuadros de texto como antes. Una diapositiva que el programa añade
+  para una figura sin sitio ya no repite el título de la anterior.
   - **Dejar un hueco en vez de la imagen** (debajo, solo activa con la anterior)
     — marca dónde iría cada figura con un recuadro de su forma y la página de la
     que sale, para pegarla tú a mano. La maqueta queda igual.

@@ -13,6 +13,7 @@ try:
     from pptx.dml.color import RGBColor
     from pptx.enum.dml import MSO_LINE
     from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.shapes import PP_PLACEHOLDER
     from pptx.enum.text import MSO_ANCHOR
     from pptx.enum.text import MSO_AUTO_SIZE
     from pptx.enum.text import PP_ALIGN

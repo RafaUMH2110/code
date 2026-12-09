@@ -135,8 +135,14 @@ def colocar_huerfanas(
             for figura in pendientes:
                 suyas = [d.titulo for d in diapositivas if d.pagina == pagina and d.titulo]
                 titulo = " ".join(figura.rotulo.split()) or (
-                    suyas[-1] if suyas else f"Figura de la página {pagina}"
+                    f"{suyas[-1][:58]} (figura)" if suyas else f"Figura de la página {pagina}"
                 )
+                # Dos diapositivas con el mismo título se confunden en el índice y al navegar.
+                usados = {" ".join(d.titulo.lower().split()) for d in diapositivas}
+                base, numero = titulo[:62], 1
+                while " ".join(titulo.lower().split()) in usados:
+                    numero += 1
+                    titulo = f"{base} {numero}"
                 donde = next(
                     (i for i, d in enumerate(diapositivas) if d.pagina > pagina), len(diapositivas)
                 )
