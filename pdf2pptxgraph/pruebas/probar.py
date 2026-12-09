@@ -1016,7 +1016,10 @@ def prueba_coste_limites_y_perfiles() -> None:
     import tempfile
     with tempfile.TemporaryDirectory() as temporal:
         previa = app.DIR_PLANTILLAS
+        local_previa = app.DIR_PLANTILLAS_LOCAL
         app.DIR_PLANTILLAS = Path(temporal)
+        # El motor trae un perfil de ejemplo en su carpeta: aquí se parte de cero.
+        app.DIR_PLANTILLAS_LOCAL = Path(temporal) / "sin-nada"
         try:
             perfil = app.Perfil(
                 nombre="Primero de carrera", publico="alumnos de primero, sin base previa",
@@ -1064,6 +1067,7 @@ def prueba_coste_limites_y_perfiles() -> None:
                 comprobar("Disponibles" in str(exc), "avisa y enumera los disponibles si no existe")
         finally:
             app.DIR_PLANTILLAS = previa
+            app.DIR_PLANTILLAS_LOCAL = local_previa
 
 
 def prueba_huecos_de_figura() -> None:
@@ -2991,7 +2995,7 @@ def prueba_scripts_de_construccion() -> None:
     import subprocess
 
     print("\n27) Scripts de construcción: variables seguidas de texto no ASCII")
-    carpeta = Path(app.__file__).resolve().parent.parent / "app-macos"
+    carpeta = PROYECTO.parent / "app-macos"
     scripts = sorted(carpeta.glob("*.sh"))
     comprobar({p.name for p in scripts} >= {"construir_app.sh", "crear_dmg.sh", "ejecutar.sh"},
               f"se revisan los scripts ({[p.name for p in scripts]})")

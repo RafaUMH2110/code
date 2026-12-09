@@ -790,7 +790,7 @@ python pdf_a_pptx.py apunte.pdf --plantilla umh-azul
 El script busca las plantillas, por este orden, en:
 
 1. `/Users/rafa/Programas/tmp/plantillas_pptx` (la constante `DIR_PLANTILLAS`)
-2. la carpeta `plantillas/` que está junto al script
+2. la carpeta `plantillas/` del motor (`app-macos/motor/plantillas/`)
 
 Así puedes tener las tuyas fuera del repositorio y, aun así, llevarte el proyecto a otro
 equipo sin que deje de funcionar. `--plantilla` también acepta una ruta completa.
@@ -922,7 +922,7 @@ Al guardar, la plantilla aparece en la lista y queda elegida.
 
 ## 14. Personalizar lo que no está en la plantilla
 
-Lo visual va en la plantilla. En el **bloque de configuración del principio del script**
+Lo visual va en la plantilla. En el **bloque de configuración del principio de `app-macos/motor/configuracion.py`**
 quedan las cosas que no cambian de una presentación a otra:
 
 - **`AUTORIA`** — nombre, departamento, correo y la leyenda del pie. Cámbialo una vez y vale

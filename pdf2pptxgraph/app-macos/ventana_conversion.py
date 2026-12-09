@@ -47,7 +47,7 @@ class ConversionMixin:
 
     def _orden_equivalente(self) -> str:
         """La misma conversión, escrita para la línea de órdenes."""
-        partes = ["python motor/pdf_a_pptx.py"]
+        partes = ["python -m motor"]
         pdf = self.campo_pdf.text().strip()
         if pdf:
             partes.append(f'"{pdf}"')

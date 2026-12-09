@@ -2,7 +2,7 @@
 Prueba de extremo a extremo de la app PySide6 (sin pantalla, cliente falso).
 
 Reutiliza el cliente de API simulado de pruebas/probar.py, pero lo monta
-contra la copia del motor que vive en macos/pdf2pptxgraph/motor/, y ejercita
+contra el motor (el paquete app-macos/motor/, la única copia), y ejercita
 Trabajador directamente (sin hilo de Qt: se llama a ejecutar() en el hilo
 principal, que es más simple de comprobar) para cubrir: conversión completa,
 cancelación a media conversión, "solo guion", construir desde un guion ya
@@ -43,11 +43,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import anthropic  # noqa: E402
 
+from motor import pdf_a_pptx as nucleo  # noqa: E402
+
+# El motor es uno solo: `probar` (que también lo usa) sustituye `carpeta_cache` al
+# importarse, así que la de verdad se guarda antes.
+_CARPETA_CACHE_REAL = nucleo.carpeta_cache
+
 import probar as base  # noqa: E402  (trae ClienteFalso, lote(), marco(), ENTRADAS)
 
 anthropic.Anthropic = base.ClienteFalso  # type: ignore[assignment]
 
-from motor import pdf_a_pptx as nucleo  # noqa: E402
 from trabajador import Peticion, Trabajador  # noqa: E402
 import vocabulario as voc  # noqa: E402
 
@@ -66,7 +71,6 @@ def comprobar(condicion: bool, mensaje: str) -> None:
 
 # La caché del motor, a «salidas/» y apagada por defecto: las pruebas convierten
 # el mismo PDF una y otra vez, y con ella puesta la segunda no llamaría a la API.
-_CARPETA_CACHE_REAL = nucleo.carpeta_cache  # la de verdad, para comprobarla luego
 nucleo.carpeta_cache = lambda: SALIDAS / "cache"  # type: ignore[assignment]
 
 
@@ -409,6 +413,38 @@ def _revisar_migracion_del_maximo() -> None:
 
 
 _revisar_migracion_del_maximo()
+
+
+def _revisar_motor_en_paquete() -> None:
+    """El motor es un paquete con una sola copia: la fachada, `-m motor` y el lanzador de cli/."""
+    import subprocess
+
+    from motor import configuracion as configuracion_
+
+    print("\n10 bis) El motor, un paquete con una sola copia")
+    previa = nucleo.DIR_PLANTILLAS
+    nucleo.DIR_PLANTILLAS = Path("/tmp/carpeta-de-prueba")
+    try:
+        comprobar(configuracion_.DIR_PLANTILLAS == Path("/tmp/carpeta-de-prueba"),
+                  "escribir en la fachada llega al módulo donde se usa")
+        comprobar(nucleo.carpeta_de_plantillas() == Path("/tmp/carpeta-de-prueba"),
+                  "y las funciones del motor ven el valor nuevo")
+    finally:
+        nucleo.DIR_PLANTILLAS = previa
+    comprobar(nucleo.DIR_PLANTILLAS == previa, "y se puede restaurar")
+    entorno = {**os.environ, "ANTHROPIC_API_KEY": "sk-ant-falsa-para-pruebas"}
+    for orden, donde in (
+        ([sys.executable, "-m", "motor", "--listar-modelos"], APP),
+        ([sys.executable, str(APP.parent / "cli" / "pdf_a_pptx.py"), "--listar-modelos"], APP.parent / "cli"),
+    ):
+        resultado = subprocess.run(orden, cwd=donde, capture_output=True, text=True, env=entorno, timeout=120)
+        comprobar(resultado.returncode == 0 and "claude-" in resultado.stdout,
+                  f"{' '.join(orden[1:3])} lista los modelos (código {resultado.returncode})")
+    modulos = sorted(p.stem for p in (APP / "motor").glob("*.py") if p.stem not in {"__init__", "__main__", "pdf_a_pptx"})
+    comprobar(len(modulos) >= 30, f"el motor está repartido en módulos ({len(modulos)})")
+
+
+_revisar_motor_en_paquete()
 
 
 def _revisar_claves() -> None:

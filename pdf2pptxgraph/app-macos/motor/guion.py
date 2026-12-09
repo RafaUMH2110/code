@@ -1,0 +1,441 @@
+"""
+Módulo `guion` del motor de PDF2PPTXGraph.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from typing import Any
+from typing import Sequence
+
+from .terceros import (  # noqa: F401
+    anthropic,
+)
+
+from . import cache as _cache
+from . import cliente as _cliente
+from . import redaccion as _redaccion
+from .cache import (
+    clave_de_conversion,
+    escribir_cache,
+    leer_cache,
+)
+from .claves import (
+    claves_disponibles,
+    elegir_clave,
+)
+from .cobertura import (
+    ESQUEMA_LOTE,
+    ESQUEMA_MARCO,
+    ajustar_a_origen,
+    anadir_lo_que_falta,
+    fusionar_pobres,
+    partir_codigo_y_tablas,
+)
+from .configuracion import (
+    MAX_PUNTOS_POR_DIAPOSITIVA,
+    log,
+)
+from .contenido import (
+    construir_contenido,
+)
+from .datos import (
+    Config,
+    Diapositiva,
+    ErrorDeUso,
+    Guion,
+    comprobar_cancelacion,
+)
+from .extractos import (
+    tabla_a_markdown,
+)
+from .guion_json import (
+    convertir_preguntas,
+    guion_a_json,
+)
+from .pdf_origen import (
+    InfoPdf,
+    bloques_del_pdf,
+    bloques_en_paginas,
+    partir_en_lotes,
+)
+from .previsiones import (
+    convertir_diapositivas,
+    dividir_largas,
+    marcar_secciones,
+    rangos,
+    tope_de,
+)
+from .redaccion import (
+    ESQUEMA_DIAPOSITIVA,
+    MATICES,
+    anunciar_plan,
+    pedir_plan,
+    prompt_lote,
+)
+from .reparto_figuras import (
+    asignar_figuras,
+    colocar_huerfanas,
+)
+from .repaso_preguntas import (
+    generar_preguntas,
+    preguntas_a_diapositivas,
+)
+from .repesca import (
+    paginas_sin_cubrir,
+    prompt_marco,
+    repescar_paginas,
+)
+from .revision import (
+    revisar_guion,
+)
+from .utiles import (
+    normalizar_texto,
+)
+
+def prompt_rehacer(
+    cfg: Config, diapositiva: Diapositiva, matiz: str, vecinas: Sequence[str]
+) -> str:
+    """
+    Instrucciones para rehacer una sola diapositiva que no ha convencido.
+
+    Se le da la diapositiva actual entera y las de alrededor: sin eso, lo que
+    vuelve encaja mal con lo que tiene al lado, repite lo de la anterior o
+    cambia de tono. El matiz va al final, que es donde más pesa.
+    """
+    actual = [f"tipo: {diapositiva.tipo}", f"título: {diapositiva.titulo}"]
+    if diapositiva.subtitulo:
+        actual.append(f"subtítulo: {diapositiva.subtitulo}")
+    for punto in diapositiva.puntos:
+        actual.append(f"{'  ' * punto.nivel}· {punto.texto}")
+    if diapositiva.codigo:
+        actual.append(f"código ({diapositiva.lenguaje or 'otro'}):\n{diapositiva.codigo}")
+    if diapositiva.tabla:
+        actual.append("tabla:\n" + tabla_a_markdown(diapositiva.tabla))
+    if diapositiva.remate:
+        actual.append(f"remate: {diapositiva.remate}")
+    if diapositiva.notas:
+        actual.append(f"notas: {diapositiva.notas}")
+
+    alrededor = ""
+    if vecinas:
+        lista = "\n".join(f"  · {t}" for t in vecinas)
+        alrededor = f"\nDiapositivas de alrededor (no las repitas ni las contradigas):\n{lista}\n"
+
+    encargo = matiz.strip() or "Rehazla mejor: más clara y más útil para quien la escuche."
+    pagina = f"la página {diapositiva.pagina}" if diapositiva.pagina else "el documento"
+
+    return f"""Rehaz UNA diapositiva de una presentación ya generada a partir de {pagina}.
+{alrededor}
+Como está ahora:
+{chr(10).join("  " + linea for linea in actual)}
+
+Qué hay que cambiar:
+  {encargo}
+
+Devuelve la diapositiva rehecha, entera y con las mismas reglas que el resto de
+la presentación. Mantén su página de origen ({diapositiva.pagina or 0}). Puedes
+cambiar el tipo si el contenido lo pide. Si lo que se pide no se puede hacer con
+lo que dice el documento, devuelve la mejor versión posible sin inventar datos."""
+
+
+def rehacer_diapositiva(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    diapositiva: Diapositiva,
+    matiz: str = "",
+    vecinas: Sequence[str] = (),
+    modo: str = "",
+) -> Diapositiva:
+    """
+    Pide otra versión de una diapositiva concreta, sin tocar el resto.
+
+    Es una llamada corta: solo viaja la página de la que salió, no el documento
+    entero, así que rehacer cuesta una fracción de lo que costó generarla.
+    """
+    assert cfg.pdf is not None
+    matiz = MATICES.get(matiz.strip().lower(), matiz)
+    instrucciones = prompt_rehacer(cfg, diapositiva, matiz, vecinas)
+
+    if diapositiva.pagina:
+        contenido = construir_contenido(
+            cfg, modo or cfg.modo, diapositiva.pagina, diapositiva.pagina, instrucciones
+        )
+    else:
+        # Sin página de origen no hay nada que recortar: va solo el encargo.
+        contenido = [{"type": "text", "text": instrucciones}]
+
+    datos = _cliente.llamar_modelo(
+        cliente,
+        cfg,
+        sistema=_redaccion.prompt_sistema(cfg),
+        contenido=contenido,
+        esquema=ESQUEMA_DIAPOSITIVA,
+        etiqueta=f"rehacer «{diapositiva.titulo[:40]}»",
+    )
+    nuevas = convertir_diapositivas([datos.get("diapositiva")])
+    if not nuevas:
+        raise ErrorDeUso("El modelo no ha devuelto ninguna diapositiva aprovechable.")
+
+    rehecha = nuevas[0]
+    # Lo que se decidió a mano sobre la figura no lo decide el modelo.
+    rehecha.pagina = rehecha.pagina or diapositiva.pagina
+    rehecha.seccion = diapositiva.seccion
+    rehecha.sin_figura = diapositiva.sin_figura
+    rehecha.figura = diapositiva.figura
+    ajustar_a_origen([rehecha], cfg)
+    return rehecha
+
+
+def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo: str) -> Guion:
+    """Recorre el PDF por lotes y devuelve el guion completo."""
+    assert cfg.pdf is not None
+    lotes = partir_en_lotes(info.paginas, cfg.paginas_por_lote, cfg.paginas)
+    cupo = max(2, math.ceil(tope_de(cfg) / len(lotes)))
+    sistema = _redaccion.prompt_sistema(cfg)
+    guion = Guion(origen=info.ruta.name)
+    # Las páginas de cada bloque salen de los marcadores del PDF, si los trae:
+    # con ellas se le dice a cada lote qué bloques le tocan y no todos.
+    indice_bloques = bloques_del_pdf(cfg.pdf, cfg.contrasena) if cfg.bloques else []
+    if cfg.bloques:
+        log.info("Bloques temáticos fijados: %s", " · ".join(cfg.bloques))
+
+    # Lo ya generado de esta misma conversión, si la hubo: una que se cortó a
+    # medias, o la misma repetida con otra plantilla.
+    clave = clave_de_conversion(cfg, info, modo) if cfg.cache else ""
+    guardado = leer_cache(clave) if clave else {}
+    hechos: dict[str, Any] = dict(guardado.get("lotes") or {})
+    _anunciar_conversion(cfg, info, modo, lotes, hechos)
+
+    tiempos: dict[str, float] = {}
+    marca = time.monotonic()
+
+    def cronometrar(fase: str) -> None:
+        nonlocal marca
+        ahora = time.monotonic()
+        tiempos[fase] = ahora - marca
+        marca = ahora
+
+    plan: list[dict[str, Any]] = []
+    if cfg.planificar:
+        plan = guardado.get("plan") or pedir_plan(cliente, cfg, info, modo, lotes, sistema)
+        anunciar_plan(plan)
+        if clave and plan:
+            guardado = {**guardado, "plan": plan, "pdf": info.ruta.name}
+            escribir_cache(clave, guardado)
+        cronometrar("plan")
+
+    for n, (desde, hasta) in enumerate(lotes, 1):
+        comprobar_cancelacion(cfg)
+        etiqueta = f"lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
+        if len(guion.diapositivas) >= tope_de(cfg):
+            log.info("Alcanzado el máximo de %d diapositivas; dejo el resto del PDF.", tope_de(cfg))
+            break
+
+        apartado = f"{desde}-{hasta}"
+        if apartado in hechos:
+            log.info("→ %s · ⚡ de la caché, sin llamar a la API", etiqueta)
+            datos = hechos[apartado]
+        else:
+            instrucciones = prompt_lote(
+                cfg,
+                desde,
+                hasta,
+                info.paginas,
+                cupo,
+                [d.titulo for d in guion.diapositivas],
+                bloques_en_paginas(cfg.bloques, indice_bloques, desde, hasta)
+                if cfg.bloques
+                else (),
+                plan,
+            )
+            contenido = construir_contenido(cfg, modo, desde, hasta, instrucciones)
+
+            gastado = cfg.contador.coste(cfg.modelo) if cfg.contador.llamadas else None
+            log.info("→ %s%s", etiqueta, f" · van {gastado:.2f} $".replace(".", ",") if gastado else "")
+            datos = _cliente.llamar_modelo(
+                cliente,
+                cfg,
+                sistema=sistema,
+                contenido=contenido,
+                esquema=ESQUEMA_LOTE,
+                etiqueta=etiqueta,
+            )
+            if clave:
+                # Se guarda en cuanto llega: si esto se corta en el lote
+                # siguiente, lo de este ya no se vuelve a pagar.
+                hechos[apartado] = datos
+                escribir_cache(clave, {**guardado, "lotes": hechos, "pdf": info.ruta.name})
+        nuevas = convertir_diapositivas(datos.get("diapositivas"))
+        if not nuevas:
+            log.info("   (sin contenido aprovechable en estas páginas)")
+        else:
+            log.info("   %d diapositiva(s)", len(nuevas))
+        guion.diapositivas.extend(nuevas)
+
+    if not guion.diapositivas:
+        raise ErrorDeUso(
+            "No se ha podido extraer contenido del PDF. Si es un PDF escaneado, "
+            "prueba --modo documento con un modelo más capaz."
+        )
+
+    cronometrar("lotes")
+    _pulir_guion(cliente, cfg, info, modo, guion, lotes)
+    cronometrar("revisión")
+
+    # Marco (portada, índice, cierre) con todo el contenido ya a la vista.
+    comprobar_cancelacion(cfg)
+    guardado = _poner_marco(cliente, cfg, info, guion, sistema, clave, guardado, hechos)
+    cronometrar("marco")
+
+    # Las preguntas se piden al final, con el guion entero escrito: así solo
+    # preguntan por lo que se ha contado, y no por todo lo que había en el PDF.
+    if cfg.preguntas:
+        guardado = _poner_preguntas(cliente, cfg, guion, clave, guardado)
+        cronometrar("preguntas")
+
+    log.info("Tiempos: %s", " · ".join(f"{fase} {s:.1f} s" for fase, s in tiempos.items()))
+    return guion
+
+
+def _anunciar_conversion(
+    cfg: Config, info: InfoPdf, modo: str, lotes: list[tuple[int, int]], hechos: dict[str, Any]
+) -> None:
+    """Lo que se dice al empezar: estado de la caché, qué se convierte y con qué clave."""
+    if not cfg.cache:
+        log.info("Caché desactivada: todos los lotes se piden a la API.")
+    elif hechos:
+        log.info(
+            "⚡ Caché: %d de %d lote(s) ya estaban hechos y no se vuelven a pedir "
+            "(en %s).",
+            len(hechos),
+            len(lotes),
+            _cache.carpeta_cache(),
+        )
+    else:
+        log.info(
+            "Caché activada: cada lote se guarda al terminarlo, así que si esto "
+            "se corta, al repetirlo solo se paga lo que falte."
+        )
+
+    log.info(
+        "Convirtiendo «%s»: %d páginas en %d lote(s), modo «%s», modelo %s.",
+        info.ruta.name,
+        sum(h - d + 1 for d, h in lotes),
+        len(lotes),
+        modo,
+        cfg.modelo,
+    )
+    # Con varias claves a mano conviene dejar por escrito cuál paga esto.
+    if len(claves_disponibles()) > 1:
+        try:
+            log.info("   Clave de API: %s", elegir_clave(cfg.clave).descripcion)
+        except ErrorDeUso:
+            pass
+
+
+def _pulir_guion(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    info: InfoPdf,
+    modo: str,
+    guion: Guion,
+    lotes: list[tuple[int, int]],
+) -> None:
+    """Repesca las páginas sueltas, parte lo largo, marca secciones, recorta y avisa."""
+    # Antes de dar el guion por bueno: ¿se ha quedado alguna página fuera? Se
+    # avisa igual más abajo, pero avisar no es arreglar.
+    sueltas = paginas_sin_cubrir(guion, lotes)
+    pedidas = sum(hasta - desde + 1 for desde, hasta in lotes)
+    if cfg.repesca and len(sueltas) >= max(2, round(pedidas * 0.15)):
+        log.info("%d página(s) sin diapositiva (%s): las miro otra vez.", len(sueltas), rangos(sueltas))
+        repescar_paginas(cliente, cfg, info, modo, guion, sueltas)
+
+    _repartir_contenido(cfg, guion, lotes)
+    revisar_guion(guion, cfg, info, lotes)
+
+
+def _repartir_contenido(cfg: Config, guion: Guion, lotes: Sequence[tuple[int, int]]) -> None:
+    """Coteja código y tablas, une lo pobre, parte lo que no cabe y marca secciones."""
+    ajustar_a_origen(guion.diapositivas, cfg)
+    asignar_figuras(guion.diapositivas, cfg)
+    guion.diapositivas = fusionar_pobres(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA, cfg.figuras)
+    guion.diapositivas = dividir_largas(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA)
+    tope = tope_de(cfg)
+    if len(guion.diapositivas) > tope:
+        log.info("Recorto de %d a %d diapositivas.", len(guion.diapositivas), tope)
+        guion.diapositivas = guion.diapositivas[:tope]
+    # El código y las tablas del PDF no se pierden, aunque se pase del máximo.
+    anadidas = anadir_lo_que_falta(guion.diapositivas, cfg, lotes)
+    if anadidas:
+        log.info("Añado %d diapositiva(s) con código o tablas que no estaban en el guion.", anadidas)
+    guion.diapositivas = partir_codigo_y_tablas(guion.diapositivas)
+    sueltas = colocar_huerfanas(guion.diapositivas, cfg, lotes)
+    if sueltas:
+        log.info("Añado %d diapositiva(s) con figuras que no tenían sitio.", sueltas)
+    marcar_secciones(guion.diapositivas)
+
+
+def _poner_marco(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    info: InfoPdf,
+    guion: Guion,
+    sistema: str,
+    clave: str,
+    guardado: dict[str, Any],
+    hechos: dict[str, Any],
+) -> dict[str, Any]:
+    """Portada, índice y cierre, de la caché o del modelo. Devuelve lo guardado, puesto al día."""
+    marco = guardado.get("marco") if clave else None
+    if marco:
+        log.info("→ portada, índice y cierre · ya estaban hechos")
+    else:
+        log.info("→ portada, índice y cierre")
+        marco = _cliente.llamar_modelo(
+            cliente,
+            cfg,
+            sistema=sistema,
+            contenido=[{"type": "text", "text": prompt_marco(cfg, guion, info)}],
+            esquema=ESQUEMA_MARCO,
+            etiqueta="marco",
+        )
+        if clave:
+            guardado = {**guardado, "lotes": hechos, "marco": marco, "pdf": info.ruta.name}
+            escribir_cache(clave, guardado)
+    guion.titulo = normalizar_texto(marco.get("titulo")) or info.titulo_metadatos or info.ruta.stem
+    guion.subtitulo = normalizar_texto(marco.get("subtitulo"))
+    guion.indice = [normalizar_texto(x) for x in marco.get("indice") or [] if normalizar_texto(x)]
+    guion.cierre_titulo = normalizar_texto(marco.get("cierre_titulo")) or "Para recordar"
+    guion.cierre_puntos = [
+        normalizar_texto(x) for x in marco.get("cierre_puntos") or [] if normalizar_texto(x)
+    ]
+    return guardado
+
+
+def _poner_preguntas(
+    cliente: anthropic.Anthropic,
+    cfg: Config,
+    guion: Guion,
+    clave: str,
+    guardado: dict[str, Any],
+) -> dict[str, Any]:
+    """Las preguntas de repaso, de la caché o del modelo. Devuelve lo guardado, puesto al día."""
+    comprobar_cancelacion(cfg)
+    crudas = guardado.get("preguntas") if clave else None
+    if crudas:
+        log.info("→ preguntas de repaso · ya estaban hechas")
+        guion.preguntas = convertir_preguntas(crudas)
+    else:
+        log.info("→ preguntas de repaso")
+        guion.preguntas = generar_preguntas(cliente, cfg, guion)
+        if clave and guion.preguntas:
+            guardado = {
+                **guardado,
+                "preguntas": guion_a_json(guion).get("preguntas", []),
+            }
+            escribir_cache(clave, guardado)
+    if guion.preguntas and cfg.preguntas_destino in ("diapositivas", "ambos"):
+        guion.diapositivas.extend(preguntas_a_diapositivas(guion.preguntas))
+    return guardado

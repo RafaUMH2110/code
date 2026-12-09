@@ -6,7 +6,7 @@ Aplicación de escritorio en **PySide6/Qt 6** que envuelve el motor de [`pdf2ppt
 
 | | |
 |---|---|
-| Motor | copia propia en `motor/pdf_a_pptx.py` (ver [convenciones](#convención-app-autocontenida)) |
+| Motor | paquete `motor/` (la única copia; lo usa también `cli/`) (ver [convenciones](#convención-app-autocontenida)) |
 | Interfaz | `ventana.py` (ventana) y sus mezclas `ventana_*.py` (formulario, menús, valores, perfiles, acciones, previsión, conversión, cola de carpetas, estado) + `dialogos.py` (preferencias, nueva plantilla, bloques, historial, acerca de) + `repaso.py` (repaso del guion) + `galeria.py` (figuras del PDF) + `asistente.py` (configuración de primer uso) + `cola.py` (convertir una carpeta) + `editor_plantilla.py` (editor de plantillas) |
 | Trabajo en segundo plano | `trabajador.py` (`QThread`, cancelable; también el rehacer de una diapositiva) |
 | Preferencias y clave de API | `ajustes.py` (`QSettings` + Llavero de macOS) |
@@ -58,7 +58,7 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 
 ## Convención: app autocontenida
 
-Esta carpeta lleva **su propia copia** del motor (`motor/pdf_a_pptx.py`), igual que el resto de apps del repositorio: no se comparten ficheros entre apps. Si cambias algo en [`pdf2pptxgraph/cli/pdf_a_pptx.py`](../cli/pdf_a_pptx.py) (la versión de línea de órdenes), replica el cambio aquí — la tarea de VS Code **«Comprobar que el motor está al día»** compara ambos ficheros.
+Esta carpeta lleva **su propio motor**, el paquete `motor/`, igual que el resto de apps del repositorio: no se comparten ficheros entre apps. Es la **única copia**: la línea de órdenes ([`cli/pdf_a_pptx.py`](../cli/pdf_a_pptx.py)) es solo un lanzador que lo importa desde aquí, así que no hay nada que replicar. Para probarlo sin abrir la app: `python -m motor --help` desde esta carpeta.
 
 ## Estructura
 
@@ -91,9 +91,15 @@ app-macos/
 ├── dependencias.py                ← versiones fijadas: requirements.lock (fijar / comprobar)
 ├── diagnostico.py                 ← «Ayuda → Copiar diagnóstico»: versiones, sistema y registro, sin claves
 ├── motor/
-│   ├── pdf_a_pptx.py             ← copia del motor (ver convención arriba)
+│   ├── pdf_a_pptx.py             ← fachada: reúne los nombres de todos los módulos
+│   ├── __main__.py                 ← `python -m motor`: la línea de órdenes
+│   ├── configuracion.py, datos.py, claves.py, plantillas.py, perfiles.py, historial.py…
+│   ├── pdf_origen.py, figuras_*.py, extractos.py ← leer el PDF y buscar figuras, tablas y código
+│   ├── redaccion.py, guion.py, lotes.py, cache.py, cliente.py ← el modelo: prompts, lotes, caché
+│   ├── constructor.py, texto_pptx.py, ecuaciones.py, copia_pptx.py ← escribir el .pptx
+│   ├── terminal.py, argumentos.py, ejecucion.py ← la línea de órdenes
 │   ├── __init__.py                 ← reexporta lo que usa la app
-│   ├── plantillas_pptx/             ← copia de las plantillas XML de python-pptx (ver su LEEME)
+│   ├── plantillas_pptx/             ← respaldo de las plantillas XML de python-pptx (ver su LEEME)
 │   └── plantillas/                  ← plantillas incorporadas (clasica, umh-azul, esmeralda-moderna, terracota-editorial, grafito-tecnico, azul-pizarra, musgo-calido, lavanda-suave)
 ├── docs/GUIA_APP_MACOS.md
 ├── requirements.txt
