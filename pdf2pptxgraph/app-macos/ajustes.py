@@ -97,6 +97,22 @@ class Ajustes:
 
     def __init__(self) -> None:
         self._q = QSettings(DOMINIO, APLICACION)
+        self._migrar()
+
+    def _migrar(self) -> None:
+        """
+        Pasa a «Automático» el máximo de diapositivas que quedó guardado en 30.
+
+        30 era el valor fijo de versiones anteriores, no una elección: al
+        guardarse con cada conversión, tapaba el nuevo valor por defecto (0,
+        automático). Se hace una sola vez; después, lo que se elija se respeta.
+        """
+        if str(self._q.value("migracion_max_auto", "")) == "1":
+            return
+        if str(self._q.value("max_diapositivas", "")) == "30":
+            self._q.remove("max_diapositivas")
+        self._q.setValue("migracion_max_auto", "1")
+        self._q.sync()
 
     # ── Valores sueltos ─────────────────────────────────────────────────────
 

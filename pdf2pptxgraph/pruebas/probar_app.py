@@ -387,6 +387,30 @@ def _revisar_persistencia() -> None:
 _revisar_persistencia()
 
 
+def _revisar_migracion_del_maximo() -> None:
+    """El 30 que quedó guardado por defecto pasa a «Automático» una sola vez."""
+    import ajustes as aj_
+
+    a = aj_.Ajustes()
+    a.restablecer()
+    q = a._q
+    q.setValue("max_diapositivas", "30")
+    q.remove("migracion_max_auto")
+    q.sync()
+    comprobar(aj_.Ajustes().obtener("max_diapositivas") == 0, "el 30 de versiones anteriores pasa a Automático")
+    aj_.Ajustes().fijar("max_diapositivas", 30)
+    comprobar(aj_.Ajustes().obtener("max_diapositivas") == 30, "y un 30 elegido después se respeta")
+    q.setValue("max_diapositivas", "25")
+    q.remove("migracion_max_auto")
+    q.sync()
+    comprobar(aj_.Ajustes().obtener("max_diapositivas") == 25, "otro valor nunca se toca")
+    a.restablecer()
+    comprobar(aj_.Ajustes().obtener("max_diapositivas") == 0, "sin nada guardado, el valor por defecto es Automático")
+
+
+_revisar_migracion_del_maximo()
+
+
 def _revisar_claves() -> None:
     """
     El desplegable de claves: aparece solo si hay entre qué elegir, recuerda
