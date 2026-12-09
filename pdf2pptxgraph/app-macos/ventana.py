@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 import ajustes as aj
+from motor import pdf_a_pptx as nucleo
 from trabajador import ComprobadorClave, Trabajador
 
 
@@ -197,7 +198,7 @@ class Ventana(
         self._aplicar_estilo()
         for url in evento.mimeData().urls():
             ruta = Path(url.toLocalFile())
-            if ruta.suffix.lower() == ".pdf":
+            if ruta.suffix.lower() == ".pdf" or ruta.suffix.lower() in nucleo.SUFIJOS_DE_TEXTO:
                 self.cargar_pdf(ruta)
                 return
             if ruta.suffix.lower() == ".json":

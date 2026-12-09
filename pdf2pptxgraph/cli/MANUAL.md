@@ -1261,3 +1261,14 @@ Si una página tiene más figuras que diapositivas, las que sobran reciben una d
   monta su presentación. El código no se traduce. Las figuras salen del PDF que tengas puesto.
 - **Comparar dos modelos** (o `--comparar modelo1 modelo2`): dos conversiones completas, a dos
   ficheros, con diapositivas, coste y tiempo de cada una. Se pagan las dos.
+
+## Gasto de la sesión, texto como entrada y cambios con palabras
+
+- La barra de estado muestra el **gasto de la sesión** (en rojo): lo de las conversiones
+  terminadas desde que abriste la app. Una cancelada o fallida puede haber costado algo que no suma.
+- **Markdown y texto:** puedes elegir o arrastrar un `.md` o `.txt` como entrada
+  (`apunte.md` en consola). Se pasa a un PDF sencillo junto al original, respetando títulos,
+  listas y código; las tablas de Markdown quedan como texto y los caracteres no latinos, como «?».
+- **Modificar un guion con palabras** (Archivo, o `--desde-guion g.json --modificar "pon los
+  títulos como pregunta"`): una consulta corta por diapositiva con texto; el código y las tablas
+  no se tocan. Guarda `g-mod.json` y monta su presentación. Sin PDF original, no añade datos.

@@ -57,6 +57,10 @@ class FormularioMixin:
         self._crear_zona_de_cola()
         # Estado permanente a la derecha de la barra inferior: de dónde sale la
         # clave de la API. Es lo primero que se pregunta uno cuando algo falla.
+        self.gasto_sesion = 0.0
+        self.etiqueta_gasto = QLabel()
+        self.statusBar().addPermanentWidget(self.etiqueta_gasto)
+        self._pintar_gasto()
         self.etiqueta_clave = QLabel()
         estilo.atenuar(self.etiqueta_clave)
         self.statusBar().addPermanentWidget(self.etiqueta_clave)

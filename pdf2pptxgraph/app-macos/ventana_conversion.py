@@ -290,6 +290,33 @@ class ConversionMixin:
         peticion.salida = None
         self._arrancar(peticion, "Traduciendo")
 
+    def modificar_un_guion(self) -> None:
+        """Aplica un cambio escrito con palabras a todo un guion."""
+        if self._ocupado():
+            return
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Elige el guion que quieres modificar", self._carpeta_de_guiones(), "Guiones (*.json)"
+        )
+        if not ruta:
+            return
+        orden, vale = QInputDialog.getText(
+            self, "Modificar el guion",
+            "¿Qué quieres cambiar en todas las diapositivas?\n"
+            "(por ejemplo: «pon los títulos en forma de pregunta» o «acorta los puntos»)\n"
+            "Se hace una consulta por diapositiva con texto; el código y las tablas no se tocan.",
+        )
+        if not vale or not orden.strip():
+            return
+        peticion = self._peticion_base()
+        if not peticion.clave_api:
+            self._avisar_sin_clave()
+            return
+        peticion.tarea = "modificar"
+        peticion.guion = Path(ruta)
+        peticion.orden = orden.strip()
+        peticion.salida = None
+        self._arrancar(peticion, "Modificando el guion")
+
     def comparar_modelos_con_el_pdf(self) -> None:
         """Convierte el PDF puesto con el modelo elegido y con otro."""
         if self._ocupado():
@@ -484,10 +511,31 @@ class ConversionMixin:
         self._poner_estado(visible, "acento")
         self.statusBar().showMessage(visible)
 
+    def _sumar_gasto(self, dolares: float) -> None:
+        """Suma al gasto de esta sesión y lo enseña en la barra de estado."""
+        if dolares > 0:
+            self.gasto_sesion += dolares
+            self._pintar_gasto()
+
+    def _pintar_gasto(self) -> None:
+        cifra = f"{self.gasto_sesion:.2f}".replace(".", ",")
+        self.etiqueta_gasto.setText(f"Gasto de la sesión: {cifra} $")
+        self.etiqueta_gasto.setToolTip(
+            "Lo gastado en conversiones terminadas desde que abriste la aplicación.\n"
+            "Una conversión cancelada o fallida puede haber costado algo que aquí no se cuenta."
+        )
+        if self.gasto_sesion > 0:
+            estilo.pintar(self.etiqueta_gasto, estilo.color("error", self))
+        else:
+            estilo.atenuar(self.etiqueta_gasto)
+
     @Slot(dict)
     def _al_terminar(self, resultado: dict[str, Any]) -> None:
         self.barra.setVisible(False)
         tarea = resultado.get("tarea")
+        hallado = re.search(r"([\d.]+,\d+) \$", str(resultado.get("coste") or ""))
+        if hallado:
+            self._sumar_gasto(float(hallado[1].replace(".", "").replace(",", ".")))
         self._acumular_avisos(resultado.get("avisos") or [])
         if tarea == "para_repasar":
             self._pausar_reloj()  # el repaso no cuenta; las consultas sí

@@ -45,6 +45,7 @@ class Peticion:
     guardar_guion: bool = False
     # Parámetros del motor
     modelo: str = ""
+    orden: str = ""  # el cambio en lenguaje natural, para la tarea «modificar»
     comparar_con: str = ""  # el segundo modelo, para la tarea «comparar»
     effort: str = "high"
     max_tokens: int = 16_000
@@ -327,6 +328,8 @@ class Trabajador(QObject):
                 resultado = self._desde_guion()
             elif self.peticion.tarea == "traducir":
                 resultado = self._traducir()
+            elif self.peticion.tarea == "modificar":
+                resultado = self._modificar()
             elif self.peticion.tarea == "comparar":
                 resultado = self._comparar()
             elif self.peticion.tarea == "copiar":
@@ -541,6 +544,27 @@ class Trabajador(QObject):
         nucleo.traducir_guion(nucleo.crear_cliente(cfg.clave), cfg, guion, p.idioma)
         nuevo = nucleo.guardar_guion(guion, p.guion.with_name(f"{p.guion.stem}-{p.idioma}.json"))
         self.registro.emit(f"Guion traducido: {nuevo.name}")
+        salida = self._montar(cfg, guion, nuevo.with_suffix(".pptx"))
+        return {
+            "tarea": "convertir",
+            "salida": salida,
+            "diapositivas": self._cuenta,
+            "plantilla": cfg.plantilla.nombre,
+            "uso": cfg.contador.resumen(),
+            "coste": cfg.contador.coste_escrito(cfg.modelo),
+        }
+
+    def _modificar(self) -> dict[str, Any]:
+        """Aplica una orden en lenguaje natural a un guion y monta la presentación."""
+        p = self.peticion
+        if p.guion is None:
+            raise nucleo.ErrorDeUso("No has elegido ningún guion.")
+        self.total = 1
+        cfg = self._configuracion()
+        guion = nucleo.cargar_guion(p.guion)
+        hechas = nucleo.modificar_guion(nucleo.crear_cliente(cfg.clave), cfg, guion, p.orden)
+        nuevo = nucleo.guardar_guion(guion, p.guion.with_name(f"{p.guion.stem}-mod.json"))
+        self.registro.emit(f"Guion modificado ({hechas} diapositivas): {nuevo.name}")
         salida = self._montar(cfg, guion, nuevo.with_suffix(".pptx"))
         return {
             "tarea": "convertir",

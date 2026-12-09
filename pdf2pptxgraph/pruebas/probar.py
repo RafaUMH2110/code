@@ -3446,6 +3446,44 @@ def prueba_unir_traducir_comparar() -> None:
     comprobar([m for m, _ in vistos] == ["a", "b"] and vistos[0][1] != vistos[1][1], f"dos ficheros ({vistos})")
 
 
+def prueba_texto_y_modificar() -> None:
+    """Markdown a PDF y modificar un guion con palabras, sin API."""
+    print("\n38 quinquies) Texto como entrada y cambios con palabras")
+    md = SALIDAS / "apunte.md"
+    md.write_text("# Redes\n\nUn párrafo largo " + "con palabras " * 80 + "\n\n- uno\n- dos\n\n```\nint x;\n```\n", encoding="utf-8")
+    pdf = app.texto_a_pdf(md)
+    texto = app.texto_de_pagina(app.abrir_pdf(pdf), 0)
+    comprobar(pdf.suffix == ".pdf" and "Redes" in texto and "uno" in texto and "int x;" in texto, "el Markdown pasa a PDF")
+    comprobar(app.analizar_pdf(pdf).paginas == 1, "con una sola página")
+    vacio = SALIDAS / "vacio.txt"
+    vacio.write_text("  \n", encoding="utf-8")
+    try:
+        app.texto_a_pdf(vacio)
+        comprobar(False, "rechaza un texto vacío")
+    except app.ErrorDeUso:
+        comprobar(True, "rechaza un texto vacío")
+
+    guion = app.Guion(diapositivas=app.convertir_diapositivas([
+        {"titulo": "Uno", "pagina": 4, "puntos": ["a"]},
+        {"titulo": "Código", "puntos": ["b"], "codigo": "x=1", "lenguaje": "python"},
+    ]))
+    original, ordenes = app.llamar_modelo, []
+
+    def falso(*_a, contenido, **_k):
+        ordenes.append(contenido[0]["text"])
+        return {"diapositiva": {"tipo": "contenido", "titulo": "¿Uno?", "subtitulo": "", "puntos": [{"texto": "a", "nivel": 0, "columna": 0}],
+                                "codigo": "", "lenguaje": "", "tabla": [], "remate": "", "notas": "", "pagina": 0, "figura_id": ""}}
+
+    app.llamar_modelo = falso
+    try:
+        hechas = app.modificar_guion(None, app.Config(), guion, "títulos como pregunta")
+    finally:
+        app.llamar_modelo = original
+    comprobar(hechas == 1 and len(ordenes) == 1, f"solo toca las de texto ({hechas})")
+    comprobar(guion.diapositivas[0].titulo == "¿Uno?" and guion.diapositivas[0].pagina == 4, "cambia el título y conserva la página")
+    comprobar(guion.diapositivas[1].codigo == "x=1", "no toca el código")
+
+
 def prueba_fase_uno() -> None:
     """Caché ligada a las instrucciones, registro en fichero e informe de lo que falta."""
     print("\n35) Caché, registro e informe de lo que queda fuera")
@@ -3566,6 +3604,7 @@ if __name__ == "__main__":
     prueba_figuras_del_modelo()
     prueba_maximo_y_revision()
     prueba_unir_traducir_comparar()
+    prueba_texto_y_modificar()
     prueba_ecuaciones_en_linea()
     prueba_agrupar_ecuaciones()
     prueba_ecuaciones_editables()

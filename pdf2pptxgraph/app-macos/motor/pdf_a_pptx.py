@@ -10033,6 +10033,7 @@ def _opciones_de_diseno_y_salida(parser: argparse.ArgumentParser) -> None:
     g.add_argument("--guion-salida", type=Path, help="guarda además el guion en JSON")
     g.add_argument("--desde-guion", type=Path, help="construye el .pptx desde un guion JSON (sin llamar a la API)")
     g.add_argument("--unir", type=Path, nargs="+", metavar="PDF", help="une estos PDF al de entrada y convierte el resultado")
+    g.add_argument("--modificar", metavar="ORDEN", help="aplica un cambio en lenguaje natural al guion de --desde-guion")
     g.add_argument("--traducir", metavar="IDIOMA", help="traduce el guion de --desde-guion y monta la presentación")
     g.add_argument("--comparar", nargs="+", metavar="MODELO", help="convierte con cada uno de estos modelos y compara")
     g.add_argument("-v", "--verbose", action="store_true", help="registro detallado")
@@ -10456,6 +10457,131 @@ def unir_pdfs(rutas: Sequence[Path], destino: Path) -> Path:
     with destino.open("wb") as fichero:
         escritor.write(fichero)
     return destino
+
+
+SUFIJOS_DE_TEXTO: Final[tuple[str, ...]] = (".md", ".markdown", ".txt")
+
+
+def texto_a_pdf(ruta: Path, destino: Path | None = None) -> Path:
+    """
+    Convierte un .md o .txt en un PDF sencillo para poder usarlo como entrada.
+
+    Respeta los títulos (#), las listas y los bloques de código; no pretende
+    reproducir el formato. Con letra estándar de PDF: lo que no sea latino sale
+    como «?», y las tablas de Markdown quedan como texto.
+    """
+    fitz = _pymupdf()
+    if fitz is None:
+        raise ErrorDeUso("Leer Markdown o texto necesita PyMuPDF (pip install pymupdf).")
+    try:
+        lineas = ruta.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ErrorDeUso(f"No puedo leer «{ruta.name}» como texto UTF-8: {exc}") from exc
+    if not any(linea.strip() for linea in lineas):
+        raise ErrorDeUso(f"«{ruta.name}» está vacío.")
+
+    ancho, alto, margen = 595.0, 842.0, 56.0
+    utiles = ancho - 2 * margen
+    documento = fitz.open()
+    pagina = None
+    y = alto
+
+    def poner(texto: str, letra: str, tamano: float, sangria: float = 0.0, antes: float = 0.0) -> None:
+        nonlocal pagina, y
+        y += antes
+        for trozo in _ajustar_linea(fitz, texto, letra, tamano, utiles - sangria):
+            if pagina is None or y + tamano * 1.3 > alto - margen:
+                pagina = documento.new_page(width=ancho, height=alto)
+                y = margen
+            y += tamano * 1.3
+            pagina.insert_text((margen + sangria, y), trozo, fontname=letra, fontsize=tamano)
+
+    en_codigo = False
+    for linea in lineas:
+        if linea.strip().startswith("```"):
+            en_codigo = not en_codigo
+            continue
+        if en_codigo:
+            poner(linea.replace("\t", "    "), "cour", 9.0, 12.0)
+            continue
+        limpia = linea.strip()
+        if not limpia:
+            y += 5
+            continue
+        titulo = re.match(r"(#{1,3})\s+(.*)", limpia)
+        if titulo:
+            nivel = len(titulo[1])
+            poner(titulo[2], "hebo", (20.0, 16.0, 13.0)[nivel - 1], antes=8.0)
+        elif re.match(r"[-*+]\s+", limpia):
+            sangria = 12.0 + (len(linea) - len(linea.lstrip())) * 3.0
+            poner("• " + re.sub(r"^[-*+]\s+", "", limpia), "helv", 11.0, sangria)
+        else:
+            poner(limpia, "helv", 11.0)
+    destino = ruta_libre(destino or ruta.with_suffix(".pdf"))
+    documento.save(str(destino))
+    documento.close()
+    return destino
+
+
+def _ajustar_linea(fitz: Any, texto: str, letra: str, tamano: float, ancho: float) -> list[str]:
+    """Parte un texto en renglones que quepan en `ancho`."""
+    texto = texto.replace("**", "").replace("__", "").replace("`", "")
+    renglones: list[str] = []
+    actual = ""
+    for palabra in texto.split(" "):
+        prueba = f"{actual} {palabra}" if actual else palabra
+        if actual and fitz.get_text_length(prueba, fontname=letra, fontsize=tamano) > ancho:
+            renglones.append(actual)
+            actual = palabra
+        else:
+            actual = prueba
+    return [*renglones, actual]
+
+
+def modificar_guion(
+    cliente: anthropic.Anthropic, cfg: Config, guion: Guion, orden: str
+) -> int:
+    """
+    Aplica una orden en lenguaje natural a todo el guion («pon los títulos como
+    pregunta», «acorta los puntos»). Una consulta corta por diapositiva con texto;
+    las de código y tabla no se tocan. Devuelve cuántas ha cambiado.
+    """
+    orden = orden.strip()
+    if not orden:
+        raise ErrorDeUso("Escribe qué quieres cambiar.")
+    candidatas = [
+        (i, d) for i, d in enumerate(guion.diapositivas)
+        if d.tipo in ("contenido", "seccion") and not d.codigo and not d.tabla
+    ]
+    cambiadas = 0
+    for n, (i, vieja) in enumerate(candidatas, 1):
+        comprobar_cancelacion(cfg)
+        vecinas = [d.titulo for d in guion.diapositivas[max(0, i - 2) : i + 3] if d is not vieja]
+        instrucciones = prompt_rehacer(cfg, vieja, orden, vecinas) + (
+            "\n\nEste cambio se aplica a TODA la presentación: haz solo lo pedido y deja "
+            "igual lo que no tenga que cambiar. No tienes el documento original: no añadas datos."
+        )
+        datos = llamar_modelo(
+            cliente,
+            cfg,
+            sistema=prompt_sistema(cfg),
+            contenido=[{"type": "text", "text": instrucciones}],
+            esquema=ESQUEMA_DIAPOSITIVA,
+            etiqueta=f"modificar {n}/{len(candidatas)}",
+        )
+        nuevas = convertir_diapositivas([datos.get("diapositiva")])
+        if not nuevas:
+            continue
+        nueva = nuevas[0]
+        nueva.pagina = vieja.pagina
+        nueva.seccion = vieja.seccion
+        nueva.sin_figura, nueva.figura = vieja.sin_figura, vieja.figura
+        nueva.figura_propia, nueva.recorte = vieja.figura_propia, vieja.recorte
+        if nueva.tipo != vieja.tipo:  # la orden no cambia la estructura
+            nueva.tipo = vieja.tipo
+        guion.diapositivas[i] = nueva
+        cambiadas += 1
+    return cambiadas
 
 
 TEXTOS_POR_LLAMADA: Final[int] = 120
@@ -10894,8 +11020,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ErrorDeUso("--unir necesita además el primer PDF.")
             cfg.pdf = unir_pdfs([cfg.pdf, *args.unir], cfg.pdf.with_name(f"{cfg.pdf.stem}-unido.pdf"))
             log.info("PDF unido: %s", cfg.pdf)
-        if args.traducir and not args.desde_guion:
-            raise ErrorDeUso("--traducir trabaja sobre un guion: añade --desde-guion GUION.json")
+        if cfg.pdf is not None and cfg.pdf.is_file() and cfg.pdf.suffix.lower() in SUFIJOS_DE_TEXTO:
+            cfg.pdf = texto_a_pdf(cfg.pdf)
+            log.info("Texto convertido a PDF: %s", cfg.pdf)
+        if (args.traducir or args.modificar) and not args.desde_guion:
+            raise ErrorDeUso("--traducir y --modificar trabajan sobre un guion: añade --desde-guion GUION.json")
         if args.comparar:
             if cfg.pdf is None:
                 raise ErrorDeUso("--comparar necesita un PDF.")
@@ -10929,6 +11058,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.desde_guion:
             guion = cargar_guion(args.desde_guion)
             origen = args.desde_guion
+            if args.modificar:
+                hechas = modificar_guion(crear_cliente(cfg.clave), cfg, guion, args.modificar)
+                origen = guardar_guion(guion, origen.with_name(f"{origen.stem}-mod.json"))
+                log.info("Guion modificado (%d diapositivas): %s", hechas, origen)
             if args.traducir:
                 traducir_guion(crear_cliente(cfg.clave), cfg, guion, args.traducir)
                 origen = guardar_guion(
