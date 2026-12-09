@@ -41,13 +41,20 @@ class AccionesMixin:
 
     def abrir_pdf(self) -> None:
         ruta, _ = QFileDialog.getOpenFileName(
-            self, "Elige un PDF", str(self.ajustes.obtener("ultima_carpeta_pdf")), "Documentos PDF (*.pdf)"
+            self, "Elige un PDF", str(self.ajustes.obtener("ultima_carpeta_pdf")), "Documentos PDF y texto (*.pdf *.md *.markdown *.txt)"
         )
         if ruta:
             self.cargar_pdf(Path(ruta))
 
     def cargar_pdf(self, ruta: Path) -> None:
-        """Pone el PDF en el formulario y enseña sus datos."""
+        """Pone el PDF en el formulario y enseña sus datos. Un .md o .txt se pasa antes a PDF."""
+        if ruta.suffix.lower() in nucleo.SUFIJOS_DE_TEXTO:
+            try:
+                ruta = nucleo.texto_a_pdf(ruta)
+            except (ErrorDeUso, OSError) as exc:
+                QMessageBox.warning(self, "Leer texto", str(exc))
+                return
+            self.statusBar().showMessage(f"Texto convertido a PDF: {ruta.name}", 8000)
         self._poner_ruta(self.campo_pdf, str(ruta))
         self._al_cambiar_pdf()
 
