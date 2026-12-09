@@ -89,6 +89,7 @@ POR_DEFECTO: dict[str, Any] = {
     "tope_coste": 0.0,  # parar la conversión si el gasto llega a X $ (0 = sin tope)
     "letra_registro": 11,  # tamaño de letra del registro, en puntos
     "letra_formulario": 0,  # tamaño de letra del formulario; 0 = la del sistema
+    "ajustar_letra": True,  # reducir la letra del formulario si no cabe en la pantalla
 }
 
 

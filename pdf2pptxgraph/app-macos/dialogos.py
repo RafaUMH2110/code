@@ -248,8 +248,17 @@ class DialogoPreferencias(QDialog):
         self.letra_registro.setValue(int(self.ajustes.obtener("letra_registro")))
         self.letra_registro.setToolTip("Tamaño de la letra del registro de la conversión y de la lista de avisos")
 
+        self.ajustar_letra = QCheckBox("Reducir la letra del formulario si hace falta para que quepa todo")
+        self.ajustar_letra.setChecked(bool(self.ajustes.obtener("ajustar_letra")))
+        self.ajustar_letra.setToolTip(
+            "Si la ventana (por ejemplo a pantalla completa en un portátil) es más baja que el formulario,\n"
+            "la letra baja un poco, hasta 8 pt, para no tener que desplazarse. Con espacio de sobra vuelve\n"
+            "al tamaño de arriba. Desmárcala para dejar siempre ese tamaño."
+        )
+
         estilo.acortar(self.letra_formulario, self.letra_registro)
         formulario.addRow("Letra del formulario:", self.letra_formulario)
+        formulario.addRow("", self.ajustar_letra)
         formulario.addRow("Letra del registro:", self.letra_registro)
         nota = QLabel("Se aplica al guardar, sin cerrar la aplicación.")
         estilo.atenuar(nota)
@@ -438,6 +447,7 @@ class DialogoPreferencias(QDialog):
                 "tope_coste": self.tope_coste.value(),
                 "letra_registro": self.letra_registro.value(),
                 "letra_formulario": self.letra_formulario.value(),
+                "ajustar_letra": self.ajustar_letra.isChecked(),
             }
         )
         self.accept()

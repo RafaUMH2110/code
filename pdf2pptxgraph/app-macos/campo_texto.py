@@ -29,9 +29,15 @@ class CampoTexto(QPlainTextEdit):
 
     def fijar_lineas(self, lineas: int) -> None:
         """Deja sitio para `lineas` líneas visibles antes de que aparezca la barra."""
+        self._lineas = lineas
+        self.ajustar_alto(1.0)
+
+    def ajustar_alto(self, factor: float) -> None:
+        """Recalcula el alto con la letra actual; `factor` < 1 lo estrecha (formulario compacto)."""
         metricas = self.fontMetrics()
         margenes = int(self.document().documentMargin() * 2) + 2 * self.frameWidth()
-        self.setMinimumHeight(metricas.lineSpacing() * max(1, lineas) + margenes + 4)
+        lineas = max(1.0, getattr(self, "_lineas", 3) * factor)
+        self.setMinimumHeight(int(metricas.lineSpacing() * lineas) + margenes + 4)
 
     def sizeHint(self) -> QSize:  # noqa: N802 - nombre de Qt
         """El alto justo de las líneas pedidas: el de un QPlainTextEdit normal (unas 10 líneas) sobra."""

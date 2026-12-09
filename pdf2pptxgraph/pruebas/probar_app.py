@@ -344,6 +344,53 @@ for _modo in ("claro", "oscuro"):
     _revisar_ventana(_modo)
 
 
+def _revisar_pantallas_pequenas() -> None:
+    """A pantalla completa en un portátil, el formulario se compacta para caber sin desplazarse."""
+    from PySide6.QtTest import QTest
+
+    print("\n9 bis) Ajuste a pantallas pequeñas")
+    app = QApplication.instance() or QApplication([])
+    import ajustes as aj_
+    from ventana import Ventana
+
+    ajustes = aj_.Ajustes()
+    ajustes.restablecer()
+    ventana = Ventana(ajustes, APP)
+    area = ventana.findChild(QScrollArea)
+
+    def poner(ancho: int, alto: int) -> None:
+        ventana.resize(ancho, alto)
+        ventana.show()
+        QTest.qWait(450)
+        app.processEvents()
+
+    def sobra() -> int:
+        return area.verticalScrollBar().maximum()
+
+    poner(2560, 1400)
+    comprobar(ventana._nivel_compacto == 0 and sobra() == 0, "monitor grande: tamaño holgado y sin barra")
+    letra_grande = ventana.area_parametros.widget().font().pointSizeF()
+    poner(1920, 960)  # 1920×1080 con barras del sistema
+    comprobar(sobra() == 0, f"1920×1080: cabe sin barra (nivel {ventana._nivel_compacto}, sobra {sobra()})")
+    poner(1512, 830)  # MacBook Pro de 14″ a su resolución por defecto
+    comprobar(sobra() == 0, f"portátil de 14″: cabe sin barra (nivel {ventana._nivel_compacto}, sobra {sobra()})")
+    comprobar(ventana.area_parametros.widget().font().pointSizeF() >= ventana.LETRA_MINIMA_PT - 0.01,
+              "y la letra no baja del mínimo legible")
+    poner(2560, 1400)
+    comprobar(ventana._nivel_compacto == 0 and abs(ventana.area_parametros.widget().font().pointSizeF() - letra_grande) < 0.01
+              and ventana.vista_plantilla.isVisible(), "al agrandar la ventana, todo vuelve a su tamaño")
+
+    ajustes.fijar("ajustar_letra", False)
+    ventana._nivel_compacto = None
+    poner(1512, 830)
+    comprobar(ventana._nivel_compacto == 0 and sobra() > 0, "con el ajuste desactivado se deja como estaba y se desplaza")
+    ajustes.fijar("ajustar_letra", True)
+    ventana.close()
+
+
+_revisar_pantallas_pequenas()
+
+
 # ── 10. Los parámetros se quedan guardados entre sesiones ──────────────────
 print("\n10) Persistencia de los parámetros")
 

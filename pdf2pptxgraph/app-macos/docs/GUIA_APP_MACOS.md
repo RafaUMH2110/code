@@ -120,7 +120,7 @@ acento, los `✓` en verde, los `⚠`/`■` en ámbar y los `✖` en rojo.
 ## 6 bis. `Ventana` está troceada en mezclas
 
 `ventana.py` solo arranca, coloca y cierra la ventana (226 líneas); el resto vive en
-ocho mezclas (`ventana_formulario`, `_menus`, `_valores`, `_perfiles`, `_acciones`,
+nueve mezclas (`ventana_formulario`, `_ajuste`, `_menus`, `_valores`, `_perfiles`, `_acciones`,
 `_prevision`, `_conversion`, `_estado`) más `ventana_comun` (versión, nombres fijos y
 anchos). Cada una agrupa los métodos de UNA responsabilidad y se mezcla en
 `class Ventana(FormularioMixin, …, QMainWindow)`.
