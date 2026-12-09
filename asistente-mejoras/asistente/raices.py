@@ -4,7 +4,7 @@ Las «raíces»: qué carpetas puede ver el modelo y cuáles puede modificar.
 El modelo nunca maneja rutas del disco: usa rutas con un prefijo que dice a qué
 raíz se refiere.
 
-    codigo/cli/pdf_a_pptx.py      → dentro del proyecto a modificar   (lectura y escritura)
+    codigo/app-macos/motor/guion.py → dentro del proyecto a modificar   (lectura y escritura)
     docs/analisis_de_mejoras.md   → en la carpeta de documentos        (solo lectura)
     capturas/pantalla.png         → en la carpeta de capturas          (solo lectura; aquí SÍ se ven las imágenes)
 

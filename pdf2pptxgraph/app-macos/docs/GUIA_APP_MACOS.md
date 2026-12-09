@@ -4,7 +4,7 @@ Documento para quien vaya a modificar la app, no para usarla (eso es [`MANUAL_VS
 
 ## 1. Idea general
 
-La app es una envoltura fina de Qt sobre el motor de línea de órdenes. La regla de oro: **la lógica de conversión vive en `motor/pdf_a_pptx.py`, nunca en la interfaz**. `ventana.py` solo recoge parámetros y pinta resultados; `trabajador.py` es el único puente entre los dos mundos.
+La app es una envoltura fina de Qt sobre el motor de línea de órdenes. La regla de oro: **la lógica de conversión vive en el paquete `motor/`, nunca en la interfaz**. `ventana.py` solo recoge parámetros y pinta resultados; `trabajador.py` es el único puente entre los dos mundos.
 
 ```
 ventana.py + ventana_*.py (Qt, hilo de interfaz)
@@ -13,7 +13,7 @@ ventana.py + ventana_*.py (Qt, hilo de interfaz)
 trabajador.py: Trabajador (QObject, se mueve a un QThread)
     │  traduce Peticion → motor.Config y llama a…
     ▼
-motor/pdf_a_pptx.py (sin Qt, el mismo código que la CLI)
+motor/ (sin Qt, el mismo código que la CLI)
 ```
 
 ## 2. Por qué un `QThread`
@@ -60,7 +60,7 @@ Así el motor no sabe nada de Qt — solo escribe en su logger de siempre — y 
 
 La app puede manejar varias cuentas. El reparto de responsabilidades es:
 
-- **El motor** (`motor/pdf_a_pptx.py`) encuentra las claves del entorno y del
+- **El motor** (`motor/claves.py`) encuentra las claves del entorno y del
   `.env`, y sabe elegir una por nombre (`elegir_clave`). Es lo mismo que usa
   `--clave` en la línea de órdenes.
 - **`ajustes.py`** le añade las del llavero con `registrar_clave`, porque el
@@ -164,13 +164,19 @@ mínimo calculado a partir de lo que de verdad ocupa el formulario.
 
 `Ventana.recargar_plantillas()` fija `nucleo.DIR_PLANTILLAS` a la carpeta de Preferencias y vuelve a listar (`motor.plantillas_disponibles()` ya mira las dos carpetas).
 
-## 9. Convención: app autocontenida y copia del motor
+## 9. Convención: app autocontenida y un solo motor
 
-Como el resto de apps del repositorio (ver el `CLAUDE.md` de la raíz), esta carpeta no comparte ficheros con otras. `motor/pdf_a_pptx.py` es una **copia exacta** de [`pdf2pptxgraph/cli/pdf_a_pptx.py`](../../cli/pdf_a_pptx.py) (la versión de línea de órdenes). Cuando cambies uno, replica el cambio en el otro — la tarea de VS Code *«Comprobar que el motor está al día»* hace un `diff` entre ambos y avisa si han divergido. Es una comprobación manual (no se ejecuta sola en cada guardado) porque dos ficheros idénticos byte a byte en dos apps distintas es justo lo que la convención del repositorio pide, y automatizar la sincronía (por ejemplo con un símbolo o un paquete compartido) rompería la autocontención.
+Como el resto de apps del repositorio (ver el `CLAUDE.md` de la raíz), esta carpeta no comparte ficheros con otras: el motor es el paquete `motor/` y está **aquí dentro**. Antes era un único fichero de 11.000 líneas que existía dos veces (aquí y en `cli/`) y había que mantener idéntico a mano. Ahora hay **una sola copia** repartida en 38 módulos pequeños, y la línea de órdenes (`cli/pdf_a_pptx.py`) es un lanzador de pocas líneas que lo importa desde esta carpeta.
+
+- **`motor/pdf_a_pptx.py` es la fachada.** Importa todo de los módulos y lo reúne con los nombres de siempre, así que `from motor import pdf_a_pptx as nucleo` y `nucleo.generar_guion(...)` siguen valiendo. Si añades una función a un módulo, hay que importarla también en la fachada (`ruff check motor` avisa; la fachada se generó una vez y se mantiene a mano).
+- **Qué hay en cada módulo:** `configuracion` (constantes, carpetas), `datos` (Config, Guion, Diapositiva…), `utiles` y `claves`; `perfiles`, `historial` y `plantillas`; `pdf_origen`, `figuras_*`, `extractos` y `reparto_figuras` (leer el PDF y sus figuras); `redaccion`, `guion`, `contenido`, `cliente`, `lotes`, `cache`, `previsiones` y `revision` (hablar con el modelo); `constructor`, `texto_pptx`, `ecuaciones` y `copia_pptx` (escribir el .pptx); `terminal`, `argumentos`, `ejecucion`, `carpeta` y `unir_traducir` (la línea de órdenes y los procesos por carpeta).
+- **Los módulos no se importan en círculo**: cada uno solo mira «hacia abajo» (por ejemplo, `lotes` usa `cliente` y `redaccion`, pero ninguno de los dos usa `lotes`). Si al añadir código aparece un `ImportError` por importación circular, el código nuevo está en el módulo equivocado: muévelo al de abajo.
+- **Cosas que se cambian en caliente.** Las pruebas (y la app, con `DIR_PLANTILLAS` y `DIR_SALIDAS`) sustituyen algunos nombres: carpetas, esperas, `llamar_modelo`, `carpeta_cache`… Escribir `nucleo.DIR_PLANTILLAS = x` funciona porque la fachada lo reenvía al módulo donde el nombre se define (`_EN_CALIENTE` en `pdf_a_pptx.py`), y los demás módulos lo leen siempre como `_modulo.NOMBRE`, nunca copiado. Si una prueba nueva necesita sustituir otro nombre, añádelo a `_EN_CALIENTE` y, en los módulos que lo usan, léelo igual (`_cliente.llamar_modelo(...)`).
+- **La línea de órdenes** se prueba con `python -m motor …` desde `app-macos/`, o con `python ../cli/pdf_a_pptx.py …`.
 
 ## 9 bis. Figuras: PyMuPDF es opcional, y se nota
 
-La casilla «llevar las figuras» acaba en `motor/pdf_a_pptx.py`, en el bloque de figuras.
+La casilla «llevar las figuras» acaba en `motor/figuras_*.py` (regiones, imagen, búsqueda y figuras propias).
 Allí se buscan **regiones con contenido gráfico** de la página de origen —rásteres y
 trazos vectoriales fusionados— en vez de «la imagen más grande», que en un apunte técnico
 casi siempre es el logotipo de la cabecera o un trozo de un mosaico.

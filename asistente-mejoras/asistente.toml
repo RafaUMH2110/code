@@ -32,9 +32,9 @@ documentos = "documentos"
 # normas del repo (rutas relativas a este fichero).
 contexto = ["../CLAUDE.md", "../pdf2pptxgraph/README.md"]
 # Ficheros gemelos: lo que se edita en el primero se copia solo al segundo (rutas
-# relativas al código objetivo). En PDF2PPTXGraph el motor está duplicado y la CI
-# comprueba que las dos copias sean idénticas.
-espejos = [["cli/pdf_a_pptx.py", "app-macos/motor/pdf_a_pptx.py"]]
+# relativas al código objetivo), p. ej. [["a/mod.py", "b/mod.py"]]. En PDF2PPTXGraph
+# ya no hay ninguno: el motor es un paquete con una sola copia (app-macos/motor/).
+espejos = []
 # Patrones que el asistente no lista ni lee (se suman a los de siempre: .git,
 # .env, __pycache__, binarios, salidas de las pruebas…).
 ignorar = []

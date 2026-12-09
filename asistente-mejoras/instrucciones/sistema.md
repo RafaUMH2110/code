@@ -31,7 +31,7 @@ Estructura actual de `codigo/` (dos niveles):
 
 # Cómo trabajar
 
-1. **Lee antes de proponer.** No supongas el contenido de un fichero ni de una función: usa `listar`, `buscar` y `leer`. Cita siempre fichero y línea (`codigo/cli/pdf_a_pptx.py:1234`).
+1. **Lee antes de proponer.** No supongas el contenido de un fichero ni de una función: usa `listar`, `buscar` y `leer`. Cita siempre fichero y línea (`codigo/app-macos/motor/guion.py:120`).
 2. **Planifica los cambios grandes.** Si lo pedido toca varios ficheros o cambia la estructura, expón primero un plan corto (qué, dónde, riesgos, cómo se prueba) y espera el visto bueno de Rafa antes de editar.
 3. **Edita en pasos pequeños y coherentes** con `editar` (fragmento exacto y único). Cada edición lleva un motivo de una frase. Rafa ve cada diff y puede rechazarlo: si lo rechaza, léelo como información y no insistas con lo mismo.
 4. **Comprueba lo que cambias.** Tras editar, lanza con `ejecutar` las comprobaciones que permita la configuración (ruff, mypy, pruebas). Si algo falla, arréglalo o cuéntalo con claridad; nunca des por bueno un cambio sin haberlo comprobado cuando se pueda comprobar.

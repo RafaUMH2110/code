@@ -35,8 +35,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r pdf2pptxgraph/app-macos/requirements.txt reportlab ruff mypy
 
-      - name: El motor y su copia en la app son idénticos
-        run: diff -u pdf2pptxgraph/cli/pdf_a_pptx.py pdf2pptxgraph/app-macos/motor/pdf_a_pptx.py
+      - name: El motor carga y la línea de órdenes lo encuentra
+        run: |
+          (cd pdf2pptxgraph/app-macos && python -c "from motor import pdf_a_pptx as m; print(m.VERSION)")
+          python pdf2pptxgraph/cli/pdf_a_pptx.py --listar-modelos
 
       - name: ruff (estilo y errores)
         run: |

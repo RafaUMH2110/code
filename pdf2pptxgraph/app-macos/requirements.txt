@@ -9,7 +9,7 @@
 # — Interfaz ————————————————————————————————————————————————————————
 PySide6-Essentials>=6.7,<7      # widgets, hilos (QThread) y QSettings
 
-# — Motor (mismas dependencias que pdf2pptxgraph/cli/, ver motor/pdf_a_pptx.py) ——
+# — Motor (mismas dependencias que pdf2pptxgraph/cli/, ver motor/terceros.py) ——
 anthropic>=2.13,<3              # SDK oficial de la API de Anthropic (output_config, effort)
 pypdf>=6.0,<8                   # leer el PDF, recortar páginas y extraer texto e imágenes
 python-pptx>=1.0,<2             # escribir el fichero .pptx

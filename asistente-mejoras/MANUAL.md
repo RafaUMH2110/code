@@ -75,7 +75,7 @@ Si una respuesta se corta en el tope, el asistente lo avisa y descarta cualquier
 4. **Comprobaciones.** El modelo lanza ruff, mypy y las pruebas con `ejecutar` (las órdenes permitidas están en `asistente.toml`). Las de `comandos_permitidos` piden confirmación.
 5. **`/traspaso`.** Cierra el ciclo: reescribe `traspaso.md`. Con `/traspaso resumen`, el modelo añade además un resumen escrito (cuesta una llamada).
 
-**Ficheros gemelos.** `espejos` en `asistente.toml` declara pares que deben ser idénticos. En PDF2PPTXGraph, `cli/pdf_a_pptx.py` y `app-macos/motor/pdf_a_pptx.py`. El modelo edita el primero y el programa copia el resultado al segundo; editar el segundo directamente se rechaza.
+**Ficheros gemelos.** `espejos` en `asistente.toml` declara pares que deben ser idénticos. En PDF2PPTXGraph no hay ninguno desde que el motor es un paquete con una sola copia (`app-macos/motor/`); se deja vacío. Si declaras un par, el modelo edita el primero y el programa copia el resultado al segundo; editar el segundo directamente se rechaza.
 
 **Contexto largo.** Cuando una llamada pasa de `aviso_contexto_tokens`, avisa. `/compactar` sustituye la conversación por un resumen: baja el coste y mantiene el hilo.
 
