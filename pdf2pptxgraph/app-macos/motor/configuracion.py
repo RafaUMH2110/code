@@ -193,6 +193,7 @@ FIGURA_HUECO_PULGADAS: tuple[float, float] = (5.8, 5.0)  # mayor tamaño de una 
 
 
 FIGURA_ANCHO_MAXIMO_PX: int = 1800  # se reduce por encima de esto (peso del .pptx)
+MAX_FIGURAS_POR_DIAPOSITIVA: int = 3  # más no caben con letra legible
 
 
 FIGURA_ORIGINAL_MAXIMO_PX: int = 4000  # una imagen original mayor se re-dibuja

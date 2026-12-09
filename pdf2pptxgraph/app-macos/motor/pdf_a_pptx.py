@@ -75,6 +75,7 @@ from .configuracion import (
     EFFORT,
     FECHA_TARIFA,
     FIGURA_ANCHO_MAXIMO_PX,
+    MAX_FIGURAS_POR_DIAPOSITIVA,
     FIGURA_AREA_MAXIMA,
     FIGURA_AREA_MINIMA,
     FIGURA_DPI,
@@ -500,6 +501,7 @@ from .idioma import (
 )
 from .constructor import (
     ConstructorPptx,
+    disposicion_de_figuras,
 )
 from .texto_pptx import (
     ECUACIONES_ANCHO_MAXIMO,

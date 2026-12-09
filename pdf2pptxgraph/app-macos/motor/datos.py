@@ -136,7 +136,8 @@ class Diapositiva:
     seccion: str = ""  # bloque al que pertenece; se usa como etiqueta (kicker)
     sin_figura: bool = False  # quien repasa el guion ha dicho que aquí no va figura
     figura: int = 0  # huella de la figura elegida (0 = la que mejor puntúe)
-    figura_id: str = ""  # la que ha pedido el modelo («F9.1»); no se guarda en el JSON
+    figura_id: str = ""  # la que ha pedido el modelo («F9.1», o varias: «F9.1, F9.2»); no se guarda en el JSON
+    figuras_extra: list[int] = field(default_factory=list)  # huellas de las demás, si la diapositiva lleva varias
     figura_propia: str = ""  # ruta de una imagen del disco que sustituye a la del PDF
     recorte: list[float] = field(default_factory=list)  # (x0, y0, x1, y1) de 0 a 1
     codigo: str = ""  # listado que se enseña tal cual, con su sangría

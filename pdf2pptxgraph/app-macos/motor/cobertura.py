@@ -439,7 +439,10 @@ ESQUEMA_LOTE: Final[dict[str, Any]] = {
                         "type": "string",
                         "description": (
                             "Identificador, de la lista de figuras, de la que ilustra esta "
-                            "diapositiva de contenido (por ejemplo F9.1). Cadena vacía si ninguna."
+                            "diapositiva de contenido (por ejemplo F9.1). Si dos o tres figuras "
+                            "forman un conjunto que se explica junto (un antes y un después, las "
+                            "partes de un mismo esquema), sepáralas con comas: «F9.1, F9.2». "
+                            "Cadena vacía si ninguna."
                         ),
                     },
                 },

@@ -188,6 +188,7 @@ def modificar_guion(
         nueva.pagina = vieja.pagina
         nueva.seccion = vieja.seccion
         nueva.sin_figura, nueva.figura = vieja.sin_figura, vieja.figura
+        nueva.figuras_extra = list(vieja.figuras_extra)
         nueva.figura_propia, nueva.recorte = vieja.figura_propia, vieja.recorte
         if nueva.tipo != vieja.tipo:  # la orden no cambia la estructura
             nueva.tipo = vieja.tipo

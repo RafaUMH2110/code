@@ -65,6 +65,7 @@ def guion_a_json(guion: Guion) -> dict[str, Any]:
                 "seccion": d.seccion,
                 **({"sin_figura": True} if d.sin_figura else {}),
                 **({"figura": d.figura} if d.figura else {}),
+                **({"figuras_extra": list(d.figuras_extra)} if d.figuras_extra else {}),
                 **({"figura_propia": d.figura_propia} if d.figura_propia else {}),
                 **({"recorte": [round(v, 4) for v in d.recorte]} if d.recorte else {}),
                 **({"codigo": d.codigo, "lenguaje": d.lenguaje} if d.codigo else {}),

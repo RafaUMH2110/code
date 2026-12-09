@@ -32,6 +32,7 @@ from .cobertura import (
     informar_de_lo_que_falta,
 )
 from .configuracion import (
+    MAX_FIGURAS_POR_DIAPOSITIVA,
     AUTORIA,
     FUENTE_CODIGO,
     log,
@@ -69,6 +70,48 @@ from .utiles import (
     rgb,
     ruta_libre,
 )
+
+def disposicion_de_figuras(
+    proporciones: Sequence[float], ancho: float, alto: float, hueco: float = 0.2
+) -> tuple[float, list[tuple[float, float, float, float]]]:
+    """
+    Cómo repartir varias figuras en un rectángulo de `ancho` × `alto` (pulgadas).
+
+    `proporciones` es el alto/ancho de cada figura. Se prueban una fila y una
+    columna, con `hueco` entre ellas, y se queda la que deja las figuras más
+    grandes. Devuelve el área que ocupan y, para cada figura en el mismo orden,
+    su celda (izquierda, arriba, ancho, alto) relativa a la esquina del rectángulo,
+    centrada. Con una sola figura es el ajuste de siempre: lo más grande que quepa.
+    """
+    n = len(proporciones)
+    if n == 0 or ancho <= 0 or alto <= 0:
+        return 0.0, [(0.0, 0.0, max(ancho, 0.01), max(alto, 0.01))] * n
+    huecos = hueco * (n - 1)
+
+    # Fila: todas con la misma altura.
+    altura = min(alto, (ancho - huecos) / sum(1 / p for p in proporciones))
+    anchos = [altura / p for p in proporciones]
+    x = (ancho - sum(anchos) - huecos) / 2
+    fila: list[tuple[float, float, float, float]] = []
+    for w in anchos:
+        fila.append((x, (alto - altura) / 2, w, altura))
+        x += w + hueco
+    area_fila = sum(w * altura for w in anchos) if altura > 0 else 0.0
+
+    # Columna: todas con el mismo ancho.
+    anchura = min(ancho, (alto - huecos) / sum(proporciones))
+    altos = [anchura * p for p in proporciones]
+    y = (alto - sum(altos) - huecos) / 2
+    columna: list[tuple[float, float, float, float]] = []
+    for h in altos:
+        columna.append(((ancho - anchura) / 2, y, anchura, h))
+        y += h + hueco
+    area_columna = sum(anchura * h for h in altos) if anchura > 0 else 0.0
+
+    if area_fila >= area_columna:
+        return area_fila, fila
+    return area_columna, columna
+
 
 class ConstructorPptx:
     """
@@ -526,7 +569,9 @@ class ConstructorPptx:
             )
         self._notas(slide, diapositiva.notas)
 
-    def contenido(self, diapositiva: Diapositiva, figura: bytes | None = None) -> None:
+    def contenido(
+        self, diapositiva: Diapositiva, figura: bytes | None = None, mas_figuras: Sequence[bytes] = ()
+    ) -> None:
         """Título y, según lo que lleve, puntos, figura, código o tabla."""
         self.numero += 1
         slide = self._lienzo()
@@ -538,7 +583,7 @@ class ConstructorPptx:
         elif diapositiva.tabla:
             self._con_tabla(slide, diapositiva, y, alto)
         elif figura:
-            self._con_figura(slide, diapositiva, figura, y, alto)
+            self._con_figura(slide, diapositiva, figura, y, alto, mas_figuras)
         elif diapositiva.puntos:
             ancho = self.ancho - 2 * self.margen
             marco = self._caja(slide, self.margen, y, ancho, alto)
@@ -547,27 +592,34 @@ class ConstructorPptx:
         self._notas(slide, diapositiva.notas)
 
     def _con_figura(
-        self, slide, diapositiva: Diapositiva, figura: bytes, y: float, alto: float
+        self,
+        slide,
+        diapositiva: Diapositiva,
+        figura: bytes,
+        y: float,
+        alto: float,
+        mas_figuras: Sequence[bytes] = (),
     ) -> None:
         """
-        Texto y figura repartidos de modo que la figura salga lo más grande posible.
+        Texto y figura(s) repartidos de modo que las figuras salgan lo más grandes posible.
 
         Se prueban dos disposiciones —texto a la izquierda con varias anchuras, o
-        texto arriba y figura debajo— sin dejar que la letra baje de 16 puntos.
+        texto arriba y figuras debajo— sin dejar que la letra baje de 16 puntos.
+        Con varias figuras, se ponen en fila o en columna, la que dé más tamaño.
         """
         ancho = self.ancho - 2 * self.margen
         puntos = diapositiva.puntos
+        figuras = [figura, *mas_figuras]
+        proporciones = [_proporcion(f) or 1.0 for f in figuras]
         if not puntos:
-            self._insertar_figura(
-                slide, figura, self.margen, y, ancho, alto, diapositiva.pagina, diapositiva.titulo
+            self._insertar_figuras(
+                slide, figuras, proporciones, self.margen, y, ancho, alto, diapositiva.pagina, diapositiva.titulo
             )
             return
-        proporcion = _proporcion(figura) or 1.0
         legible = min(16, self.p.tam("cuerpo"))
 
         def area(w: float, h: float) -> float:
-            lado = min(w, h / proporcion)
-            return lado * lado * proporcion
+            return disposicion_de_figuras(proporciones, w, h)[0]
 
         opciones: list[tuple[float, float, float]] = []  # (área, ancho texto, alto texto)
         for parte in (0.36, 0.44, 0.52, 0.60):
@@ -582,15 +634,33 @@ class ConstructorPptx:
         marco = self._caja(slide, self.margen, y, ancho_texto, alto_texto)
         self._cuerpo(marco, puntos, ancho_texto, alto_texto)
         if ancho_texto >= ancho:
-            self._insertar_figura(
-                slide, figura, self.margen, y + alto_texto + 0.15, ancho,
+            self._insertar_figuras(
+                slide, figuras, proporciones, self.margen, y + alto_texto + 0.15, ancho,
                 alto - alto_texto - 0.15, diapositiva.pagina, diapositiva.titulo,
             )
         else:
-            self._insertar_figura(
-                slide, figura, self.margen + ancho_texto + 0.35, y, ancho - ancho_texto - 0.35,
-                alto, diapositiva.pagina, diapositiva.titulo,
+            self._insertar_figuras(
+                slide, figuras, proporciones, self.margen + ancho_texto + 0.35, y,
+                ancho - ancho_texto - 0.35, alto, diapositiva.pagina, diapositiva.titulo,
             )
+
+    def _insertar_figuras(
+        self,
+        slide,
+        figuras: Sequence[bytes],
+        proporciones: Sequence[float],
+        x: float,
+        y: float,
+        ancho: float,
+        alto: float,
+        pagina: int,
+        titulo: str,
+    ) -> None:
+        """Una o varias figuras repartidas en el rectángulo dado (ver `disposicion_de_figuras`)."""
+        _, celdas = disposicion_de_figuras(proporciones, ancho, alto)
+        for numero, (datos, (dx, dy, w, h)) in enumerate(zip(figuras, celdas, strict=True), 1):
+            nombre = f"{titulo} ({numero}/{len(figuras)})" if len(figuras) > 1 else titulo
+            self._insertar_figura(slide, datos, x + dx, y + dy, w, h, pagina, nombre)
 
     def _texto_sobre(self, slide, puntos: Sequence[Punto], y: float, alto: float) -> tuple[float, float]:
         """Puntos breves encima de un bloque. Devuelve dónde empieza este y su alto."""
@@ -986,10 +1056,12 @@ class ConstructorPptx:
         repartos = Counter(d.pagina for d in guion.diapositivas if pide_figura(d))
         asignadas: dict[int, set[int]] = {}
         for d in guion.diapositivas:
-            if d.figura:
-                asignadas.setdefault(d.pagina, set()).add(d.figura)
+            for huella in (d.figura, *d.figuras_extra):
+                if huella:
+                    asignadas.setdefault(d.pagina, set()).add(huella)
         for diapositiva in guion.diapositivas:
             figura = None
+            mas_figuras: list[bytes] = []
             if (
                 self.cfg.figuras
                 and self.cfg.pdf
@@ -1013,6 +1085,23 @@ class ConstructorPptx:
                     vectorial=self.cfg.figuras_vectoriales and not self.cfg.figuras_hueco,
                     reparto=repartos[diapositiva.pagina],
                 )
+                mas_figuras = [
+                    extra
+                    for huella in diapositiva.figuras_extra[:MAX_FIGURAS_POR_DIAPOSITIVA - 1]
+                    if figura
+                    and (
+                        extra := imagen_de_pagina(
+                            self.cfg.pdf,
+                            diapositiva.pagina,
+                            self.cfg.contrasena,
+                            usadas,
+                            self.cfg.figuras_excluidas,
+                            huella,
+                            vectorial=False,
+                            reparto=1,
+                        )
+                    )
+                ]
             if diapositiva.tipo == "seccion":
                 orden_seccion += 1
                 self.seccion(diapositiva, orden_seccion)
@@ -1021,7 +1110,7 @@ class ConstructorPptx:
             elif diapositiva.tipo == "cita":
                 self.cita(diapositiva)
             else:
-                self.contenido(diapositiva, figura)
+                self.contenido(diapositiva, figura, mas_figuras)
 
         if self.cfg.cierre:
             self.cierre(guion.cierre_titulo, guion.cierre_puntos)

@@ -298,6 +298,7 @@ def convertir_diapositivas(bruto: Any) -> list[Diapositiva]:
                 sin_figura=bool(item.get("sin_figura")),
                 figura=int(item.get("figura") or 0),
                 figura_id=str(item.get("figura_id") or "").strip().strip("[]").upper(),
+                figuras_extra=_huellas_validas(item.get("figuras_extra")),
                 figura_propia=str(item.get("figura_propia") or ""),
                 recorte=_recorte_valido(item.get("recorte")),
                 codigo=codigo,
@@ -358,6 +359,7 @@ def dividir_largas(diapositivas: Iterable[Diapositiva], maximo: int) -> list[Dia
                     pagina=d.pagina,
                     seccion=d.seccion,
                     figura=d.figura if i == 0 else 0,
+                    figuras_extra=d.figuras_extra if i == 0 else [],
                     codigo=d.codigo if i == 0 else "",
                     lenguaje=d.lenguaje if i == 0 else "",
                     tabla=d.tabla if i == 0 else [],
@@ -381,6 +383,19 @@ def rangos(numeros: Iterable[int]) -> str:
         inicio = previo = numero
     trozos.append(f"{inicio}-{previo}" if previo > inicio else str(inicio))
     return ", ".join(trozos)
+
+
+def _huellas_validas(crudo: Any) -> list[int]:
+    """Las huellas de las figuras extra del JSON: enteros distintos de cero, sin repetir."""
+    huellas: list[int] = []
+    for valor in crudo if isinstance(crudo, list) else []:
+        try:
+            huella = int(valor)
+        except (TypeError, ValueError):
+            continue
+        if huella and huella not in huellas:
+            huellas.append(huella)
+    return huellas
 
 
 def _recorte_valido(crudo: Any) -> list[float]:
