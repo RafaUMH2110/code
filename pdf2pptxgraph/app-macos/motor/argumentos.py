@@ -129,6 +129,7 @@ def configurar(args: argparse.Namespace) -> Config:
         figuras_vectoriales=args.figuras_vectoriales,
         repesca=not args.sin_repesca,
         planificar=args.planificar,
+        lotes_paralelo=args.lotes_a_la_vez,
         ecuaciones_editables=args.ecuaciones_editables,
         verificar=not args.sin_verificar,
         instrucciones=args.instrucciones,

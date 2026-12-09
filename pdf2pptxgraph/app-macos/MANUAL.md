@@ -777,6 +777,12 @@ Desmarca *Reducir la letra del formulario si hace falta…* en Preferencias → 
 dejarlo siempre como lo has elegido (y desplazarte si no cabe). En una ventana estrecha
 (una sola columna) no se toca.
 
+**Lotes a la vez.** Cuántos lotes de páginas se redactan a la vez (Preferencias → Modelo).
+*Automático* (por defecto) redacta tres a la vez si está marcado «Planificar antes de
+redactar», y uno a uno si no, porque sin plan cada lote necesita ver lo que cuentan los
+anteriores. Acaba antes y cuesta lo mismo. Con 2–4 se fuerza ese número aunque no haya plan
+(puede haber diapositivas repetidas); 1 es siempre uno a uno.
+
 Debajo de *Máx. tokens por llamada* aparece lo que admite el modelo elegido y su
 tarifa, igual que en la ventana (§4.4): «claude-sonnet-5-5 admite hasta 128.000
 tokens de salida por llamada · 2,00 $/M de entrada y 10,00 $/M de salida». El

@@ -434,6 +434,20 @@ van y qué no puede faltar. Cada lote redacta después su parte.
 - No garantiza un resultado mejor: compara el mismo PDF con y sin la opción. Las figuras
   las sigue eligiendo el programa según la página de cada diapositiva.
 
+### Lotes a la vez (`--lotes-a-la-vez N`)
+
+En serie, cada lote ve los títulos de los anteriores para no repetirlos. Con el plan eso ya no
+hace falta, y los lotes pueden redactarse a la vez: la conversión acaba en una fracción del
+tiempo (con tres a la vez, algo más de un tercio) y cuesta lo mismo.
+
+- `0` (por defecto): automático. Con `--planificar` y varios lotes pendientes, tres a la vez;
+  sin plan, uno a uno.
+- `1`: siempre uno a uno. `2`–`4`: ese número, con plan o sin él (sin plan puede haber diapositivas
+  repetidas, y el programa lo avisa). Más de 4 no se admite: la API limita las peticiones por minuto.
+- Cada respuesta se guarda en la caché al llegar, así que un fallo o una cancelación no pierde
+  lo ya pagado. El tope de coste puede pasarse por lo de las llamadas que ya van en vuelo.
+- El orden de las diapositivas es el del PDF, no el de llegada.
+
 ## 9 quater. Código, tablas y reparto del contenido
 
 No hay que pedir nada: se hace en todas las conversiones.

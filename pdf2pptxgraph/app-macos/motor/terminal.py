@@ -297,6 +297,13 @@ def _opciones_de_contenido(g: argparse._ArgumentGroup) -> None:
         help="no contrastar las cifras y siglas de las diapositivas con el PDF",
     )
     g.add_argument(
+        "--lotes-a-la-vez",
+        type=int,
+        default=0,
+        metavar="N",
+        help="lotes que se redactan a la vez (0 = automático: 3 con --planificar, si no, uno a uno; máx. 4)",
+    )
+    g.add_argument(
         "--planificar",
         action="store_true",
         help="antes de redactar, una llamada más lee el documento y reparte el contenido",
