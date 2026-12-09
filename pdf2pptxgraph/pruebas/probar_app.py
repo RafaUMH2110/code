@@ -2765,7 +2765,8 @@ def _revisar_crear_dmg() -> None:
     print("\n31) crear_dmg.sh: el .dmg se crea con diskutil image")
     base = Path(tempfile.mkdtemp())
     (base / "bin").mkdir()
-    shutil.copy(APP / "crear_dmg.sh", base / "crear_dmg.sh")
+    for fichero in ("crear_dmg.sh", "fondo_dmg.py", "dmg_ajustes.py"):
+        shutil.copy(APP / fichero, base / fichero)
     (base / "dist" / "PDF2PPTXGraph.app" / "Contents").mkdir(parents=True)
     (base / "dist" / "PDF2PPTXGraph.app" / "Contents" / "Info.plist").write_text("x", encoding="utf-8")
 
@@ -2802,7 +2803,8 @@ def _revisar_crear_dmg() -> None:
     def lanzar(**entorno: str) -> tuple[int, str, str]:
         registro = base / "registro.txt"
         registro.write_text("", encoding="utf-8")
-        env = {**os.environ, "PATH": f"{base / 'bin'}:{os.environ['PATH']}", "REGISTRO": str(registro), **entorno}
+        env = {**os.environ, "PATH": f"{base / 'bin'}:{os.environ['PATH']}", "REGISTRO": str(registro),
+               "DMG_SENCILLO": "1", **entorno}
         r = subprocess.run(["bash", str(base / "crear_dmg.sh")], capture_output=True, text=True, env=env, cwd=base)
         return r.returncode, r.stdout + r.stderr, registro.read_text(encoding="utf-8")
 
@@ -2823,7 +2825,58 @@ def _revisar_crear_dmg() -> None:
     codigo, salida, registro = lanzar(FALTA_DISKUTIL="1")
     comprobar(codigo != 0 and "macOS 14" in salida and "hdiutil create" not in registro,
               "sin diskutil image avisa y termina, sin recurrir a hdiutil create")
+
+    # La ventana decorada: dmgbuild falso (anota cómo se le llama y crea el destino).
+    falso = base / "bin" / "dmgbuild"
+    falso.write_text('#!/usr/bin/env bash\n[ "${FALLA_DMGBUILD:-}" = 1 ] && exit 1\n'
+                     'echo "dmgbuild $*" >> "$REGISTRO"\nfor ultimo; do :; done; : > "$ultimo"\n', encoding="utf-8")
+    falso.chmod(falso.stat().st_mode | stat.S_IEXEC)
+    codigo, salida, registro = lanzar(DMG_SENCILLO="")
+    comprobar(codigo == 0 and "decorada" in salida, f"con dmgbuild, decora la ventana ({codigo}: {salida[-100:]})")
+    comprobar("dmgbuild -s dmg_ajustes.py" in registro and "app=dist/PDF2PPTXGraph.app" in registro
+              and ("fondo=dist/.dmg-fondo/fondo.png" in registro
+                   or "fondo=dist/.dmg-fondo/fondo.tiff" in registro),  # en macOS, con tiffutil, sale el TIFF Retina
+              "le pasa los ajustes, la app y el fondo")
+    comprobar("diskutil image create" not in registro, "y no crea además el sencillo")
+    comprobar(not (base / "dist" / ".dmg-fondo").exists(), "ni deja el fondo por medio")
+    codigo, salida, registro = lanzar(DMG_SENCILLO="", FALLA_DMGBUILD="1")
+    comprobar(codigo == 0 and "No se ha podido decorar" in salida and "diskutil image create from" in registro,
+              "si dmgbuild falla, avisa y crea el .dmg sencillo")
+    comprobar((base / "dist" / "PDF2PPTXGraph.dmg").exists(), "y el .dmg existe")
     shutil.rmtree(base, ignore_errors=True)
+
+
+def _revisar_fondo_del_dmg() -> None:
+    """fondo_dmg.py dibuja el fondo a las dos resoluciones y dmg_ajustes.py cuadra con él."""
+    import tempfile
+
+    from PIL import Image
+
+    print("\n31 bis) Fondo y ajustes de la ventana del .dmg")
+    import importlib.util
+
+    def cargar(nombre: str):
+        spec = importlib.util.spec_from_file_location(nombre, APP / f"{nombre}.py")
+        modulo = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+        spec.loader.exec_module(modulo)  # type: ignore[union-attr]
+        return modulo
+
+    fondo = cargar("fondo_dmg")
+    with tempfile.TemporaryDirectory() as t:
+        fondo.dibujar(1, "PDF2PPTXGraph", "").save(Path(t) / "a.png")
+        fondo.dibujar(2, "PDF2PPTXGraph", "nota").save(Path(t) / "b.png")
+        comprobar(Image.open(Path(t) / "a.png").size == (fondo.ANCHO, fondo.ALTO), "el fondo mide lo que la ventana")
+        comprobar(Image.open(Path(t) / "b.png").size == (2 * fondo.ANCHO, 2 * fondo.ALTO), "y el @2x, el doble")
+    ajustes_dmg: dict = {"defines": {"app": "dist/PDF2PPTXGraph.app", "fondo": "f.png", "icono": "i.icns"}}
+    exec((APP / "dmg_ajustes.py").read_text(encoding="utf-8"), ajustes_dmg)
+    (_, _), (ancho, alto) = ajustes_dmg["window_rect"]
+    comprobar((ancho, alto) == (fondo.ANCHO, fondo.ALTO), "la ventana tiene el tamaño del fondo")
+    sitios = ajustes_dmg["icon_locations"]
+    comprobar(sitios["PDF2PPTXGraph.app"] == (fondo.APP_X, fondo.CENTRO_ICONOS_Y)
+              and sitios["Applications"] == (fondo.CARPETA_X, fondo.CENTRO_ICONOS_Y),
+              "los iconos están donde el fondo dibuja la flecha")
+    comprobar(ajustes_dmg["symlinks"] == {"Applications": "/Applications"}, "lleva el acceso a Aplicaciones")
+    comprobar(ajustes_dmg["format"] == "UDZO" and not ajustes_dmg["show_toolbar"], "UDZO y sin barras")
 
 
 def _revisar_instalacion_en_applications() -> None:
@@ -3050,6 +3103,7 @@ _revisar_avisos_avanzado_y_notificacion()
 _revisar_acerca_de_titulo_y_claves()
 _revisar_ficha_contenido_perfiles_letra()
 _revisar_crear_dmg()
+_revisar_fondo_del_dmg()
 _revisar_instalacion_en_applications()
 if sys.platform.startswith("linux"):  # instaladores y paquete de Linux
     _revisar_linux()

@@ -664,7 +664,12 @@ medias si la copia falla. La prueba 36 lo ejercita.
   y llame a `nucleo.olvidar_conversion(clave)` antes de `generar_guion`: no se lee nada
   antiguo y lo nuevo se guarda. Convertir nunca lee el JSON del guion (solo la caché), así que
   borrar la entrada basta. Si la caché está desactivada en Preferencias, no hay nada que borrar.
-- **`crear_dmg.sh` y `diskutil image`.** El `.dmg` se crea solo con
+- **La ventana del `.dmg`.** `crear_dmg.sh` usa `dmgbuild` (se instala solo en el `.venv`)
+  con `dmg_ajustes.py` (tamaño de la ventana, posición de los iconos, sin barras) y un fondo
+  que dibuja `fondo_dmg.py` con Pillow, a 1× y 2× unidos con `tiffutil` para Retina. Las
+  coordenadas de los dos ficheros tienen que coincidir (la prueba 31 bis lo comprueba).
+  Si algo falla, cae al `.dmg` sencillo de abajo, y `DMG_SENCILLO=1` lo fuerza.
+- **`crear_dmg.sh` y `diskutil image` (el `.dmg` sencillo).** Se crea solo con
   `diskutil image create from --format UDZO --volumeName …` (macOS 14+), sin respaldo a
   `hdiutil create`. Para comprobarlo se monta con `diskutil image attach` y se expulsa con
   `diskutil eject`, con `hdiutil` como respaldo; `hdiutil verify` se mantiene porque
