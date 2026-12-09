@@ -213,7 +213,7 @@ Y cuatro casillas:
 | **Máx. tokens** | Tope de salida por llamada. Debajo se dice cuánto admite el modelo elegido y lo que cuesta; si te pasas, se ajusta solo. |
 | **Lectura** | `auto` (decide el programa), `documento` (el modelo ve las figuras y las explica) o `texto` (solo el texto, más barato). |
 | **Páginas por lote** | Cuántas van en cada llamada. Menos páginas = más detalle y más llamadas. |
-| **Máx. diapositivas** | Sin contar portada, índice ni cierre. |
+| **Máx. diapositivas** | Sin contar portada, índice ni cierre. «Automático» (0) lo ajusta a cada PDF. Si tenías guardado el 30 de versiones anteriores, la primera vez que abres esta versión pasa a Automático; si luego eliges un número, se respeta. |
 
 Los cinco modelos, de más capaz a más económico:
 
