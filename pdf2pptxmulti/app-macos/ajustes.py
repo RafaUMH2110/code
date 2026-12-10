@@ -45,6 +45,10 @@ POR_DEFECTO: dict[str, Any] = {
     "carpeta_salidas": "",
     "plantilla": "",
     "modelo": MODELO,
+    # El último que usaste de cada proveedor, para volver a él al cambiar.
+    "modelo_anthropic": "",
+    "modelo_openai": "",
+    "modelo_google": "",
     "effort": EFFORT or "high",
     "max_tokens": MAX_TOKENS,
     "detalle_pdf": "auto",  # OpenAI y Google

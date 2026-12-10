@@ -9,13 +9,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QSpinBox,
     QWidget,
@@ -35,6 +36,32 @@ class ModeloMixin:
     def _grupo_modelo(self) -> QGroupBox:
         grupo = QGroupBox("Modelo")
         formulario = self._formulario()
+
+        # Primero de quién es el modelo; la lista de abajo solo enseña los suyos.
+        self._proveedor_de_la_lista = catalogo.proveedor_de(nucleo.MODELO) or catalogo.ANTHROPIC
+        self.combo_proveedor = QComboBox()
+        om.llenar_proveedores(self.combo_proveedor, self._proveedor_de_la_lista)
+        self.combo_proveedor.setMinimumWidth(ANCHO_CORTO)
+        self.combo_proveedor.setToolTip("Anthropic (Claude), OpenAI (GPT) o Google (Gemini)")
+        # `activated` solo salta cuando elige la persona: cargar un perfil no avisa de nada.
+        self.combo_proveedor.activated.connect(self._al_elegir_proveedor)
+        formulario.addRow("Proveedor:", self.combo_proveedor)
+
+        # El error se queda a la vista mientras falte la clave de ese proveedor.
+        self.fila_sin_clave = QWidget()
+        aviso = QHBoxLayout(self.fila_sin_clave)
+        aviso.setContentsMargins(0, 0, 0, 0)
+        aviso.setSpacing(8)
+        self.aviso_sin_clave = QLabel()
+        self.aviso_sin_clave.setWordWrap(True)
+        self._ajustar_alto(self.aviso_sin_clave)
+        aviso.addWidget(self.aviso_sin_clave, 1)
+        self.boton_anadir_clave = QPushButton("Añadir clave…")
+        self.boton_anadir_clave.setAutoDefault(False)
+        self.boton_anadir_clave.clicked.connect(self.preferencias)
+        aviso.addWidget(self.boton_anadir_clave)
+        self.fila_sin_clave.setVisible(False)
+        formulario.addRow(self.fila_sin_clave)
 
         # Con una sola clave esta fila sobra y solo estorba: se oculta sola.
         self.combo_clave = QComboBox()
@@ -56,10 +83,11 @@ class ModeloMixin:
         self.combo_modelo.setEditable(True)
         self.combo_modelo.setMinimumWidth(ANCHO_TEXTO)
         self.combo_modelo.setToolTip(
-            "Modelo que redacta las diapositivas: Claude (Anthropic), GPT (OpenAI) o Gemini\n"
-            "(Google). Los grandes escriben mejor y cuestan más; también se puede escribir otro."
+            "Modelo que redacta las diapositivas, del proveedor elegido arriba. Los grandes\n"
+            "escriben mejor y cuestan más; también se puede escribir el nombre de otro."
         )
-        om.llenar_modelos(self.combo_modelo)
+        om.llenar_modelos(self.combo_modelo, self._proveedor_de_la_lista)
+        self.combo_modelo.setCurrentText(nucleo.MODELO)
         formulario.addRow("Modelo:", self.combo_modelo)
 
         self.combo_modo = QComboBox()
@@ -217,6 +245,8 @@ class ModeloMixin:
         if proveedor is None:  # a medio escribir: se espera al nombre completo
             self._actualizar_limite_modelo()
             return
+        if proveedor != self._proveedor_de_la_lista:  # modelo escrito o cargado de otro
+            self._mostrar_proveedor(proveedor, modelo)
         anterior, self._modelo_anterior = self._modelo_anterior, modelo
         self._llenando_esfuerzos = True
         try:
@@ -233,6 +263,45 @@ class ModeloMixin:
         self._mostrar_avanzado(self.boton_avanzado.isChecked())
         if proveedor != self._proveedor_de_las_claves:
             self.recargar_claves()
+
+    def _mostrar_proveedor(self, proveedor: str, modelo: str) -> None:
+        """Pone ese proveedor y su lista de modelos, sin cambiar el modelo elegido."""
+        self._proveedor_de_la_lista = proveedor
+        voc.elegir(self.combo_proveedor, proveedor)
+        with QSignalBlocker(self.combo_modelo):
+            om.llenar_modelos(self.combo_modelo, proveedor)
+            self.combo_modelo.setCurrentText(modelo)
+
+    def _al_elegir_proveedor(self, *_) -> None:
+        """Pasa a un modelo de ese proveedor y avisa si no hay clave para usarlo."""
+        proveedor = voc.valor(self.combo_proveedor)
+        actual = self.combo_modelo.currentText().strip()
+        anterior = catalogo.proveedor_de(actual)
+        if proveedor != anterior:
+            if anterior:
+                self.ajustes.fijar(f"modelo_{anterior}", actual)
+            modelo = str(self.ajustes.obtener(f"modelo_{proveedor}"))
+            if catalogo.proveedor_de(modelo) != proveedor:
+                modelo = catalogo.MODELO_PROPUESTO[proveedor]
+            self.combo_modelo.setCurrentText(modelo)  # ajusta la lista y todo lo demás
+        if not self.fila_sin_clave.isHidden():
+            self._error_proveedor_sin_clave(proveedor)
+
+    def _error_proveedor_sin_clave(self, proveedor: str) -> None:
+        nombre = catalogo.nombre_proveedor(proveedor)
+        caja = QMessageBox(self)
+        caja.setIcon(QMessageBox.Icon.Critical)
+        caja.setWindowTitle("Falta la clave de API")
+        caja.setText(f"No has introducido ninguna clave de API de {nombre}.")
+        caja.setInformativeText(
+            f"Sin ella no se puede convertir con los modelos de {nombre}. "
+            "Añádela en Preferencias → Clave de API o elige otro proveedor."
+        )
+        anadir = caja.addButton("Añadir clave…", QMessageBox.ButtonRole.AcceptRole)
+        caja.addButton("Cerrar", QMessageBox.ButtonRole.RejectRole)
+        caja.exec()
+        if caja.clickedButton() is anadir:
+            self.preferencias()
 
     def _parametros_del_proveedor(self) -> dict[str, Any]:
         """Los parámetros propios del proveedor; los que no aplican, en su valor neutro."""

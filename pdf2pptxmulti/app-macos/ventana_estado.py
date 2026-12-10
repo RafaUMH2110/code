@@ -166,6 +166,12 @@ class EstadoMixin:
     def _actualizar_estado_clave(self) -> None:
         proveedor = self._proveedor_actual()
         clave, ficha = aj.clave_elegida(self.carpeta_app, self._clave_elegida(), proveedor)
+        self.fila_sin_clave.setVisible(not clave)
+        if not clave:
+            self.aviso_sin_clave.setText(
+                f"✖ Falta la clave de API de {catalogo.nombre_proveedor(proveedor)}."
+            )
+            estilo.pintar(self.aviso_sin_clave, estilo.color("error", self))
         if clave and ficha is not None:
             # Solo el nombre: es lo que identifica la clave de un vistazo. De
             # dónde sale, en el tooltip. Nunca se enseña el final de la clave.

@@ -3075,11 +3075,11 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.0.0", "1.2.0")
+    dialogo = construir_acerca_de(v, "1.1.0", "1.2.0")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXMulti 1.0.0" in textos, "el título del diálogo es PDF2PPTXMulti")
+    comprobar("PDF2PPTXMulti 1.1.0" in textos, "el título del diálogo es PDF2PPTXMulti")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
     comprobar("motor 1.2.0" in textos and "Python" in textos, "y de qué copia se trata")
@@ -3246,6 +3246,52 @@ def prueba_proveedores_en_la_ventana() -> None:
             "al reabrir se conservan modelo y parámetros",
         )
         otra.close()
+
+        v.boton_avanzado.setChecked(True)
+        izquierda, derecha = v._grupos_columna
+        comprobar(v._grupo_de_salida in izquierda, "con «Avanzado» abierto, la salida va a la izquierda")
+        v.boton_avanzado.setChecked(False)
+        comprobar(v._grupo_de_salida in derecha, "y plegado vuelve a la derecha")
+
+        # El selector de proveedor: filtra la lista, recuerda el modelo y avisa si falta la clave.
+        avisos: list[str] = []
+        v._error_proveedor_sin_clave = avisos.append
+
+        def elegir_proveedor(proveedor: str) -> None:
+            voc.elegir(v.combo_proveedor, proveedor)
+            v.combo_proveedor.activated.emit(v.combo_proveedor.currentIndex())
+
+        def lista() -> list[str]:
+            return [v.combo_modelo.itemText(i) for i in range(v.combo_modelo.count())]
+
+        v.combo_modelo.setCurrentText("claude-opus-5-5")
+        comprobar(
+            voc.valor(v.combo_proveedor) == "anthropic" and all(m.startswith("claude") for m in lista()),
+            f"la lista solo tiene modelos del proveedor ({lista()})",
+        )
+        elegir_proveedor("openai")
+        comprobar(
+            v.combo_modelo.currentText() == "gpt-6.1-terra" and all(m.startswith("gpt") for m in lista()),
+            f"vuelve al último modelo usado de OpenAI ({v.combo_modelo.currentText()})",
+        )
+        comprobar(not avisos and v.fila_sin_clave.isHidden(), "con clave no hay error")
+        elegir_proveedor("google")
+        comprobar(v.combo_modelo.currentText().startswith("gemini"), "con Google, un Gemini")
+        comprobar(avisos == ["google"], f"sin clave de Google sale el mensaje de error ({avisos})")
+        comprobar(
+            not v.fila_sin_clave.isHidden() and "Google" in v.aviso_sin_clave.text(),
+            f"y queda escrito en el panel ({v.aviso_sin_clave.text()})",
+        )
+        elegir_proveedor("anthropic")
+        comprobar(
+            v.combo_modelo.currentText() == "claude-opus-5-5" and v.fila_sin_clave.isHidden(),
+            "al volver, su modelo y sin error",
+        )
+        v.combo_modelo.setCurrentText("gemini-4-neon")
+        comprobar(
+            voc.valor(v.combo_proveedor) == "google" and avisos == ["google"],
+            "un modelo cargado o escrito mueve el proveedor, sin mensaje emergente",
+        )
         v.close()
 
         # Llavero (con un secret-tool de mentira): una cuenta por proveedor.

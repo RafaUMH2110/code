@@ -20,8 +20,13 @@ class AjusteMixin:
         (0.74, 0.40, False),
         (0.68, 0.30, False),
         (0.62, 0.20, False),
+        (0.62, 0.20, False),  # último recurso: además deja juntar más las filas
     )
     LETRA_MINIMA_PT = 8.0
+    #: Separación entre filas por debajo de la cual textos y casillas se ven pegados.
+    ESPACIO_MINIMO = 6
+    #: La que se admite en el último nivel, cuando ni así cabe en la pantalla.
+    ESPACIO_ULTIMO_RECURSO = 3
 
     def _programar_ajuste(self) -> None:
         """Pide ajustar la letra a la ventana; se agrupan los avisos de un arrastre del borde."""
@@ -70,6 +75,8 @@ class AjusteMixin:
         from PySide6.QtWidgets import QFormLayout, QLayout
 
         letra, espacios, muestra = self.NIVELES_COMPACTOS[nivel]
+        ultimo = nivel == len(self.NIVELES_COMPACTOS) - 1
+        minimo = self.ESPACIO_ULTIMO_RECURSO if ultimo else self.ESPACIO_MINIMO
         contenido = self.area_parametros.widget()
         fuente = self._fuente_base_formulario()
         fuente.setPointSizeF(max(min(partida, self.LETRA_MINIMA_PT), round(partida * letra * 2) / 2))
@@ -89,9 +96,9 @@ class AjusteMixin:
             (vertical, horizontal), (izq, arr, der, aba) = self._medidas_originales[clave]
             if isinstance(distribucion, QFormLayout):
                 if vertical >= 0:
-                    distribucion.setVerticalSpacing(max(2, round(vertical * espacios)))
+                    distribucion.setVerticalSpacing(max(minimo, round(vertical * espacios)))
             elif vertical >= 0:
-                distribucion.setSpacing(max(2, round(vertical * espacios)))
+                distribucion.setSpacing(max(minimo, round(vertical * espacios)))
             distribucion.setContentsMargins(
                 izq, max(2, round(arr * espacios)), der, max(2, round(aba * espacios))
             )

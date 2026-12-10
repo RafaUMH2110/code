@@ -148,6 +148,7 @@ class AccionesMixin:
         self.resumen_avanzado.setVisible(not abierto)
         if self.boton_avanzado.isChecked() != abierto:
             self.boton_avanzado.setChecked(abierto)
+        self._equilibrar_columnas()
         self._actualizar_resumen_avanzado()
         if getattr(self, "_guardado", None) is not None:  # aún no existe al construir el formulario
             self._programar_guardado()
@@ -490,6 +491,8 @@ class AccionesMixin:
 
     def preferencias(self) -> None:
         dialogo = DialogoPreferencias(self, self.ajustes, self.carpeta_app)
+        # La clave que se vaya a pegar suele ser la del proveedor elegido en la ventana.
+        voc.elegir(dialogo.combo_proveedor, self._proveedor_actual())
         if dialogo.exec():
             elegida = self.ajustes.carpeta("carpeta_salidas")
             self._poner_ruta(self.campo_carpeta, str(elegida) if elegida else "")

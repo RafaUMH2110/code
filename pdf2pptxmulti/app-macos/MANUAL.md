@@ -119,9 +119,11 @@ La primera vez que se abre la app **sin ninguna clave de API** sale un asistente
 
 La ventana tiene dos columnas:
 
-- **Izquierda, el formulario**: cinco paneles en dos columnas —*PDF de entrada*,
-  *Diseño* y *Dónde se guarda*, a un lado; *Modelo* y *Contenido*, al otro— con
-  todo lo que se puede ajustar. Se desplaza si no cabe.
+- **Izquierda, el formulario**: seis paneles en dos columnas —*PDF de entrada*,
+  *Diseño* y *Estructura y extras*, a un lado; *Modelo*, *Contenido* y *Dónde se
+  guarda*, al otro— con todo lo que se puede ajustar. Con *Avanzado* desplegado,
+  *Dónde se guarda* pasa a la primera para que las dos columnas sigan parejas.
+  Se desplaza si no cabe.
 - **Derecha, el trabajo**: los botones, la previsión de coste, el estado, la
   barra de progreso y el registro de lo que va pasando.
 
@@ -221,10 +223,15 @@ Y cuatro casillas:
 
 ### 4.4 Modelo
 
+Si no hay ninguna clave de API del proveedor elegido, sale un **mensaje de error**
+al elegirlo y queda en rojo bajo *Proveedor* («Falta la clave de API de …»), con
+el botón **Añadir clave…**, que abre las Preferencias por ese proveedor.
+
 | Campo | Qué hace |
 |---|---|
 | **Clave** | Qué cuenta paga esto. Solo aparece si tienes más de una (§2.2). |
-| **Modelo** | Agrupados por proveedor. El desplegable dice para qué va bien cada uno; se puede escribir otro a mano (`gpt-…`, `gemini-…`, `claude-…`). |
+| **Proveedor** | *Anthropic*, *OpenAI* o *Google*. Al cambiarlo, la lista de **Modelo** enseña solo los suyos y vuelve al último que usaste de ese proveedor. |
+| **Modelo** | Los del proveedor elegido; el desplegable dice para qué va bien cada uno. Se puede escribir otro a mano (`gpt-…`, `gemini-…`, `claude-…`) y el proveedor se ajusta solo. |
 | **▸ Avanzado** | Pliega o despliega **Esfuerzo**, los parámetros del proveedor, **Máx. tokens**, **Páginas por lote** y **Máx. diapositivas**, que casi nunca se tocan. Plegado (de fábrica) resume sus valores a la derecha («high · 16.000 tokens · 12 págs./lote · 30 diap.»). La app recuerda cómo lo dejaste. |
 | **Esfuerzo** | Cuánto piensa antes de responder. Los niveles dependen del modelo (de *None* o *Minimal* a *Max*). En la orden equivalente y en el script va en minúscula (`--effort high`). |
 | **Detalle del PDF** | OpenAI y Google: con cuánta resolución mira las páginas. *Low* es más barato; *High* lee mejor la letra pequeña. |
@@ -788,7 +795,7 @@ terminar** cuando la ventana está detrás (§5), y los dos
 **Se ajusta a tu pantalla.** Si la ventana es más baja que el formulario —por ejemplo a
 pantalla completa en un portátil de 14″ o en un monitor de 1920×1080— el formulario se
 compacta solo para caber sin barra de desplazamiento: primero baja un poco la letra (nunca
-de 8 pt), luego estrecha los espacios, acorta los cuadros de varias líneas y, si aún no
+de 8 pt), luego estrecha los espacios (sin llegar a pegar unas filas con otras), acorta los cuadros de varias líneas y, si aún no
 basta, oculta la muestra de la plantilla. Al agrandar la ventana vuelve todo a su tamaño. El
 registro de la derecha también cede ancho para que el formulario siga en dos columnas.
 Desmarca *Reducir la letra del formulario si hace falta…* en Preferencias → Apariencia para
@@ -981,7 +988,7 @@ doble clic, hace falta cuenta de desarrollador; está en `MANUAL_VSCODE.md`,
 apartado 11 bis.
 
 **¿Qué versión estoy ejecutando?**
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.0.0`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.1.0`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

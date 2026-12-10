@@ -194,9 +194,10 @@ class FormularioMixin:
         diseno_g, modelo_g = self._grupo_diseno(), self._grupo_modelo()
         # Lo que solo cuenta cuando redacta el modelo: se apaga al copiar un PowerPoint.
         self.grupos_de_redaccion = (diseno_g, estructura_g, modelo_g, contenido_g)
+        entrada_g, self._grupo_de_salida = self._grupo_entrada(), self._grupo_salida()
         self._grupos_columna = [
-            [self._grupo_entrada(), diseno_g, estructura_g],
-            [modelo_g, contenido_g, self._grupo_salida()],
+            [entrada_g, diseno_g, estructura_g],
+            [modelo_g, contenido_g, self._grupo_de_salida],
         ]
         self._columnas_layout = []
         for grupos in self._grupos_columna:
@@ -209,6 +210,11 @@ class FormularioMixin:
             columnas.addLayout(columna, 1)
             self._columnas_layout.append(columna)
         self._una_columna = False
+
+        # El estilo de macOS coloca las casillas contando menos alto del que ocupan, y
+        # apiladas se ven pegadas: que la distribución cuente el alto real.
+        for casilla in contenido.findChildren(QCheckBox):
+            casilla.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
 
         area = QScrollArea()
         self.area_parametros = area
@@ -229,13 +235,37 @@ class FormularioMixin:
         if una_columna == self._una_columna:
             return
         self._una_columna = una_columna
+        self._colocar_grupos()
+
+    def _equilibrar_columnas(self) -> None:
+        """
+        Con «Avanzado» abierto, «Dónde se guarda» pasa a la columna izquierda.
+
+        Desplegado, «Modelo» crece tanto que la derecha no cabría sin apretar las
+        filas, y a la izquierda sobra sitio. Plegado, vuelve a la derecha.
+        """
+        if not hasattr(self, "_columnas_layout"):
+            return
+        salida = self._grupo_de_salida
+        destino = 0 if self.boton_avanzado.isChecked() else 1
+        if salida in self._grupos_columna[destino]:
+            return
+        self._grupos_columna[1 - destino].remove(salida)
+        self._grupos_columna[destino].append(salida)
+        self._colocar_grupos()
+
+    def _colocar_grupos(self) -> None:
+        """Reparte los grupos en una o dos columnas, según lo que quepa."""
+        una_columna = self._una_columna
         primera, segunda = self._columnas_layout
         origen = self._grupos_columna
         for columna in (primera, segunda):
             while columna.count():
                 columna.takeAt(0)
         if una_columna:
-            for grupo in origen[0] + origen[1]:
+            # En una sola columna, «Dónde se guarda» va siempre al final.
+            seguidos = [g for g in origen[0] + origen[1] if g is not self._grupo_de_salida]
+            for grupo in [*seguidos, self._grupo_de_salida]:
                 primera.addWidget(grupo)
             primera.addStretch(1)
             segunda.addStretch(1)
@@ -628,7 +658,7 @@ class FormularioMixin:
         fila_figuras.addWidget(self.boton_galeria)
         formulario.addRow(fila_figuras)
         sangria = QVBoxLayout()
-        sangria.setSpacing(4)
+        sangria.setSpacing(8)
         sangria.addWidget(self.casilla_hueco)
         sangria.addWidget(self.casilla_svg)
         sangria_fila = QHBoxLayout()

@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 import ajustes as aj
 import estilo
 import vocabulario as voc
-from motor import ErrorDeUso, cargar_plantilla, plantillas_disponibles
+from motor import ErrorDeUso, cargar_plantilla, catalogo, plantillas_disponibles
 from motor import pdf_a_pptx as nucleo
 
 
@@ -138,6 +138,9 @@ class ValoresMixin:
 
     def _guardar_valores(self) -> None:
         """Recuerda los parámetros para la próxima vez."""
+        modelo = self.combo_modelo.currentText().strip()
+        if catalogo.proveedor_de(modelo):  # para volver a él al elegir ese proveedor
+            self.ajustes.fijar(f"modelo_{catalogo.proveedor_de(modelo)}", modelo)
         self.ajustes.guardar_varios(
             {
                 "carpeta_salidas": self.campo_carpeta.text().strip(),

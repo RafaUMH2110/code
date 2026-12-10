@@ -200,6 +200,14 @@ def proveedor_de_clave(valor: str) -> str | None:
     return None
 
 
+#: El que se propone al elegir un proveedor del que aún no has usado ningún modelo.
+MODELO_PROPUESTO: Final[dict[str, str]] = {
+    ANTHROPIC: "claude-sonnet-5-5",
+    OPENAI: "gpt-6.2-sol",
+    GOOGLE: "gemini-4-hydrogen",
+}
+
+
 def modelos_de(proveedor: str | None = None) -> list[str]:
     """Los modelos que se ofrecen, de un proveedor o de todos."""
     return [m.id for m in CATALOGO.values() if m.en_lista and proveedor in (None, m.proveedor)]

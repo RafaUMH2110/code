@@ -20,8 +20,8 @@ else
   echo "Cuando la app funcione, fíjalas:  .venv/bin/python3 dependencias.py fijar"
 fi
 
-# recursos/icono.icns ya incluido; si faltara, se genera desde icono.png
-if [ ! -f recursos/icono.icns ] && [ -f recursos/icono.png ]; then
+# icono.icns se genera desde icono.png si falta o si el png es más reciente (icono nuevo).
+if [ -f recursos/icono.png ] && { [ ! -f recursos/icono.icns ] || [ recursos/icono.png -nt recursos/icono.icns ]; }; then
   rm -rf recursos/icono.iconset && mkdir recursos/icono.iconset
   for s in 16 32 128 256 512; do
     sips -z $s $s             recursos/icono.png --out "recursos/icono.iconset/icon_${s}x${s}.png"    >/dev/null

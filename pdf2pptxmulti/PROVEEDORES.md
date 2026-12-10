@@ -46,6 +46,7 @@ Detalles que condicionan el diseño:
 
 | En la ventana (Modelo) | Línea de órdenes | Anthropic | OpenAI | Google |
 |---|---|:---:|:---:|:---:|
+| Proveedor | (lo deduce de `--modelo`) | ✓ | ✓ | ✓ |
 | Modelo | `--modelo` | ✓ | ✓ | ✓ |
 | Esfuerzo | `--effort` | ✓ | ✓ | ✓ |
 | Máx. tokens | `--max-tokens` | ✓ | ✓ | ✓ |

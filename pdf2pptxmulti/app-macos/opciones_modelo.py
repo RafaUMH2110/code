@@ -16,10 +16,12 @@ import vocabulario as voc
 from motor import catalogo
 
 
-def llenar_modelos(combo: QComboBox) -> None:
-    """Los modelos de la tabla, agrupados por proveedor con una raya entre grupos."""
+def llenar_modelos(combo: QComboBox, proveedor: str = "") -> None:
+    """Los modelos de un proveedor o, sin él, todos, con una raya entre grupos."""
     combo.clear()
     for ficha in catalogo.PROVEEDORES.values():
+        if proveedor and ficha.id != proveedor:
+            continue
         if combo.count():
             combo.insertSeparator(combo.count())
         for nombre in catalogo.modelos_de(ficha.id):
@@ -88,7 +90,7 @@ def detalles_de(modelo: str) -> list[tuple[str, str]]:
 
 
 def llenar_proveedores(combo: QComboBox, elegido: str = catalogo.ANTHROPIC) -> None:
-    """Desplegable de proveedores (para guardar claves)."""
+    """Desplegable de proveedores."""
     voc.llenar(combo, [(f.id, f.nombre) for f in catalogo.PROVEEDORES.values()])
     voc.elegir(combo, elegido)
 
