@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import re
 import os
 import sys
@@ -3405,6 +3406,19 @@ def prueba_figuras_del_modelo() -> None:
         reparto.figuras_numeradas = de_verdad
 
 
+def prueba_tabla_con_texto_encima() -> None:
+    """Con puntos encima, la primera parte de la tabla lleva menos filas para no salirse."""
+    filas = [["Servicio", "Puerto"], *[[f"s{i}", str(i)] for i in range(23)]]
+    entrada = [{"titulo": "Puertos", "subtitulo": "Un extracto", "puntos": ["uno", "dos"], "tabla": filas}]
+    diapositivas = app.convertir_diapositivas(entrada)
+    partes = app.partir_codigo_y_tablas(diapositivas)
+    cuantas = [len(d.tabla) - 1 for d in partes]
+    comprobar(cuantas == [5, 10, 8], f"la primera parte deja sitio al texto ({cuantas})")
+    comprobar([f for d in partes for f in d.tabla[1:]] == filas[1:], "y no se pierde ninguna fila")
+    sola = app.convertir_diapositivas([{"titulo": "Puertos", "tabla": filas[:11]}])
+    comprobar(len(app.partir_codigo_y_tablas(sola)) == 1, "sin texto encima caben diez filas")
+
+
 def prueba_varias_figuras() -> None:
     """Una diapositiva puede llevar dos o tres figuras: se piden, se guardan y se colocan."""
     from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -3697,6 +3711,32 @@ def prueba_maximo_y_revision() -> None:
     comprobar(round(app.contraste("000000", "FFFFFF")) == 21, "calcula bien el contraste")
 
 
+def prueba_maximo_orientativo() -> None:
+    """Un máximo corto no deja fuera ningún lote ni recorta: solo avisa."""
+    print("\n38 ter b) El máximo de diapositivas es orientativo")
+    pdf = ENTRADAS / "apunte.pdf"
+    info = app.analizar_pdf(pdf)
+    ClienteFalso.libreto_global = []
+    avisos: list[str] = []
+    oyente = logging.Handler()
+    oyente.emit = lambda registro: avisos.append(registro.getMessage())
+    registro = sys.modules[app.generar_guion.__module__].log
+    registro.addHandler(oyente)
+    try:
+        for lotes_paralelo in (1, 0):
+            cliente = ClienteFalso()
+            cfg = app.Config(pdf=pdf, modo="texto", cache=False, historial=False, paginas_por_lote=1,
+                             planificar=True, verificar=False, indice=False, cierre=False,
+                             max_diapositivas=1, lotes_paralelo=lotes_paralelo)
+            guion = app.generar_guion(cliente, cfg, info, "texto")
+            paginas = {d.pagina for d in guion.diapositivas}
+            comprobar(len(guion.diapositivas) > 1 and info.paginas in paginas,
+                      f"llega hasta la última página ({len(guion.diapositivas)} diapositivas, {sorted(paginas)})")
+    finally:
+        registro.removeHandler(oyente)
+    comprobar(any("más que el máximo de 1" in a for a in avisos), "y avisa de cuántas salen de más")
+
+
 def prueba_unir_traducir_comparar() -> None:
     """Unir PDF, traducir un guion y comparar modelos, sin llamar a la API."""
     print("\n38 quater) Unir, traducir y comparar")
@@ -3902,12 +3942,14 @@ if __name__ == "__main__":
     prueba_fase_uno()
     prueba_moodle_y_pdf()
     prueba_figuras_del_modelo()
+    prueba_tabla_con_texto_encima()
     prueba_varias_figuras()
     prueba_marcadores_reales()
     prueba_lotes_en_paralelo()
     prueba_claves_en_los_errores()
     prueba_erratas_del_original()
     prueba_maximo_y_revision()
+    prueba_maximo_orientativo()
     prueba_unir_traducir_comparar()
     prueba_texto_y_modificar()
     prueba_ecuaciones_en_linea()

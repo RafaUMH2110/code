@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 import ajustes as aj
 import diagnostico
+import requisitos
 import vocabulario as voc
 from dialogos import (
     DialogoBloques,
@@ -357,6 +358,44 @@ class AccionesMixin:
             return False
         self.abrir_asistente()
         return True
+
+    def al_arrancar(self) -> None:
+        """Con la ventana ya visible: requisitos y, la primera vez, el asistente."""
+        self.revisar_requisitos_al_arrancar()
+        self.asistente_si_toca()
+
+    def _requisitos(self) -> list[requisitos.Requisito]:
+        return requisitos.comprobar(
+            nucleo.carpeta_de_datos(),
+            self.ajustes.carpeta("carpeta_salidas"),
+            bool(aj.claves_disponibles(self.carpeta_app)),
+        )
+
+    def revisar_requisitos_al_arrancar(self) -> None:
+        """Lo que impide trabajar, en una ventana; lo demás, anotado en el registro."""
+        lista = self._requisitos()
+        pegas = [r for r in lista if r.estado != requisitos.OK]
+        if pegas:
+            self._al_registrar("Requisitos:\n" + requisitos.texto(pegas))
+        graves = [r for r in pegas if r.estado == requisitos.ERROR]
+        if graves:
+            QMessageBox.warning(self, "Requisitos que no se cumplen", requisitos.texto(graves))
+
+    def comprobar_requisitos(self) -> None:
+        """Ayuda → Comprobar requisitos…: la lista entera."""
+        lista = self._requisitos()
+        mal = sum(r.estado == requisitos.ERROR for r in lista)
+        regular = sum(r.estado == requisitos.AVISO for r in lista)
+        caja = QMessageBox(self)
+        caja.setWindowTitle("Requisitos")
+        caja.setIcon(QMessageBox.Icon.Warning if mal else QMessageBox.Icon.Information)
+        caja.setText(
+            f"{mal} requisito(s) sin cumplir y {regular} aviso(s)." if mal or regular
+            else "Se cumple todo lo que se puede comprobar."
+        )
+        caja.setInformativeText(requisitos.texto(lista))
+        caja.addButton(QMessageBox.StandardButton.Close)
+        caja.exec()
 
     def exportar_resultado_a_pdf(self) -> None:
         """La última presentación generada, como PDF a su lado (con LibreOffice)."""

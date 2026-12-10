@@ -15,7 +15,7 @@ from PySide6.QtGui import QFont, QFontDatabase
 
 import vocabulario as voc
 
-VERSION = "1.2.2"
+VERSION = "1.3.0"
 SIN_PLANTILLA = "(la incorporada)"
 SIN_PERFIL = voc.SIN_PERFIL
 

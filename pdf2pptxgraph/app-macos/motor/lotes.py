@@ -361,8 +361,6 @@ def _ronda_de_contenido(
     for numero, trabajo in enumerate(enCurso):
         if k >= len(trabajo.lotes) or trabajo.error:
             continue
-        if len(trabajo.guion.diapositivas) >= tope_de(replace(cfg, pdf=trabajo.ruta)):
-            continue
         desde, hasta = trabajo.lotes[k]
         apartado = f"{desde}-{hasta}"
         hechos = trabajo.guardado.get("lotes") or {}

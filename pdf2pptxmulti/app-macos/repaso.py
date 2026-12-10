@@ -554,6 +554,10 @@ class DialogoRepaso(QDialog):
             self.figura.setText("Las diapositivas con código o tabla no llevan figura")
             estilo.atenuar(self.figura)
             return
+        if diapositiva.tipo != "contenido":
+            self.figura.setText("Solo las diapositivas de tipo «Contenido» llevan figura")
+            estilo.atenuar(self.figura)
+            return
         if diapositiva.sin_figura:
             self.figura.setText("Sin figura, por decisión tuya")
             estilo.atenuar(self.figura)
@@ -584,7 +588,9 @@ class DialogoRepaso(QDialog):
         lienzo.fill(Qt.GlobalColor.transparent)
         pincel = QPainter(lienzo)
         try:
-            mapa = None if diapositiva.sin_figura else self._miniatura(diapositiva)
+            # Solo las de contenido la llevan al montar: en las demás, recuadro vacío.
+            lleva = diapositiva.tipo == "contenido" and not diapositiva.sin_figura
+            mapa = self._miniatura(diapositiva) if lleva else None
             if mapa is not None:
                 mapa = mapa.scaled(
                     lado, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation

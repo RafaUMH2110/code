@@ -114,6 +114,7 @@ class MenusMixin:
         ayuda.addAction(self._accion("Guía del código", lambda: self._abrir_doc("docs/GUIA_APP_MACOS.md")))
         ayuda.addSeparator()
         ayuda.addAction(self._accion("Asistente de configuración…", self.abrir_asistente))
+        ayuda.addAction(self._accion("Comprobar requisitos…", self.comprobar_requisitos))
         ayuda.addAction(self._accion("Copiar diagnóstico", self.copiar_diagnostico))
         ayuda.addAction(self._accion("Abrir la carpeta de registros", self.abrir_registros))
         ayuda.addSeparator()

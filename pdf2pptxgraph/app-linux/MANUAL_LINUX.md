@@ -1,7 +1,8 @@
 # PDF2PPTXGraph en Linux (Debian 13)
 
 La app es la misma que la de macOS: el uso se explica en [MANUAL.md](../app-macos/MANUAL.md)
-(dentro de la app, *Ayuda → Manual de la app*). Aquí va solo lo que cambia en Linux.
+(dentro de la app, *Ayuda → Manual de la app*). Aquí va solo lo que cambia en Linux. Los
+requisitos están en su apartado 1, y *Ayuda → Comprobar requisitos…* dice si se cumplen.
 
 ## 1. Construir e instalar
 

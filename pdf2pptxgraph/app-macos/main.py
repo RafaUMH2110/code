@@ -2,7 +2,7 @@
 """
 PDF2PPTXGraph · Punto de entrada de la app.
 
-Última modificación: 2026-12-10 22:58 (hora de España)
+Última modificación: 2026-12-10 23:57 (hora de España)
 
 Para ejecutarla desde VS Code: abre esta carpeta, pulsa F5 (la configuración
 de `.vscode/launch.json` ya apunta aquí) o simplemente:
@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 # Se actualiza junto con la línea «Última modificación» de la cabecera.
-_ULTIMA_MODIFICACION = "última modificación 2026-12-10 22:58"
+_ULTIMA_MODIFICACION = "última modificación 2026-12-10 23:57"
 
 CARPETA_APP = Path(__file__).resolve().parent
 if str(CARPETA_APP) not in sys.path:
@@ -78,7 +78,6 @@ def main() -> int:
 
     try:
         from PySide6.QtCore import QCoreApplication, Qt  # noqa: F401 - se comprueba que Qt está instalado
-        from PySide6.QtGui import QIcon
         from PySide6.QtWidgets import QApplication
     except ImportError:
         print(
@@ -108,8 +107,40 @@ def main() -> int:
         aplicacion.setDesktopFileName("es.umh.isa.pdf2pptxgraph")
     _traducir_qt(aplicacion)
 
+    # Antes de cargar nada más: sin una biblioteca obligatoria la ventana ni se
+    # podría construir, y la app se cerraría sin decir por qué.
+    import errores
+    import requisitos
+
+    faltan = [r for r in requisitos.bibliotecas() if r.estado == requisitos.ERROR]
+    if faltan:
+        errores.mostrar("PDF2PPTXGraph no puede arrancar", requisitos.texto(faltan))
+        return 1
+    try:
+        return _abrir(aplicacion)
+    except BaseException as exc:  # el motor sale con SystemExit si le falta algo
+        import traceback
+
+        detalles = traceback.format_exc()
+        print(detalles, file=sys.stderr)
+        errores.mostrar(
+            "PDF2PPTXGraph no puede arrancar",
+            f"{type(exc).__name__}: {exc}\n\nPulsa «Mostrar detalles…» y envía ese texto.",
+            detalles,
+        )
+        return 1
+
+
+def _abrir(aplicacion) -> int:
+    """Crea la ventana y atiende la app hasta que se cierre."""
+    from PySide6.QtGui import QIcon
+
     import ajustes as aj
+    import errores
+    from motor.utiles import carpeta_de_registros
     from ventana import Ventana
+
+    errores.instalar(carpeta_de_registros())
 
     # Empaquetada, la app se ejecuta desde una carpeta temporal: sus recursos
     # están ahí dentro, pero el `.env` del usuario está fuera, junto al .app.
@@ -131,7 +162,7 @@ def main() -> int:
     # Con la ventana ya visible, y no antes, para que el asistente salga encima de ella.
     from PySide6.QtCore import QTimer
 
-    QTimer.singleShot(0, ventana.asistente_si_toca)
+    QTimer.singleShot(0, ventana.al_arrancar)
 
     return aplicacion.exec()
 

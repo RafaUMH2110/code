@@ -49,7 +49,10 @@ crear_decorado() {
   local fondo="dist/.dmg-fondo" imagen nota=""
   rm -rf "$fondo"
   # Sin firma de desarrollador, la ventana avisa de cómo abrirla la primera vez.
-  if [ -z "$IDENTIDAD_FIRMA" ]; then nota="Si macOS la bloquea la primera vez: clic derecho → Abrir."; fi
+  nota="Requiere un Mac con Apple Silicon y macOS 14 o posterior."
+  if [ -z "$IDENTIDAD_FIRMA" ]; then
+    nota="$nota"$'\n'"¿Bloqueada? Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente."
+  fi
   python3 fondo_dmg.py "$fondo" "$NOMBRE" --nota "$nota" || return 1
   imagen="$fondo/fondo.png"
   # Un solo fichero con las dos resoluciones: nítido también en pantallas Retina.
@@ -150,7 +153,8 @@ else
   echo
   echo "Sin firma de desarrollador: al abrir la app desde el .dmg en otro Mac, macOS"
   echo "la bloqueará la primera vez. Arrástrala a Aplicaciones y después:"
-  echo "  · clic derecho → Abrir, y confirmar; o bien"
+  echo "  · en macOS 15 o posterior: intentar abrirla y después, en Ajustes del Sistema →"
+  echo "    Privacidad y seguridad, pulsar «Abrir igualmente» (en macOS 14: clic derecho → Abrir); o bien"
   echo "  · xattr -dr com.apple.quarantine \"/Applications/$NOMBRE.app\""
 fi
 

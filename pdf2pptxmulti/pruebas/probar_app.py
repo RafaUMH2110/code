@@ -855,6 +855,17 @@ def _revisar_repaso() -> None:
     comprobar(otro.lista.currentRow() == ultima - 1, "al pulsar su número va a ella")
     otro.deleteLater()
 
+    # c ter) La miniatura solo sale donde el montaje pondrá la figura.
+    pedidas: list = []
+    con_figuras = DialogoRepaso(None, copy.deepcopy(guion), None, con_figuras=True)
+    con_figuras._miniatura = lambda d: pedidas.append(d.tipo)
+    for tipo in ("seccion", "dos_columnas", "cita", "contenido"):
+        muestra = copy.deepcopy(guion.diapositivas[0])
+        muestra.tipo, muestra.codigo, muestra.tabla, muestra.sin_figura = tipo, "", [], False
+        con_figuras._icono_de_lista(muestra)
+    comprobar(pedidas == ["contenido"], f"separadores y columnas no enseñan figura ({pedidas})")
+    con_figuras.deleteLater()
+
     # d) El tipo manda sobre lo que se enseña.
     dialogo.lista.setCurrentRow(0)
     dialogo.combo_tipo.setCurrentIndex(dialogo.combo_tipo.findData("dos_columnas"))
@@ -2258,7 +2269,7 @@ def _revisar_ayuda_y_carpetas() -> None:
         enlaces = re.findall(r"\]\(#([^)]+)\)", (APP / "MANUAL.md").read_text(encoding="utf-8"))
         rotos = [e for e in enlaces if e not in visor.anclas]
         comprobar(enlaces and not rotos, f"los enlaces del índice del manual tienen destino ({rotos})")
-        visor.seguir(QUrl("#13-atajos-de-teclado"))
+        visor.seguir(QUrl("#14-atajos-de-teclado"))
         QApplication.processEvents()
         comprobar(visor.texto.verticalScrollBar().value() > 0, "y saltan a su apartado")
         visor.volver()
@@ -2836,6 +2847,77 @@ def _revisar_prevision_diapositivas() -> None:
     v.close()
 
 
+def _revisar_requisitos_y_errores() -> None:
+    """Lo que se comprueba al arrancar y lo que pasa con un fallo no previsto."""
+    print("\n) Requisitos al arrancar y fallos no previstos")
+    import tempfile
+    import threading
+
+    import ajustes as aj_
+    import errores
+    import requisitos as rq
+    from ventana import Ventana
+
+    def estados(lista):
+        return {r.nombre: r.estado for r in lista}
+
+    bien = estados(rq.equipo("darwin", "arm64", "15.2"))
+    comprobar(bien == {"Procesador": "ok", "macOS": "ok"}, f"Apple Silicon con macOS 15 cumple ({bien})")
+    mal = estados(rq.equipo("darwin", "x86_64", "13.6"))
+    comprobar(mal == {"Procesador": "error", "macOS": "error"}, f"Intel con macOS 13 no ({mal})")
+    comprobar(estados(rq.equipo("darwin", "arm64", "10.16"))["macOS"] == "aviso",
+              "una versión que no dice nada no se da por mala")
+    comprobar(estados(rq.equipo("linux", "x86_64")) == {"Sistema": "ok"}, "en Linux no se mira el Mac")
+    comprobar(rq.ubicacion("/Volumes/X/X.app/Contents/MacOS/X")[0].estado == "aviso",
+              "abierta desde el .dmg, se dice que hay que instalarla")
+    comprobar(not rq.ubicacion("/Applications/X.app/Contents/MacOS/X"), "instalada, no")
+
+    carpeta = Path(tempfile.mkdtemp())
+    ausente = carpeta / "disco-que-no-esta"
+    vistos = estados(rq.comprobar(carpeta / "datos", ausente, False))
+    comprobar(vistos["Carpeta de salidas"] == "aviso" and not ausente.exists(),
+              "una carpeta de salidas que no está se avisa, sin crearla")
+    comprobar(vistos["Clave de API"] == "aviso" and vistos["Carpeta de datos"] == "ok", f"({vistos})")
+    comprobar(not [r for r in rq.bibliotecas() if r.estado == "error"], "las obligatorias están")
+
+    original = rq.diagnostico._version
+    rq.diagnostico._version = lambda modulo: None
+    try:
+        sin_nada = estados(rq.bibliotecas())
+    finally:
+        rq.diagnostico._version = original
+    comprobar(sin_nada["pypdf"] == "error" and sin_nada["pymupdf"] == "aviso",
+              f"sin una obligatoria es error; sin una opcional, aviso ({sin_nada})")
+
+    mostrados: list = []
+    de_verdad = (errores.mostrar, sys.excepthook, threading.excepthook)
+    errores.mostrar = lambda *a: mostrados.append(a)
+    try:
+        errores.instalar(carpeta / "registros")
+        try:
+            raise ValueError("clave sk-ant-abcdefghij1234 rota")
+        except ValueError:
+            sys.excepthook(*sys.exc_info())
+        QApplication.processEvents()
+    finally:
+        errores.mostrar, sys.excepthook, threading.excepthook = de_verdad
+    apuntado = (carpeta / "registros" / "errores.log").read_text(encoding="utf-8")
+    comprobar("ValueError" in apuntado, "el fallo queda en errores.log")
+    comprobar(len(mostrados) == 1 and "ValueError" in mostrados[0][1], "y se cuenta en una ventana")
+    comprobar("abcdefghij" not in "".join(mostrados[0]) + apuntado, "sin enseñar claves")
+
+    ventana = Ventana(aj_.Ajustes(), Path(tempfile.mkdtemp()))
+    antes = rq.comprobar
+    rq.comprobar = lambda *a: [rq.Requisito("macOS", "aviso", "dato de prueba")]
+    try:
+        ventana.revisar_requisitos_al_arrancar()
+        QApplication.processEvents()
+    finally:
+        rq.comprobar = antes
+    comprobar("dato de prueba" in ventana.registro.toPlainText(), "al arrancar, los avisos van al registro")
+    ventana.close()
+
+
 def _revisar_casilla_ecuaciones() -> None:
     print("\n37) Casilla «Ecuaciones editables»")
     import ajustes as aj_
@@ -3239,14 +3321,14 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.3.1", "1.3.1")
+    dialogo = construir_acerca_de(v, "1.4.0", "1.4.0")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXMulti 1.3.1" in textos, "el título del diálogo es PDF2PPTXMulti")
+    comprobar("PDF2PPTXMulti 1.4.0" in textos, "el título del diálogo es PDF2PPTXMulti")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
-    comprobar("motor 1.3.1" in textos and "Python" in textos, "y de qué copia se trata")
+    comprobar("motor 1.4.0" in textos and "Python" in textos, "y de qué copia se trata")
     comprobar(dialogo.width() >= 640, f"y es más ancho que antes ({dialogo.width()} px)")
     comprobar(dialogo.windowTitle() == "Acerca de PDF2PPTXMulti", "con título propio en la barra")
     comprobar(all(not e.wordWrap() for e in dialogo.findChildren(QLabel) if e.text() and "<" not in e.text()),
@@ -3333,6 +3415,7 @@ _revisar_prevision_diapositivas()
 _revisar_desde_pptx()
 _revisar_asistente()
 _revisar_casilla_ecuaciones()
+_revisar_requisitos_y_errores()
 _revisar_nombre_de_salida()
 _revisar_sello_de_modificacion()
 

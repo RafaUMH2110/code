@@ -6,8 +6,17 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# La app es solo para Apple Silicon y sale para el procesador del Python que la
+# construye: se comprueba antes de instalar nada.
+fallar() { echo "✖ $*" >&2; exit 1; }
+[ "$(uname)" = "Darwin" ] || fallar "Este script construye la app de macOS. En Linux: ../app-linux/construir_app.sh"
+command -v python3 >/dev/null 2>&1 || fallar "No encuentro python3. Instálalo desde python.org (3.11 o posterior)."
 [ -d .venv ] || python3 -m venv .venv
 source .venv/bin/activate
+python -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null \
+  || fallar "El .venv usa $(python --version 2>&1) y hace falta 3.11 o posterior. Bórralo (rm -rf .venv) y créalo con un Python nuevo."
+[ "$(python -c 'import platform; print(platform.machine())')" = "arm64" ] \
+  || fallar "El Python del .venv no es de Apple Silicon (¿Intel o Rosetta?). Borra .venv y créalo con un Python arm64."
 pip install --quiet --upgrade pip
 if [ -f requirements.lock ]; then
   # Versiones exactas: la app sale igual que la última vez que funcionó.
@@ -194,6 +203,18 @@ if [ "$PERDIDOS" -ne 0 ]; then
   exit 1
 fi
 
+# La versión mínima de macOS, escrita en el paquete: en un Mac anterior es el
+# propio sistema el que avisa. Es la 14 (la que pide Qt) o, si alguna biblioteca
+# se compiló para una más nueva, esa. Va antes de firmar: cambia el Info.plist.
+MACOS_MINIMO="14.0"
+if xcode-select -p >/dev/null 2>&1; then
+  PIDEN=$(find "$APP/Contents" -type f \( -name "*.so" -o -name "*.dylib" -o -perm -u+x \) -print0 \
+          | { xargs -0 otool -l 2>/dev/null || true; } | awk '$1 == "minos" { print $2 }' | sort -t. -k1,1n -k2,2n | tail -1) || PIDEN=""
+  [ -n "$PIDEN" ] && MACOS_MINIMO=$(printf '%s\n%s\n' "$MACOS_MINIMO" "$PIDEN" | sort -t. -k1,1n -k2,2n | tail -1)
+fi
+plutil -replace LSMinimumSystemVersion -string "$MACOS_MINIMO" "$APP/Contents/Info.plist"
+echo "La app pide Apple Silicon y macOS $MACOS_MINIMO o posterior."
+
 IDENTIDAD_FIRMA="${IDENTIDAD_FIRMA:-}"
 PERFIL_NOTARIZACION="${PERFIL_NOTARIZACION:-}"
 
@@ -240,7 +261,8 @@ elif [ -n "$IDENTIDAD_FIRMA" ]; then
 else
   echo
   echo "Firma ad-hoc. En otro Mac, macOS la bloqueará la primera vez; ahí hay que:"
-  echo "  · abrirla con clic derecho → Abrir, y confirmar; o bien"
+  echo "  · en macOS 15 o posterior: intentar abrirla y después, en Ajustes del Sistema →"
+  echo "    Privacidad y seguridad, pulsar «Abrir igualmente» (en macOS 14: clic derecho → Abrir); o bien"
   echo "  · quitarle la cuarentena:  xattr -dr com.apple.quarantine \"/ruta/PDF2PPTXGraph.app\""
   echo "Para que se abra con doble clic hace falta cuenta de desarrollador de"
   echo "Apple: IDENTIDAD_FIRMA=… PERFIL_NOTARIZACION=… ./construir_app.sh"

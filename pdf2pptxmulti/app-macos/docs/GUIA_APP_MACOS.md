@@ -658,7 +658,8 @@ medias si la copia falla. La prueba 36 lo ejercita.
   mínimo/probable/máximo. Con historial usa la mediana de (diapositivas − portada/índice/cierre)
   por página; sin él, una rampa lineal de 1,0 a 0,45 diapositivas por página entre 800 y 3.500
   caracteres por página. Son cifras de partida, no medidas: la horquilla es ×0,75–×1,30. El
-  máximo del formulario capa el contenido y, si se queda corto, `sugerido` alimenta el botón
+  máximo del formulario es orientativo (la previsión lo usa de tope, el motor no recorta) y, si
+  es bajo para el PDF, `sugerido` alimenta el botón
   «Subir el máximo a N».
 - **Regenerar.** `Peticion.regenerar` hace que `_convertir` calcule la clave de la conversión
   y llame a `nucleo.olvidar_conversion(clave)` antes de `generar_guion`: no se lee nada
@@ -701,3 +702,12 @@ El campo **Nombre** se rellena solo con el del PDF (`clase.pdf` → `clase.pptx`
 PDF se actualiza, **salvo que el nombre se haya escrito a mano**: `_nombre_desde_pdf()` solo lo
 cambia si está vacío o si es el que se puso solo con el PDF anterior. Si se vacía el campo, vuelve
 a tomarse del PDF. La prueba 38 de `probar_app.py` lo comprueba.
+
+## 30. Requisitos y fallos no previstos
+
+- `requisitos.py` no importa Qt ni el motor: `main.py` mira las bibliotecas obligatorias antes
+  de cargar la ventana, y la ventana repite la comprobación completa al mostrarse
+  (`al_arrancar`). Cada comprobación va protegida: ninguna puede impedir el arranque.
+- `errores.py` pone `sys.excepthook` y `threading.excepthook`. La ventana del fallo se abre
+  siempre en el hilo de la interfaz (señal en cola) y no se apila si el fallo se repite.
+- `MACOS_MINIMO` (en `requisitos.py`) y `construir_app.sh` tienen que decir lo mismo.

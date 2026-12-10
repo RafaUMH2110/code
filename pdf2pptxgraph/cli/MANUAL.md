@@ -281,7 +281,7 @@ python pdf_a_pptx.py apunte.pdf \
 
 | Opción | Efecto |
 |---|---|
-| `--max-diapositivas` | Reparte un cupo entre los lotes y recorta al final si hace falta |
+| `--max-diapositivas` | Orientativo: reparte un cupo entre los lotes. No se recorta nada |
 | `--publico` | Cambia el nivel de detalle y el vocabulario |
 | `--tono` | Cambia cómo se redacta |
 | `--idioma` | Idioma de la presentación (el script sigue hablándote en español) |
@@ -294,10 +294,9 @@ python pdf_a_pptx.py apunte.pdf \
 `--publico` es más efectivo de lo que parece: «alumnado de máster» y «alumnos de primero, sin
 base previa» producen presentaciones distintas del mismo PDF.
 
-Dos avisos sobre `--max-diapositivas`: es un **máximo**, no un objetivo (si el PDF da para
-menos, saldrán menos), y se reparte entre los lotes. Si el modelo se pasa de su cupo, el
-recorte final quita las últimas diapositivas, que son las del final del documento. Si ves que
-pasa, sube `--paginas-por-lote` para que haya menos lotes y cada uno vea más contexto.
+Dos avisos sobre `--max-diapositivas`: es **orientativo**, y se reparte entre los lotes. Si el
+modelo se pasa de su cupo no se descarta nada, y las continuaciones de código y tablas y las
+figuras sin sitio se añaden aparte; al terminar se avisa de cuántas salen de más.
 
 ---
 
@@ -356,6 +355,28 @@ PNG como alternativa para Keynote, Google Slides y versiones antiguas de PowerPo
 PowerPoint 2016 o posterior el SVG se amplía sin perder nitidez y, con *Convertir en forma*,
 se edita. Necesita PyMuPDF; sin él todo va como PNG y no hay error. Las figuras recortadas
 o sustituidas a mano van solo como PNG, y con `--figuras-hueco` no se usa.
+
+**Qué significa la puntuación.** Es una nota que calcula el programa para decidir qué figura
+usar cuando una página tiene varias. No mide la calidad de la imagen ni la juzga el modelo.
+
+| Criterio | Puntos |
+|---|---|
+| Tamaño: porcentaje de la página que ocupa | de 0 a 100 |
+| Tiene rótulo («Figura 5.2…») | +18 |
+| Es un esquema vectorial, o mixto | +12 |
+| Está centrada en la página | +6 |
+| Es una ecuación | −4 |
+| Es una tira muy alargada, casi siempre un adorno (no se aplica a ecuaciones) | −15 |
+
+Un esquema vectorial centrado y con rótulo que ocupa el 20 % de la página suma
+20 + 12 + 18 + 6 = 56.
+
+- Solo sirve para comparar: no hay un mínimo que signifique «mala», y una puntuación baja no
+  descarta la figura.
+- Las ecuaciones van siempre detrás de las demás figuras de su página.
+- Lo que elijas o descartes a mano manda sobre la puntuación.
+- Si varias diapositivas salen de la misma página, se reparten las mejores en orden de lectura.
+- Sin PyMuPDF la puntuación es el número de píxeles de la imagen, y las cifras son mucho mayores.
 
 **Ecuaciones.** Las fórmulas de exposición escritas en una fuente matemática (Cambria Math,
 Computer Modern, STIX…) —y las de Word con MathType o el editor antiguo, que se escriben
@@ -1279,7 +1300,7 @@ Si una página tiene más figuras que diapositivas, las que sobran reciben una d
 ## Máximo automático y revisión
 
 - **Máx. diapositivas → Automático** (o `--max-diapositivas 0`): el tope se ajusta a cada PDF
-  (tres por página, mínimo 12) y no recorta.
+  (tres por página, mínimo 12). Con cualquier valor, no se recorta nada.
 - Al terminar se avisa de **diapositivas que parecen repetidas** y de **accesibilidad**:
   diapositivas sin título o con el mismo, y colores de la plantilla con poco contraste.
   Solo avisa; no cambia nada.
