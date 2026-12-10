@@ -14,10 +14,13 @@ Conversor de PDF a PowerPoint con la API de Anthropic. Nace como copia de
 
 El motor es **un paquete con una sola copia**, `app-macos/motor/` (medio centenar de módulos pequeños: `configuracion`, `datos`, `figuras_*`, `redaccion`, `lotes`, `cache`, `constructor`…). `motor/pdf_a_pptx.py` es su fachada: reúne todos los nombres. `cli/pdf_a_pptx.py` es solo el lanzador de la línea de órdenes, así que la CLI necesita tener `app-macos/` al lado.
 
+**Requisitos:** Mac con Apple Silicon y macOS 14 o posterior, o Debian 13 (amd64). Detalle en
+el apartado 1 del [manual](app-macos/MANUAL.md).
+
 ## PDF que viene de un PowerPoint
 
 La casilla **El PDF viene de un PowerPoint** (o `--desde-pptx`) copia cada página como una
-diapositiva, sin usar la API. Ver el apartado 9 del [manual](app-macos/MANUAL.md).
+diapositiva, sin usar la API. Ver el apartado 10 del [manual](app-macos/MANUAL.md).
 
 ## Medir las figuras
 

@@ -26,6 +26,8 @@ PAQUETES: tuple[tuple[str, str, bool], ...] = (
     ("python-pptx", "pptx", True),
     ("Pillow", "PIL", False),
     ("pymupdf", "pymupdf", False),
+    ("latex2mathml", "latex2mathml", False),
+    ("mathml2omml", "mathml2omml", False),
 )
 
 _CLAVE = re.compile(r"sk-ant-[A-Za-z0-9_\-]{6,}|sk-[A-Za-z0-9_\-]{20,}")

@@ -28,6 +28,8 @@ PAQUETES: tuple[tuple[str, str, bool], ...] = (
     ("python-pptx", "pptx", True),
     ("Pillow", "PIL", False),
     ("pymupdf", "pymupdf", False),
+    ("latex2mathml", "latex2mathml", False),
+    ("mathml2omml", "mathml2omml", False),
 )
 
 # Anthropic, OpenAI (sk-…, sk-proj-…) y Google (AIza… y AQ.…).

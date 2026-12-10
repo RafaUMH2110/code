@@ -68,8 +68,10 @@ def dibujar(escala: int, nombre: str, nota: str) -> Image.Image:
     d.line([(x0, y), (x1 - punta + escala, y)], fill=GRIS, width=grosor)
     d.polygon([(x1, y), (x1 - punta, y - 15 * escala), (x1 - punta, y + 15 * escala)], fill=GRIS)
 
-    if nota:
-        _centrado(d, nota, 352 * escala, _fuente(FUENTES_NORMAL, 13 * escala), GRIS, escala)
+    lineas = nota.splitlines()
+    for i, linea in enumerate(lineas):  # una línea, o dos más juntas
+        y = (352 if len(lineas) == 1 else 344 + 20 * i) * escala
+        _centrado(d, linea, y, _fuente(FUENTES_NORMAL, 13 * escala), GRIS, escala)
     return imagen
 
 

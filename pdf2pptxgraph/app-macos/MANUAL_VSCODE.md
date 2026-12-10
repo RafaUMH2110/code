@@ -155,6 +155,10 @@ Un `.app` no se depura con `F5`. Si no arranca o falla algo:
 
 ## 8. Llevar la app a otro Mac
 
+Solo funciona en Mac con **Apple Silicon** y macOS 14 o posterior: `construir_app.sh` se niega a
+construir con un Python que no sea arm64 o anterior a 3.11, y escribe en el paquete la versión
+mínima de macOS. Los requisitos completos están en §1 de [`MANUAL.md`](MANUAL.md).
+
 `construir_app.sh` deja siempre un **`dist/PDF2PPTXGraph.zip`** hecho con `ditto`, no con `zip`: un `.app` lleva enlaces simbólicos y atributos extendidos que `zip` se come, y la app descomprimida no arranca. Ese `.zip` es lo que se copia.
 
 ## Saber que tienes la versión correcta
@@ -170,13 +174,13 @@ Al terminar, `construir_app.sh` lanza `crear_dmg.sh` y deja **`dist/PDF2PPTXGrap
 
 La ventana decorada se hace con `dmgbuild`, que el script instala solo en el `.venv` la primera vez (necesita red). Si no se puede (sin red, sin Pillow…), avisa y crea el `.dmg` sencillo de siempre —solo la app y el acceso, sin decorar—, con `diskutil image create from` (macOS 14 o posterior); también se puede pedir a propósito con `DMG_SENCILLO=1 ./crear_dmg.sh`. Si el Mac no tiene esa orden, el script lo dice y termina (la app queda igualmente instalada y en `dist/`).
 
-Para rehacer solo el `.dmg` sin reconstruir la app: `./crear_dmg.sh` (usa la `dist/PDF2PPTXGraph.app` que ya haya). Hereda la firma de la app y, con las mismas variables de abajo, **firma y notariza también el `.dmg`** (primero la app, luego el instalador). Sin cuenta de desarrollador sale sin firmar, y en otro Mac pasa lo mismo que con el `.zip`: tras arrastrar la app a Aplicaciones, clic derecho → Abrir la primera vez.
+Para rehacer solo el `.dmg` sin reconstruir la app: `./crear_dmg.sh` (usa la `dist/PDF2PPTXGraph.app` que ya haya). Hereda la firma de la app y, con las mismas variables de abajo, **firma y notariza también el `.dmg`** (primero la app, luego el instalador). Sin cuenta de desarrollador sale sin firmar, y en otro Mac pasa lo mismo que con el `.zip`: tras arrastrar la app a Aplicaciones hay que intentar abrirla y, en Ajustes del Sistema → Privacidad y seguridad, pulsar Abrir igualmente (en macOS 14, clic derecho → Abrir) la primera vez.
 
 Lo que pasa en el otro Mac depende de cómo esté firmada:
 
 | Cómo se construyó | En el otro Mac |
 |---|---|
-| Por defecto (firma *ad-hoc*) | macOS la bloquea la primera vez. Hay que abrirla con **clic derecho → Abrir** y confirmar, o quitarle la cuarentena: `xattr -dr com.apple.quarantine "/ruta/PDF2PPTXGraph.app"` |
+| Por defecto (firma *ad-hoc*) | macOS la bloquea la primera vez. Hay que intentar abrirla y, en **Ajustes del Sistema → Privacidad y seguridad**, pulsar **Abrir igualmente** (en macOS 14, **clic derecho → Abrir**), o quitarle la cuarentena: `xattr -dr com.apple.quarantine "/ruta/PDF2PPTXGraph.app"` |
 | `IDENTIDAD_FIRMA=…` (Developer ID) | Firmada pero sin notarizar: macOS sigue avisando |
 | `IDENTIDAD_FIRMA=…` + `PERFIL_NOTARIZACION=…` | Se abre con doble clic, como cualquier app |
 
@@ -197,7 +201,7 @@ PERFIL_NOTARIZACION=mi-perfil ./construir_app.sh
 
 El script firma con *runtime endurecido* (obligatorio para notarizar), envía el `.zip`, espera, **grapa** el resultado en la app y vuelve a empaquetar, para que el otro Mac no necesite conexión al abrirla. Después hace lo mismo con el `.dmg`.
 
-Sin cuenta de desarrollador, la vía honrada es la primera: avisa a quien la reciba de que tendrá que hacer clic derecho → Abrir la primera vez.
+Sin cuenta de desarrollador, la vía honrada es la primera: avisa a quien la reciba de que tendrá que permitirla en Ajustes del Sistema → Privacidad y seguridad la primera vez (§1.3 de `MANUAL.md`).
 | «Comprobar que el motor carga» da un `ImportError` | Un módulo nuevo del paquete no está importado donde se usa, o un nombre cambió de módulo | Mira el módulo que nombra el error; `ruff check motor` encuentra los nombres que faltan |
 | La app se abre con la ventana en blanco en Linux/CI | Falta `QT_QPA_PLATFORM=offscreen` | Normal fuera de macOS: usa la configuración «sin pantalla» para probar |
 
