@@ -2,7 +2,7 @@
 """
 PDF2PPTXMulti · Punto de entrada de la app.
 
-Última modificación: 2026-12-10 20:26 (hora de España)
+Última modificación: 2026-12-10 21:22 (hora de España)
 
 Para ejecutarla desde VS Code: abre esta carpeta, pulsa F5 (la configuración
 de `.vscode/launch.json` ya apunta aquí) o simplemente:
@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 # Se actualiza junto con la línea «Última modificación» de la cabecera.
-_ULTIMA_MODIFICACION = "última modificación 2026-12-10 20:26"
+_ULTIMA_MODIFICACION = "última modificación 2026-12-10 21:22"
 
 CARPETA_APP = Path(__file__).resolve().parent
 if str(CARPETA_APP) not in sys.path:

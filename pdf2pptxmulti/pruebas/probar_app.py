@@ -2077,8 +2077,11 @@ def _revisar_ayuda_y_carpetas() -> None:
     """Los manuales, las carpetas de una app empaquetada y el respaldo de pptx."""
     print("\n22) Ayuda, carpetas y plantillas de python-pptx")
     import ajustes as aj
+    import re
+
+    from PySide6.QtCore import QUrl
     from PySide6.QtGui import QDesktopServices
-    from PySide6.QtWidgets import QMessageBox
+    from PySide6.QtWidgets import QApplication, QMessageBox
     from ventana import Ventana
 
     # a) Sin empaquetar, las dos carpetas son la del programa.
@@ -2163,8 +2166,31 @@ def _revisar_ayuda_y_carpetas() -> None:
         QDesktopServices.openUrl = staticmethod(lambda url: abiertos.append(url.toLocalFile()))
         v._abrir_doc("MANUAL.md")
         comprobar(not avisos, f"el manual se abre sin protestar ({avisos})")
-        comprobar(abiertos and abiertos[0].endswith("MANUAL.md"),
-                  f"y es el fichero que toca ({abiertos})")
+        visor = v.visor_ayuda
+        comprobar(visor.isVisible() and visor.ruta.name == "MANUAL.md" and not abiertos,
+                  f"en la ventana de ayuda, sin visor externo ({abiertos})")
+        comprobar(visor.indice.topLevelItemCount() > 10, "con su índice")
+        QApplication.processEvents()
+        comprobar(visor.texto.verticalScrollBar().value() == 0, "abierto por el principio")
+        enlaces = re.findall(r"\]\(#([^)]+)\)", (APP / "MANUAL.md").read_text(encoding="utf-8"))
+        rotos = [e for e in enlaces if e not in visor.anclas]
+        comprobar(enlaces and not rotos, f"los enlaces del índice del manual tienen destino ({rotos})")
+        visor.seguir(QUrl("#12-atajos-de-teclado"))
+        QApplication.processEvents()
+        comprobar(visor.texto.verticalScrollBar().value() > 0, "y saltan a su apartado")
+        visor.volver()
+        comprobar(visor.texto.verticalScrollBar().value() == 0, "«Atrás» devuelve donde estabas")
+        visor.seguir(QUrl("MANUAL_VSCODE.md"))
+        comprobar(visor.ruta.name == "MANUAL_VSCODE.md", "un enlace a otro manual lo abre")
+        visor.seguir(QUrl("../cli/NO_ESTA.md"))
+        comprobar("no va incluido" in visor.aviso.text(), "si no está, lo dice")
+        visor.buscador.setText("PyInstaller")
+        comprobar(visor.buscar() and visor.texto.textCursor().hasSelection(), "la búsqueda encuentra")
+        visor.buscador.setText("zzz-no-existe")
+        comprobar(not visor.buscar() and visor.aviso.text(), "y avisa cuando no")
+        visor.seguir(QUrl("https://pyinstaller.org"))
+        comprobar(len(abiertos) == 1, "las webs sí van al navegador")
+        visor.close()
         v._abrir_doc("NO_EXISTE.md")
         comprobar(len(avisos) == 1, "y de uno que no existe, avisa")
         comprobar("construir_app.sh" in avisos[0], "diciendo cómo arreglarlo")
@@ -3130,11 +3156,11 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.1.2", "1.2.0")
+    dialogo = construir_acerca_de(v, "1.2.0", "1.2.0")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXMulti 1.1.2" in textos, "el título del diálogo es PDF2PPTXMulti")
+    comprobar("PDF2PPTXMulti 1.2.0" in textos, "el título del diálogo es PDF2PPTXMulti")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
     comprobar("motor 1.2.0" in textos and "Python" in textos, "y de qué copia se trata")
