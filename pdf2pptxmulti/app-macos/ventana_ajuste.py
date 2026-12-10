@@ -151,11 +151,25 @@ class AjusteMixin:
         if partida <= 0:
             return
         self._dar_ancho_al_formulario()
-        disponible = area.maximumViewportSize().height()
+        hueco = area.maximumViewportSize()  # no depende de que haya barra de desplazamiento
+        disponible = hueco.height()
         activo = bool(self.ajustes.obtener("ajustar_letra")) and not self._una_columna and disponible >= 200
+        # Probar niveles cambia el alto del formulario y eso puede mostrar u ocultar la barra
+        # de desplazamiento, que vuelve a pedir un ajuste. Además la altura medida justo después
+        # de cambiar la letra no siempre es la definitiva. Por eso, con la misma ventana, el
+        # ajuste solo puede apretar más: los niveles son pocos y siempre termina. Quien cambia
+        # lo que ocupa el formulario (desplegar una sección…) pone `_nivel_compacto = None`.
+        situacion = (hueco.width(), disponible, partida, activo)
+        actual = getattr(self, "_nivel_compacto", None)
+        primero = 0
+        if actual is not None and situacion == getattr(self, "_ajustado_para", None):
+            ultimo = len(self.NIVELES_COMPACTOS) - 1
+            if not activo or actual >= ultimo or self._alto_que_pide_el_formulario() <= disponible:
+                return
+            primero = actual + 1
         elegido = 0
         if activo:
-            for nivel in range(len(self.NIVELES_COMPACTOS)):
+            for nivel in range(primero, len(self.NIVELES_COMPACTOS)):
                 elegido = nivel
                 self._aplicar_nivel_compacto(nivel, partida)
                 if self._alto_que_pide_el_formulario() <= disponible:
@@ -163,3 +177,4 @@ class AjusteMixin:
         if getattr(self, "_nivel_compacto", None) != elegido or not activo:
             self._aplicar_nivel_compacto(elegido, partida)
         self._nivel_compacto = elegido
+        self._ajustado_para = situacion

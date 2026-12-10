@@ -280,7 +280,8 @@ class FormularioMixin:
     def eventFilter(self, objeto, evento):  # noqa: N802 (nombre de Qt)
         area = getattr(self, "area_parametros", None)
         if area is not None and objeto is area.viewport() and evento.type() == QEvent.Type.Resize:
-            self._repartir_columnas(evento.size().width() < self.ANCHO_DOS_COLUMNAS)
+            # Sin contar la barra: al ir y venir, alternaría una y dos columnas sin fin.
+            self._repartir_columnas(area.maximumViewportSize().width() < self.ANCHO_DOS_COLUMNAS)
             self._programar_ajuste()
         return super().eventFilter(objeto, evento)
 
