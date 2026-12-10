@@ -67,7 +67,11 @@ def es_transitorio(exc: Exception) -> bool:
 def explicar_error(exc: Exception, cfg: Config) -> str:
     """Traduce un error de la API a algo que se pueda leer y arreglar."""
     if isinstance(exc, anthropic.AuthenticationError):
-        cual = cfg.clave or VARIABLE_CLAVE
+        # Solo el nombre: `cfg.clave` puede traer la clave entera (la app).
+        try:
+            cual = elegir_clave(cfg.clave).nombre
+        except ErrorDeUso:
+            cual = VARIABLE_CLAVE
         return f"La clave de API no es válida o ha sido revocada (revisa «{cual}»)."
     if isinstance(exc, anthropic.PermissionDeniedError):
         return "La cuenta no tiene permiso para este modelo o esta operación."

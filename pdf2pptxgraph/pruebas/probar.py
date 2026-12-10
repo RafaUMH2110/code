@@ -3509,6 +3509,39 @@ def prueba_marcadores_reales() -> None:
               "sin diseños con título, cae a cuadros de texto sin fallar")
 
 
+def prueba_claves_en_los_errores() -> None:
+    """Ningún mensaje de error repite una clave de API."""
+    print("\n38 bis 6) Las claves no salen en los errores")
+    secreta = "sk-ant-api03-SECRETA-de-prueba-1234567890"
+    ajena = "sk-proj-AJENA-de-prueba-0987654321"
+    respuesta = SimpleNamespace(status_code=401, headers={}, request=None)
+    rechazo = app.anthropic.AuthenticationError("no", response=respuesta, body=None)
+
+    def mensaje(clave: str) -> str:
+        return app.explicar_error(rechazo, SimpleNamespace(clave=clave, modelo="m", paginas_por_lote=1))
+
+    comprobar("SECRETA" not in mensaje(secreta), "clave rechazada: no se enseña")
+    app.registrar_clave("llavero: UMH", secreta, "el llavero")
+    comprobar("«llavero: UMH»" in mensaje(secreta), "y se dice cómo se llama")
+    app.registrar_clave("llavero: otra", ajena, "el llavero")
+    comprobar(app.elegir_clave(ajena).nombre == "llavero: otra", "una clave guardada se reconoce entera")
+    app.olvidar_claves_externas()
+    for pasada in (ajena, "AIzaFalsaParaPruebas000000000000001", "abc123def456ghi789jkl012mno"):
+        try:
+            app.elegir_clave(pasada)
+            texto = ""
+        except app.ErrorDeUso as exc:
+            texto = str(exc)
+        comprobar(pasada not in texto, f"clave desconocida: no se repite ({pasada[:4]}…)")
+    os.environ.setdefault("ANTHROPIC_API_KEY", "sk-ant-de-prueba")
+    try:
+        app.elegir_clave("DEPARTAMENTO")
+        texto = ""
+    except app.ErrorDeUso as exc:
+        texto = str(exc)
+    comprobar("«DEPARTAMENTO»" in texto, "un nombre mal escrito sí se repite")
+
+
 def prueba_erratas_del_original() -> None:
     """Valores imposibles en el PDF (IP, máscara, fecha, puerto): se avisa, sin corregir."""
     import logging
@@ -3873,6 +3906,7 @@ if __name__ == "__main__":
     prueba_varias_figuras()
     prueba_marcadores_reales()
     prueba_lotes_en_paralelo()
+    prueba_claves_en_los_errores()
     prueba_erratas_del_original()
     prueba_maximo_y_revision()
     prueba_unir_traducir_comparar()

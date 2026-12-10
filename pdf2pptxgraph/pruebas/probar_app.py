@@ -3075,11 +3075,11 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.1.0", "1.2.0")
+    dialogo = construir_acerca_de(v, "1.1.1", "1.2.0")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXGraph 1.1.0" in textos, "el título del diálogo es PDF2PPTXGraph")
+    comprobar("PDF2PPTXGraph 1.1.1" in textos, "el título del diálogo es PDF2PPTXGraph")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
     comprobar("motor 1.2.0" in textos and "Python" in textos, "y de qué copia se trata")
@@ -3171,6 +3171,39 @@ _revisar_asistente()
 _revisar_casilla_ecuaciones()
 _revisar_nombre_de_salida()
 _revisar_sello_de_modificacion()
+
+
+def _revisar_clave_elegida_en_la_conversion() -> None:
+    print("\n40) La conversión usa la clave elegida")
+    usadas: list[str] = []
+
+    class ClienteQueApunta(base.ClienteFalso):  # type: ignore[misc]
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            super().__init__(*args, **kwargs)
+            usadas.append(str(kwargs.get("api_key", "")))
+
+    previas = {n: os.environ.get(n) for n in ("ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY_UMH")}
+    os.environ["ANTHROPIC_API_KEY"] = "sk-ant-preferida-de-prueba"
+    os.environ["ANTHROPIC_API_KEY_UMH"] = "sk-ant-departamento-de-prueba"
+    anthropic.Anthropic = ClienteQueApunta  # type: ignore[assignment]
+    try:
+        # «regenerar»: así no se salta ninguna llamada por la caché.
+        ejecutar_sincrono(Trabajador(peticion_base(
+            tarea="convertir", salida=SALIDAS / "con_clave.pptx",
+            clave_api="sk-ant-departamento-de-prueba", regenerar=True,
+        )))
+    finally:
+        anthropic.Anthropic = base.ClienteFalso  # type: ignore[assignment]
+        for nombre, valor in previas.items():
+            if valor is None:
+                os.environ.pop(nombre, None)
+            else:
+                os.environ[nombre] = valor
+    comprobar(bool(usadas) and set(usadas) == {"sk-ant-departamento-de-prueba"},
+              f"todos los clientes llevan la clave elegida ({len(usadas)} cliente(s), {set(usadas)})")
+
+
+_revisar_clave_elegida_en_la_conversion()
 
 
 print()
