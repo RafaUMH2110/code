@@ -1,0 +1,5 @@
+# Las pruebas usan nombres cortos, lambdas y bucles sin variable a propósito.
+extend = "../app-macos/ruff.toml"
+
+[lint.per-file-ignores]
+"*" = ["E741", "E731", "B007", "B023"]

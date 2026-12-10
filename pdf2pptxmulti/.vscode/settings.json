@@ -1,0 +1,20 @@
+{
+    // Para abrir la carpeta pdf2pptxmulti/ entera (p. ej. como «Objetivo» del asistente de mejoras):
+    // el código está en app-macos/, así que el intérprete es su .venv y Pylance busca ahí los módulos.
+    "python.defaultInterpreterPath": "${workspaceFolder}/app-macos/.venv/bin/python3",
+    "python.analysis.extraPaths": [
+        "${workspaceFolder}/app-macos",
+        "${workspaceFolder}/cli"
+    ],
+    "python.terminal.activateEnvironment": true,
+    "files.exclude": {
+        "**/__pycache__": true,
+        "**/.DS_Store": true
+    },
+    "search.exclude": {
+        "**/.venv*": true,
+        "**/build": true,
+        "**/dist": true,
+        "**/salidas": true
+    }
+}

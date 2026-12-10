@@ -1,0 +1,118 @@
+name: pdf2pptxmulti
+
+# Pruebas de PDF2PPTXMulti (motor suelto + app de macOS y Linux) sin gastar API:
+# las API están simuladas y Qt corre sin pantalla.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "pdf2pptxmulti/**"
+      - ".github/workflows/pdf2pptxmulti.yml"
+  pull_request:
+    paths:
+      - "pdf2pptxmulti/**"
+      - ".github/workflows/pdf2pptxmulti.yml"
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Librerías del sistema para Qt sin pantalla
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0
+
+      - name: Dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r pdf2pptxmulti/app-macos/requirements.txt reportlab ruff mypy
+
+      - name: El motor carga y la línea de órdenes lo encuentra
+        run: |
+          (cd pdf2pptxmulti/app-macos && python -c "from motor import pdf_a_pptx as m; print(m.VERSION)")
+          python pdf2pptxmulti/cli/pdf_a_pptx.py --listar-modelos
+
+      - name: ruff (estilo y errores)
+        run: |
+          (cd pdf2pptxmulti/cli && ruff check .)
+          (cd pdf2pptxmulti/app-macos && ruff check .)
+          (cd pdf2pptxmulti/pruebas && ruff check .)
+
+      - name: mypy (tipos)
+        run: |
+          (cd pdf2pptxmulti/cli && mypy)
+          (cd pdf2pptxmulti/app-macos && mypy)
+
+      - name: Sintaxis de los scripts de shell
+        run: |
+          for f in pdf2pptxmulti/app-macos/*.sh pdf2pptxmulti/app-linux/*.sh; do
+            echo "bash -n $f"
+            bash -n "$f"
+          done
+
+      - name: Pruebas del motor
+        working-directory: pdf2pptxmulti/pruebas
+        run: python probar.py
+
+      - name: Pruebas de la app
+        working-directory: pdf2pptxmulti/pruebas
+        run: python probar_app.py
+
+      - name: Pruebas de los proveedores (OpenAI y Google, servidor local)
+        working-directory: pdf2pptxmulti/pruebas
+        run: python probar_proveedores.py
+
+  # Las mismas pruebas con otras versiones y sistemas: PyMuPDF 1.x y 2.x no leen
+  # igual las tablas, y el Mac de trabajo usa un Python más nuevo.
+  compatibilidad:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {sistema: ubuntu-latest, python: "3.12", pymupdf: "==1.28.2"}
+          - {sistema: ubuntu-latest, python: "3.14", pymupdf: "==2.2"}
+          - {sistema: macos-latest, python: "3.14", pymupdf: "==2.2"}
+          - {sistema: macos-latest, python: "3.15", pymupdf: "<2"}
+    name: compatibilidad (${{ matrix.sistema }}, Python ${{ matrix.python }}, PyMuPDF ${{ matrix.pymupdf }})
+    runs-on: ${{ matrix.sistema }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+
+      - name: Librerías del sistema para Qt sin pantalla
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0
+
+      - name: Dependencias
+        run: |
+          python -m pip install --upgrade pip
+          echo "pymupdf${{ matrix.pymupdf }}" > restricciones.txt
+          pip install -r pdf2pptxmulti/app-macos/requirements.txt reportlab -c restricciones.txt
+
+      - name: Pruebas del motor
+        working-directory: pdf2pptxmulti/pruebas
+        run: python probar.py
+
+      - name: Pruebas de la app
+        working-directory: pdf2pptxmulti/pruebas
+        run: python probar_app.py
+
+      - name: Pruebas de los proveedores (OpenAI y Google, servidor local)
+        working-directory: pdf2pptxmulti/pruebas
+        run: python probar_proveedores.py

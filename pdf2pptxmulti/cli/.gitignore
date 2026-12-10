@@ -1,0 +1,24 @@
+# Claves y configuración local
+.env
+
+# Entorno virtual
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+
+# Resultados de las conversiones (no son código)
+*.pptx
+guion*.json
+
+# …pero las plantillas sí se versionan, incluido el .pptx del que heredan patrón
+!plantillas/*.json
+!plantillas/*.pptx
+
+# Sistema
+.DS_Store
+Thumbs.db
