@@ -366,6 +366,28 @@ PowerPoint 2016 o posterior el SVG se amplía sin perder nitidez y, con *Convert
 se edita. Necesita PyMuPDF; sin él todo va como PNG y no hay error. Las figuras recortadas
 o sustituidas a mano van solo como PNG, y con `--figuras-hueco` no se usa.
 
+**Qué significa la puntuación.** Es una nota que calcula el programa para decidir qué figura
+usar cuando una página tiene varias. No mide la calidad de la imagen ni la juzga el modelo.
+
+| Criterio | Puntos |
+|---|---|
+| Tamaño: porcentaje de la página que ocupa | de 0 a 100 |
+| Tiene rótulo («Figura 5.2…») | +18 |
+| Es un esquema vectorial, o mixto | +12 |
+| Está centrada en la página | +6 |
+| Es una ecuación | −4 |
+| Es una tira muy alargada, casi siempre un adorno (no se aplica a ecuaciones) | −15 |
+
+Un esquema vectorial centrado y con rótulo que ocupa el 20 % de la página suma
+20 + 12 + 18 + 6 = 56.
+
+- Solo sirve para comparar: no hay un mínimo que signifique «mala», y una puntuación baja no
+  descarta la figura.
+- Las ecuaciones van siempre detrás de las demás figuras de su página.
+- Lo que elijas o descartes a mano manda sobre la puntuación.
+- Si varias diapositivas salen de la misma página, se reparten las mejores en orden de lectura.
+- Sin PyMuPDF la puntuación es el número de píxeles de la imagen, y las cifras son mucho mayores.
+
 **Ecuaciones.** Las fórmulas de exposición escritas en una fuente matemática (Cambria Math,
 Computer Modern, STIX…) —y las de Word con MathType o el editor antiguo, que se escriben
 símbolo a símbolo con las fuentes Symbol y MT Extra, matrices incluidas— se ofrecen también como figuras, con el tipo «ecuación»: se recorta cada
