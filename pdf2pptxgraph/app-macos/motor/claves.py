@@ -129,6 +129,18 @@ def claves_disponibles() -> list[ClaveApi]:
     return unicas
 
 
+def parece_clave(texto: str) -> bool:
+    """¿Es esto una clave (de quien sea) y no el nombre de una? Para no repetirla en un mensaje."""
+    if texto.startswith(("sk-", "AIza", "AQ.")):
+        return True
+    return (
+        len(texto) >= 24
+        and " " not in texto
+        and any(c.islower() for c in texto)
+        and any(c.isdigit() for c in texto)
+    )
+
+
 def elegir_clave(nombre: str = "") -> ClaveApi:
     """
     Busca una clave por nombre; sin nombre, devuelve la preferida.
@@ -140,9 +152,13 @@ def elegir_clave(nombre: str = "") -> ClaveApi:
     disponibles = claves_disponibles()
     nombre = (nombre or "").strip()
 
-    if nombre.startswith(PREFIJO_CLAVE):  # han pasado la clave entera
-        conocida = next((c for c in disponibles if c.valor == nombre), None)
-        return conocida or ClaveApi(nombre="clave indicada", valor=nombre, origen="quien llama")
+    # Han pasado la clave entera: puede ser una conocida (aunque no empiece como
+    # las de Anthropic) o una nueva.
+    conocida = next((c for c in disponibles if nombre and c.valor == nombre), None)
+    if conocida is not None:
+        return conocida
+    if nombre.startswith(PREFIJO_CLAVE):
+        return ClaveApi(nombre="clave indicada", valor=nombre, origen="quien llama")
 
     if not disponibles:
         raise ErrorDeUso(
@@ -164,7 +180,8 @@ def elegir_clave(nombre: str = "") -> ClaveApi:
             return elegida
 
     lista = "\n".join(f"   · {c.nombre}  ({c.origen})" for c in disponibles)
-    raise ErrorDeUso(f"No encuentro ninguna clave que se llame «{nombre}».\nDisponibles:\n{lista}")
+    buscada = "como la indicada" if parece_clave(nombre) else f"que se llame «{nombre}»"
+    raise ErrorDeUso(f"No encuentro ninguna clave {buscada}.\nDisponibles:\n{lista}")
 
 
 _limites: dict[str, int] = {}

@@ -420,7 +420,7 @@ class Trabajador(QObject):
                 + "no se reutiliza nada de lo anterior."
             )
 
-        cliente = nucleo.crear_cliente()
+        cliente = nucleo.crear_cliente(cfg.clave)
         guion = nucleo.generar_guion(cliente, cfg, info, modo)
 
         ruta_guion = None

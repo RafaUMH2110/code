@@ -967,7 +967,7 @@ doble clic, hace falta cuenta de desarrollador; está en `MANUAL_VSCODE.md`,
 apartado 11 bis.
 
 **¿Qué versión estoy ejecutando?**
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXGraph 1.1.0`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXGraph 1.1.1`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.
