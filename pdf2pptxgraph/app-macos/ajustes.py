@@ -37,6 +37,9 @@ EXPLORADOR: str = "el Finder" if ES_MAC else "el explorador de archivos"
 
 # Valor por defecto de cada preferencia. El tipo de este diccionario manda al
 # leer, porque QSettings en macOS devuelve casi todo como texto.
+#: Se cambia cuando el tamaño que se abría antes no debe volver a usarse.
+CLAVE_GEOMETRIA = "geometria_v2"
+
 POR_DEFECTO: dict[str, Any] = {
     # Vacías a propósito: un programa recién instalado no da por hecho
     # carpetas de nadie. Sin carpeta de plantillas se usan las que trae la
@@ -168,10 +171,10 @@ class Ajustes:
     # edite: es un QByteArray que guarda y restaura la propia Qt.
 
     def guardar_geometria(self, datos: Any) -> None:
-        self._q.setValue("geometria", datos)
+        self._q.setValue(CLAVE_GEOMETRIA, datos)
 
     def leer_geometria(self) -> Any:
-        return self._q.value("geometria")
+        return self._q.value(CLAVE_GEOMETRIA)
 
     # ── Lista de ficheros recientes ─────────────────────────────────────────
 

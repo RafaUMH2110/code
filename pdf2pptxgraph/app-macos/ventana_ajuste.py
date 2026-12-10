@@ -2,9 +2,29 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QRect, QTimer
 
 from campo_texto import CampoTexto
+
+
+#: Alto de la barra de título: antes de mostrar la ventana no se le puede preguntar.
+ALTO_TITULO = 30
+
+
+def geometria_inicial(disponible: QRect, ancho: int, alto: int) -> QRect:
+    """
+    Dónde y de qué tamaño abrir la ventana: centrada y sin salirse de la pantalla.
+
+    La posición es la del marco (con su barra de título) y el tamaño el del
+    interior, que es lo que entienden `move()` y `resize()`. Si lo pedido no cabe,
+    se usa todo el ancho o el alto que deja el sistema, sin márgenes que, en un
+    portátil, dejarían el formulario en una sola columna.
+    """
+    ancho = min(ancho, disponible.width())
+    alto = min(alto, disponible.height() - ALTO_TITULO)
+    x = disponible.x() + (disponible.width() - ancho) // 2
+    y = disponible.y() + (disponible.height() - alto - ALTO_TITULO) // 2
+    return QRect(x, y, ancho, alto)
 
 
 class AjusteMixin:
