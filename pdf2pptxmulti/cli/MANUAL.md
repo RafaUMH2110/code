@@ -79,7 +79,7 @@ admite: [`PROVEEDORES.md`](../PROVEEDORES.md).
 **Python 3.11 o posterior** y VS Code con las extensiones *Python* y *Python Debugger*.
 
 Orden de magnitud del coste: convertir unos apuntes de 20 páginas cuesta céntimos; ver la
-sección 13 para calcularlo con precisión.
+sección 28 para calcularlo con precisión.
 
 ---
 
@@ -241,7 +241,7 @@ mal agrupada, sube de modelo antes que de esfuerzo.
 
 ---
 
-## 8 bis. Varias claves de API
+## 9. Varias claves de API
 
 Se puede tener más de una cuenta a mano y decidir cuál paga cada conversión,
 sin cambiar variables de entorno ni editar ficheros. En el `.zshrc`:
@@ -279,7 +279,7 @@ macOS, cada una con su nombre.
 
 ---
 
-## 9. Ajustar el contenido de la presentación
+## 10. Ajustar el contenido de la presentación
 
 ```bash
 python pdf_a_pptx.py apunte.pdf \
@@ -299,7 +299,7 @@ python pdf_a_pptx.py apunte.pdf \
 | `--sin-notas` | No genera notas del ponente |
 | `--sin-indice` / `--sin-cierre` | Quitan esas diapositivas |
 | `--figuras` | Lleva a cada diapositiva la mejor figura de su página de origen |
-| `--figuras-vectoriales` | Como `--figuras`, y además mete los esquemas vectoriales como SVG (ver §9 bis) |
+| `--figuras-vectoriales` | Como `--figuras`, y además mete los esquemas vectoriales como SVG (ver §11) |
 
 `--publico` es más efectivo de lo que parece: «alumnado de máster» y «alumnos de primero, sin
 base previa» producen presentaciones distintas del mismo PDF.
@@ -311,7 +311,7 @@ pasa, sube `--paginas-por-lote` para que haya menos lotes y cada uno vea más co
 
 ---
 
-## 9 bis. Llevar las figuras del PDF (`--figuras`)
+## 11. Llevar las figuras del PDF (`--figuras`)
 
 Con `--figuras`, cada diapositiva busca una figura en **su** página de origen y la coloca
 al lado del texto o debajo, según como salga más grande. Lo difícil no es extraerla, sino acertar con cuál: en unos
@@ -404,7 +404,7 @@ al cargar otro.
 
 ---
 
-## 9 ter. Decidir los bloques temáticos antes de generar
+## 12. Decidir los bloques temáticos antes de generar
 
 Si no se dice nada, el modelo decide lote a lote dónde empieza un tema. En un documento
 largo eso sale mal de dos maneras: o aparecen diez bloques distintos, o todo queda en uno
@@ -432,7 +432,7 @@ Los bloques son de ese documento: al cargar otro PDF, la app los olvida.
 
 ---
 
-## 9 ter bis. Planificar antes de redactar (`--planificar`)
+## 13. Planificar antes de redactar (`--planificar`)
 
 Cada lote ve solo sus páginas y los últimos títulos. Con `--planificar`, una primera
 llamada lee el documento entero y devuelve un plan: qué diapositivas hay, en qué bloque
@@ -458,7 +458,7 @@ tiempo (con tres a la vez, algo más de un tercio) y cuesta lo mismo.
   lo ya pagado. El tope de coste puede pasarse por lo de las llamadas que ya van en vuelo.
 - El orden de las diapositivas es el del PDF, no el de llegada.
 
-## 9 quater. Código, tablas y reparto del contenido
+## 14. Código, tablas y reparto del contenido
 
 No hay que pedir nada: se hace en todas las conversiones.
 
@@ -490,7 +490,7 @@ Límites:
 
 ---
 
-## 9 quinquies. PDF que viene de un PowerPoint (`--desde-pptx`)
+## 15. PDF que viene de un PowerPoint (`--desde-pptx`)
 
 ```bash
 python3 pdf_a_pptx.py clase.pdf --desde-pptx
@@ -543,7 +543,7 @@ habrá que recolocar la imagen a mano.
 
 ---
 
-## 10. Los cinco tipos de diapositiva
+## 16. Los cinco tipos de diapositiva
 
 El modelo elige el tipo según el contenido; no hay que pedirlo.
 
@@ -562,7 +562,7 @@ Si una diapositiva de contenido se pasa de seis puntos, el script la parte en do
 
 ---
 
-## 11. Editar el guion a mano
+## 17. Editar el guion a mano
 
 El JSON de `--guion-salida` tiene esta forma:
 
@@ -611,7 +611,7 @@ El campo `seccion` se rellena solo: cada diapositiva hereda el título de la úl
 
 ---
 
-## 11 bis. Rehacer una diapositiva que no convence
+## 18. Rehacer una diapositiva que no convence
 
 Una diapositiva floja no obliga a repetir la conversión entera: en el panel de repaso,
 **«Rehacer esta…»** pide otra versión solo de esa.
@@ -647,7 +647,7 @@ El guion se reescribe en su sitio, con esa diapositiva cambiada y el resto intac
 
 ---
 
-## 11 ter. Preguntas de repaso
+## 19. Preguntas de repaso
 
 Tres o cuatro por bloque, al final de la presentación o en un documento aparte. En la app,
 la fila **Repaso** del apartado Contenido; en consola, `--preguntas 3`.
@@ -677,7 +677,7 @@ montas después, siguen ahí.
 
 ---
 
-## 11 quater. Tu propia figura, y recortarla
+## 20. Tu propia figura, y recortarla
 
 Dos cosas que la detección automática no puede resolver, y que son las que más molestan:
 la figura que tienes en mejor calidad por otro lado, y la que sale bien pero arrastrando
@@ -712,7 +712,7 @@ Si enseñara la figura entera, estarías recortando a ciegas.
 
 ---
 
-## 11 quinquies. Un guion, varias salidas
+## 21. Un guion, varias salidas
 
 La conversión ya ha pagado lo caro. Sacar de ahí dos documentos más no cuesta ni una
 llamada: la fila **Además** del apartado Contenido, o `--guion-de-clase` y `--resumen`.
@@ -730,7 +730,7 @@ Los dos salen junto al `.pptx`, y se pueden pedir los dos a la vez.
 
 ---
 
-## 11 sexies. Convertir una asignatura entera
+## 22. Convertir una asignatura entera
 
 Preparar una asignatura no es convertir un PDF, son diez. **Archivo → Convertir una
 carpeta…** (`Ctrl+Shift+F`) coge todos los PDF de una carpeta y los convierte seguidos con
@@ -757,7 +757,7 @@ En consola, basta con dar una carpeta como entrada: `python pdf_a_pptx.py ~/ARP/
 
 ---
 
-## 11 septies. Modo lote: la mitad de precio
+## 23. Modo lote: la mitad de precio
 
 Convertir una asignatura entera no suele correr prisa. La casilla **«Enviar por lotes»** de
 la ventana de convertir una carpeta manda todo junto a la API de lotes del proveedor, que cobra **la mitad**
@@ -785,7 +785,7 @@ resultados; si cancelas antes, puede quedarse en tu cuenta.
 
 ---
 
-## 12. Plantillas de diseño
+## 24. Plantillas de diseño
 
 Una plantilla es un **fichero JSON con el aspecto** de la presentación. Decide los colores,
 la tipografía, los tamaños de letra, los márgenes y unos cuantos detalles de maqueta: si la
@@ -874,7 +874,7 @@ siguen poniendo las claves de la plantilla.
 
 ---
 
-## 13. Crear una plantilla a partir de una presentación tuya
+## 25. Crear una plantilla a partir de una presentación tuya
 
 ```bash
 python pdf_a_pptx.py --crear-plantilla Ingenieria_de_prompts.pptx --nombre-plantilla mi-estilo
@@ -913,7 +913,7 @@ lo que no encaje, sobre todo los tamaños de letra.
 
 ---
 
-## 13 bis. Editar una plantilla con la vista previa
+## 26. Editar una plantilla con la vista previa
 
 **Plantillas → Editar la plantilla elegida…** (`Ctrl+Shift+E`) abre la que tengas puesta y
 deja cambiarla con la miniatura actualizándose al instante: los once colores con su
@@ -946,7 +946,7 @@ Al guardar, la plantilla aparece en la lista y queda elegida.
 
 ---
 
-## 14. Personalizar lo que no está en la plantilla
+## 27. Personalizar lo que no está en la plantilla
 
 Lo visual va en la plantilla. En el **bloque de configuración del principio de `app-macos/motor/configuracion.py`**
 quedan las cosas que no cambian de una presentación a otra:
@@ -970,7 +970,7 @@ ella, PowerPoint la sustituye por otra parecida.
 
 ---
 
-## 15. Coste y consumo de tokens
+## 28. Coste y consumo de tokens
 
 ### Saberlo antes: `--estimar`
 
@@ -1024,7 +1024,7 @@ si quieres la cifra real, haz una prueba con `--paginas 1-10`.
 
 ---
 
-## 15 bis. Lo que el script repasa solo: páginas perdidas y cifras
+## 29. Lo que el script repasa solo: páginas perdidas y cifras
 
 Dos de los fallos silenciosos los busca ya el propio script, antes de montar nada.
 
@@ -1080,7 +1080,7 @@ pasar. Solo se avisa: el programa no decide qué quiso decir el autor. Se desact
 
 ---
 
-## 15 ter. El historial: qué convertí y cuánto llevo este mes
+## 30. El historial: qué convertí y cuánto llevo este mes
 
 Cada conversión deja una línea anotada. En la app, **Archivo → Historial de
 conversiones…** (`Ctrl+Shift+H`); en consola, `--historial`:
@@ -1108,7 +1108,7 @@ diálogo o `--borrar-historial`; no se borra ninguna presentación, solo la list
 
 ---
 
-## 15 quater. La caché: reanudar lo cortado y no pagar dos veces
+## 31. La caché: reanudar lo cortado y no pagar dos veces
 
 Lo caro de una conversión son las llamadas, y son predecibles: el mismo PDF con los mismos
 parámetros da el mismo trabajo. Guardarlo arregla dos problemas distintos de una vez.
@@ -1147,7 +1147,7 @@ presentación: solo lo guardado para no repetir llamadas.
 
 Para no usarla en una conversión concreta, `--sin-cache`.
 
-## 15 quinquies. Lo que queda fuera, y el registro
+## 32. Lo que queda fuera, y el registro
 
 Al montar, el programa avisa de lo que trae el PDF y no ha llegado a ninguna diapositiva:
 
@@ -1167,10 +1167,10 @@ clave de API. El modo lote de una carpeta (`--modo-lote`) no lo escribe.
 
 ---
 
-## 16. Qué revisar siempre antes de usar la presentación
+## 33. Qué revisar siempre antes de usar la presentación
 
 Las diapositivas las ha redactado un modelo de lenguaje. Acierta mucho, pero los fallos que
-más molestan son los silenciosos. Lo de §15 bis lo hace el script; lo que queda, antes de
+más molestan son los silenciosos. Lo de §29 lo hace el script; lo que queda, antes de
 proyectar:
 
 1. **Las cifras, fórmulas y unidades**, contrastadas con el PDF original. Empieza por las que
@@ -1186,7 +1186,7 @@ script, la segunda la pones tú.
 
 ---
 
-## 17. Problemas frecuentes
+## 34. Problemas frecuentes
 
 | Síntoma | Causa y solución |
 |---|---|
@@ -1216,12 +1216,12 @@ Con `-v` se ve el detalle de cada llamada, útil para saber dónde falla.
 
 ---
 
-## 18. Limitaciones conocidas
+## 35. Limitaciones conocidas
 
 - **Figuras vectoriales sin PyMuPDF**: si no está instalado, `--figuras` solo recupera
   imágenes de mapa de bits. Con PyMuPDF (`pip install pymupdf`) también se llevan los
   esquemas dibujados con líneas.
-- **Tablas y código**: ver los límites en el apartado 9 quater. Las celdas combinadas no se
+- **Tablas y código**: ver los límites en el apartado 14. Las celdas combinadas no se
   reconstruyen como tales.
 - **Sin plantilla corporativa**: las diapositivas se dibujan desde cero sobre el diseño en
   blanco. Eso garantiza que se vean igual en cualquier equipo, pero no aplica una plantilla
@@ -1234,7 +1234,7 @@ Con `-v` se ve el detalle de cada llamada, útil para saber dónde falla.
 
 ---
 
-## 19. Referencia rápida
+## 36. Referencia rápida
 
 ```bash
 # Básico

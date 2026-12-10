@@ -56,7 +56,7 @@ Así el motor no sabe nada de Qt — solo escribe en su logger de siempre — y 
 
 `QSettings` escribe en claro (un `.plist` normal); por eso la clave de la API tiene su propio camino, separado de todo lo demás, y `Ajustes` no tiene ningún método que la toque.
 
-## 5 bis. Claves de API: el llavero guarda, el motor elige
+## 6. Claves de API: el llavero guarda, el motor elige
 
 La app puede manejar varias cuentas. El reparto de responsabilidades es:
 
@@ -86,7 +86,7 @@ identifica solo por su nombre: no se enseña ningún trozo de ella.
 
 ---
 
-## 6. Colores: `estilo.py`, nunca a mano
+## 7. Colores: `estilo.py`, nunca a mano
 
 **Regla:** en la interfaz no se escribe ningún color. Todos salen de `estilo.py`.
 
@@ -117,7 +117,7 @@ datos del PDF (verde si está bien, ámbar si parece escaneado, rojo si falla),
 barra de progreso y, sobre todo, el registro: los pasos `→` en el color de
 acento, los `✓` en verde, los `⚠`/`■` en ámbar y los `✖` en rojo.
 
-## 6 bis. `Ventana` está troceada en mezclas
+## 8. `Ventana` está troceada en mezclas
 
 `ventana.py` solo arranca, coloca y cierra la ventana (226 líneas); el resto vive en
 nueve mezclas (`ventana_formulario`, `_ajuste`, `_menus`, `_valores`, `_perfiles`, `_acciones`,
@@ -139,7 +139,7 @@ herencia múltiple el segundo taparía al primero sin avisar); y lo que usen var
 mezclas (constantes, `_fuente_monoespaciada`) va en `ventana_comun.py`, no en
 `ventana.py`, para no crear importaciones circulares.
 
-## 7. El formulario cabe entero en la ventana inicial
+## 9. El formulario cabe entero en la ventana inicial
 
 Los parámetros van en **dos columnas de grupos** (`_panel_parametros`), cada
 una con su `QVBoxLayout` propio y un `addStretch` al final. Dos detalles que
@@ -157,14 +157,14 @@ cuestan un rato descubrir:
 pantalla), restaura el tamaño que dejó el usuario si todavía cabe, y fija un
 mínimo calculado a partir de lo que de verdad ocupa el formulario.
 
-## 8. Plantillas: dos carpetas, no una
+## 10. Plantillas: dos carpetas, no una
 
 - `motor/plantillas/`: las plantillas **incorporadas** (`clasica.json`, `umh-azul.json`, `esmeralda-moderna.json`, `terracota-editorial.json`, `grafito-tecnico.json`, `azul-pizarra.json`, `musgo-calido.json`, `lavanda-suave.json`), junto a `motor/pdf_a_pptx.py`. Es la ruta que usa `DIR_PLANTILLAS_LOCAL` dentro del propio motor (`Path(__file__).resolve().parent / "plantillas"`) — por eso tienen que vivir ahí y no en la raíz de la app. Si las mueves, el motor deja de encontrarlas.
 - La carpeta configurable en Preferencias (por defecto `/Users/rafa/Programas/tmp/plantillas_pptx`, la misma ruta que usa la versión de línea de órdenes): plantillas **del usuario**, añadidas o creadas con *Plantillas → Crear desde una presentación…*. Si no existe o no se puede crear, la app sigue funcionando solo con las incorporadas.
 
 `Ventana.recargar_plantillas()` fija `nucleo.DIR_PLANTILLAS` a la carpeta de Preferencias y vuelve a listar (`motor.plantillas_disponibles()` ya mira las dos carpetas).
 
-## 9. Convención: app autocontenida y un solo motor
+## 11. Convención: app autocontenida y un solo motor
 
 Como el resto de apps del repositorio (ver el `CLAUDE.md` de la raíz), esta carpeta no comparte ficheros con otras: el motor es el paquete `motor/` y está **aquí dentro**. Antes era un único fichero de 11.000 líneas que existía dos veces (aquí y en `cli/`) y había que mantener idéntico a mano. Ahora hay **una sola copia** repartida en medio centenar de módulos pequeños, y la línea de órdenes (`cli/pdf_a_pptx.py`) es un lanzador de pocas líneas que lo importa desde esta carpeta.
 
@@ -174,7 +174,7 @@ Como el resto de apps del repositorio (ver el `CLAUDE.md` de la raíz), esta car
 - **Cosas que se cambian en caliente.** Las pruebas (y la app, con `DIR_PLANTILLAS` y `DIR_SALIDAS`) sustituyen algunos nombres: carpetas, esperas, `llamar_modelo`, `carpeta_cache`… Escribir `nucleo.DIR_PLANTILLAS = x` funciona porque la fachada lo reenvía al módulo donde el nombre se define (`_EN_CALIENTE` en `pdf_a_pptx.py`), y los demás módulos lo leen siempre como `_modulo.NOMBRE`, nunca copiado. Si una prueba nueva necesita sustituir otro nombre, añádelo a `_EN_CALIENTE` y, en los módulos que lo usan, léelo igual (`_cliente.llamar_modelo(...)`).
 - **La línea de órdenes** se prueba con `python -m motor …` desde `app-macos/`, o con `python ../cli/pdf_a_pptx.py …`.
 
-## 9 bis. Figuras: PyMuPDF es opcional, y se nota
+## 12. Figuras: PyMuPDF es opcional, y se nota
 
 La casilla «llevar las figuras» acaba en `motor/figuras_*.py` (regiones, imagen, búsqueda y figuras propias).
 Allí se buscan **regiones con contenido gráfico** de la página de origen —rásteres y
@@ -198,7 +198,7 @@ extensión `asvg:svgBlip` de PowerPoint, dejando el PNG como `a:blip` principal.
 
 ---
 
-## 9 bis-2. Código y tablas (motor, §4 ter)
+## 13. Código y tablas (motor)
 
 `extractos_de_pagina` lee con PyMuPDF los listados (letra monoespaciada; la sangría sale de
 la posición) y las tablas (`find_tables`). Se usan tres veces: se añaden al encargo de cada
@@ -207,7 +207,7 @@ lote, corrigen lo que devuelve el modelo (`ajustar_a_origen`) y rellenan lo que 
 `partir_codigo_y_tablas` reparten el contenido. Si cambia el esquema o el prompt, hay que
 subir `VERSION_CACHE`.
 
-## 9 ter. El repaso del guion: una parada, no un flujo aparte
+## 14. El repaso del guion: una parada, no un flujo aparte
 
 `repaso.py` es un `QDialog` y nada más: no conoce la API, no escribe ficheros y no sabe
 montar un `.pptx`. La parada se decide en el motor y la organiza `trabajador.py`.
@@ -242,7 +242,7 @@ texto y ya está — una miniatura nunca debe impedir montar la presentación.
 
 ---
 
-## 9 quater. La galería: el segundo hilo de la app
+## 15. La galería: el segundo hilo de la app
 
 `galeria.py` es el único sitio, aparte de `trabajador.py`, donde la app lanza un
 `QThread`. El motivo es el mismo: `catalogo_de_figuras()` extrae o rasteriza cada región de cada
@@ -269,7 +269,7 @@ documento y en este apuntarían a cualquier cosa.
 
 ---
 
-## 9 quinquies. La previsión de coste: barata de calcular, por eso en vivo
+## 16. La previsión de coste: barata de calcular, por eso en vivo
 
 `nucleo.estimar_tokens()` no lee el PDF: solo usa el `InfoPdf` que ya está en memoria
 (páginas, media de caracteres) más los parámetros del formulario. Como cuesta microsegundos,
@@ -286,7 +286,7 @@ Dos cosas que conviene respetar:
 
 ---
 
-## 9 sexies. Rehacer una diapositiva: el tercer hilo, y por qué hay un `configuracion_de()`
+## 17. Rehacer una diapositiva: el tercer hilo, y por qué hay un `configuracion_de()`
 
 `Rehacedor` (en `trabajador.py`) es el tercer worker de la app, y el único que vive fuera
 de la ventana principal: lo lanza y lo recoge el propio `DialogoRepaso`, que es quien está
@@ -307,7 +307,7 @@ texto que ya no existe.
 
 ---
 
-## 9 septies. Los bloques temáticos: una decisión del documento, no del formulario
+## 18. Los bloques temáticos: una decisión del documento, no del formulario
 
 `DialogoBloques` (en `dialogos.py`) vive con los demás diálogos y no sabe nada de hilos:
 leer los marcadores de un PDF es instantáneo, porque no hay que rasterizar nada.
@@ -317,12 +317,12 @@ olvida en `_al_cambiar_pdf`. Y como aquellas, no van a las preferencias: un bloq
 «Transporte neumático» no tiene sentido en el PDF siguiente.
 
 En el formulario, la fila de bloques es deliberadamente **de una sola línea**, con la lista
-entera en el tooltip. El formulario ya va justo de alto —ver §7— y una etiqueta que crece
+entera en el tooltip. El formulario ya va justo de alto —ver §9— y una etiqueta que crece
 con el número de bloques lo desbordaría en cuanto se usen cinco o seis.
 
 ---
 
-## 9 octies. El cierre de una conversión vive en `_montar()`
+## 19. El cierre de una conversión vive en `_montar()`
 
 El documento de preguntas y el apunte del historial se escriben en
 `Trabajador._montar()`, no en `_convertir()`. No es casualidad: hay **tres** caminos que
@@ -345,7 +345,7 @@ molesto, perder la presentación sería inaceptable.
 
 ---
 
-## 9 nonies. Recortes y rutas: dos decisiones que hay que entender
+## 20. Recortes y rutas: dos decisiones que hay que entender
 
 **El recorte se guarda en proporciones, no en píxeles.** `LienzoRecorte` traduce el
 arrastre del ratón a cuatro números entre 0 y 1 antes de devolverlo. Es imprescindible: la
@@ -369,7 +369,7 @@ apunte del historial, por el mismo motivo que aquellos: los tres caminos que aca
 
 ---
 
-## 9 decies. La cola y la caché: dos cosas que conviene entender juntas
+## 21. La cola y la caché: dos cosas que conviene entender juntas
 
 **`convertir_uno()` es el cuerpo compartido.** Antes, el flujo entero vivía dentro de
 `ejecutar()`. Al añadir la conversión por carpetas se sacó a `convertir_uno()`, que es lo
@@ -406,7 +406,7 @@ caché es el único que la pide.
 
 ---
 
-## 9 undecies. El modo lote: por qué por rondas y no de golpe
+## 22. El modo lote: por qué por rondas y no de golpe
 
 La Batch API invita a mandar las cuarenta llamadas de una carpeta en un solo envío. No se
 puede: `prompt_lote()` le pasa a cada lote los títulos ya generados para que no repita, de
@@ -437,7 +437,7 @@ para toda la ronda y no hay forma honesta de atribuirlo mejor.
 
 ---
 
-## 9 duodecies. El editor de plantillas: dos trampas de Qt
+## 23. El editor de plantillas: dos trampas de Qt
 
 **La señal propia del botón de color.** `BotonColor` tiene `cambiado` en vez de reutilizar
 `clicked`. Con `clicked` conectado al selector de color, cambiar el color desde el código
@@ -456,7 +456,7 @@ todas daría avisos de combinaciones que nunca se ven juntas.
 
 ---
 
-## 9 terdecies. El vocabulario de la interfaz: lo que se lee y lo que se envía
+## 24. El vocabulario de la interfaz: lo que se lee y lo que se envía
 
 `vocabulario.py` guarda, en un solo sitio, los textos de los desplegables y el valor que
 cada uno manda al motor: se lee «Medium» y viaja `medium`, se lee «Documento · el modelo
@@ -486,7 +486,7 @@ el nombre de dentro y `cargar_perfil()` acepta los dos, así que la lista, la l�
 órdenes y el botón de borrar siguen hablando del mismo perfil.
 
 
-## 9 quaterdecies. La tarjeta de avisos, «Avanzado» y la notificación de fin
+## 25. La tarjeta de avisos, «Avanzado» y la notificación de fin
 
 **Los avisos no se parsean del texto del registro a ojo.** El motor avisa con
 `log.warning`, una línea por llamada, y `PuenteRegistro` ya recibe cada línea. Allí mismo
@@ -509,7 +509,7 @@ la decisión sin notificaciones de verdad.
 
 ---
 
-## 9 quindecies. Formulario en dos grupos, cuadros de texto, perfiles completos, tope de coste
+## 26. Formulario en dos grupos, cuadros de texto, perfiles completos, tope de coste
 
 - **Cuadros de varias líneas.** Público, tono e instrucciones adicionales usan `CampoTexto`
   (`campo_texto.py`, un `QPlainTextEdit`) con la misma interfaz que `QLineEdit` (`text()`,
@@ -536,7 +536,7 @@ la decisión sin notificaciones de verdad.
 - **Tamaño de letra.** `aplicar_letras()` (formulario y registro), desde Preferencias →
   Apariencia; `letra_formulario` 0 = la del sistema.
 
-## 10. Pruebas
+## 27. Pruebas
 
 Las pruebas viven en [`pruebas/`](../../pruebas/) (no usan `pytest`: son tres guiones, `probar.py` para el motor, `probar_app.py` para la app y `probar_proveedores.py`, que lanza los SDK de OpenAI y Google contra un servidor local que imita sus API). Los dos primeros comparten un cliente de API simulado que sustituye `anthropic.Anthropic` por una clase que responde con JSON conforme al esquema pedido — sin llamadas de red reales ni gasto. `crear_pdfs.py` genera los PDF de ejemplo la primera vez (`../pruebas/entradas/` y `../pruebas/salidas/` no se versionan; hace falta `reportlab`). La tarea **«Ejecutar las pruebas (motor + app)»** las lanza, y en GitHub las ejecuta el flujo `.github/workflows/pdf2pptxmulti.yml` en cada PR que toque `pdf2pptxmulti/`: `ruff`, `mypy`, pruebas y `bash -n` de los scripts.
 
@@ -547,7 +547,7 @@ Para probar la interfaz sin un Mac ni pantalla, usa `QT_QPA_PLATFORM=offscreen` 
 - El Llavero de macOS (`security`): en Linux, `ajustes.hay_llavero()` devuelve `False` y la app cae a la variable de entorno o a un `.env`. Compórtate como si eso fuera correcto: no es un error, es el *fallback* previsto.
 - `QMessageBox.about` y otros diálogos modales bloquean esperando interacción; en una prueba automática no los abras directamente (prueba la lógica que hay detrás, no el cuadro de diálogo en sí).
 
-## 11. Empaquetado: PyInstaller, no py2app
+## 28. Empaquetado: PyInstaller, no py2app
 
 **Los datos de un paquete no son su código.** `python-pptx` guarda sus plantillas XML
 (`templates/notesMaster.xml` y compañía) como datos del paquete y las abre en tiempo de
@@ -637,7 +637,7 @@ allí siempre y sobrescribe la anterior (antes preguntaba, y solo si ya había u
 con `ditto` a un nombre provisional y después renombra, para no dejar la instalada a
 medias si la copia falla. La prueba 36 lo ejercita.
 
-## 9 sexdecies. Ver el resultado sin salir de la app y el `.dmg` con `diskutil image`
+## 29. Ver el resultado sin salir de la app y el `.dmg` con `diskutil image`
 
 - **Visor de diapositivas** (`vista_resultado.py`). No se renderiza el `.pptx`: se reutiliza el
   dibujo de `VistaPlantilla`, que ahora admite una `Diapositiva` real (`mostrar(plantilla,

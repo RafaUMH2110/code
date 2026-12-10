@@ -770,6 +770,8 @@ def _revisar_repaso() -> None:
     print("\n13) Repasar el guion antes de montar")
     from pptx import Presentation
 
+    import copy
+
     import repaso
     from repaso import DialogoRepaso
 
@@ -837,6 +839,21 @@ def _revisar_repaso() -> None:
     comprobar(corregida.notas == "esto lo digo yo", "recoge las notas")
     comprobar(corregida.sin_figura, "recoge «aquí no va figura»")
     comprobar(guion.diapositivas[1].titulo != "Título corregido a mano", "y no toca el guion original")
+
+    # c bis) Una señalada al final de la lista se encuentra sin buscarla.
+    con_aviso = copy.deepcopy(guion)
+    for diapositiva in con_aviso.diapositivas:
+        diapositiva.avisos = []
+    con_aviso.diapositivas[-1].avisos = ["«2555» no aparece en el PDF"]
+    otro = DialogoRepaso(None, con_aviso, None, con_figuras=False)
+    ultima = len(con_aviso.diapositivas)
+    comprobar(otro.lista.currentRow() == ultima - 1, "el repaso se abre en la señalada")
+    comprobar(otro.lista.item(ultima - 1).text().startswith(f"⚠ {ultima:>2}."), "la marca va delante del número")
+    comprobar(f"<a href='{ultima}'>{ultima}</a>" in otro.resumen.text(), "y arriba se dice cuál es")
+    otro.lista.setCurrentRow(0)
+    otro.resumen.linkActivated.emit(str(ultima))
+    comprobar(otro.lista.currentRow() == ultima - 1, "al pulsar su número va a ella")
+    otro.deleteLater()
 
     # d) El tipo manda sobre lo que se enseña.
     dialogo.lista.setCurrentRow(0)
@@ -2228,12 +2245,20 @@ def _revisar_ayuda_y_carpetas() -> None:
         comprobar(visor.isVisible() and visor.ruta.name == "MANUAL.md" and not abiertos,
                   f"en la ventana de ayuda, sin visor externo ({abiertos})")
         comprobar(visor.indice.topLevelItemCount() > 10, "con su índice")
+        visor.indice.setMaximumWidth(200)
+        QApplication.processEvents()
+        arbol = visor.indice
+        altos = [arbol.visualItemRect(arbol.topLevelItem(i)).height()
+                 for i in range(arbol.topLevelItemCount())]
+        comprobar(max(altos) > arbol.fontMetrics().height() * 1.8,
+                  f"y los títulos largos ocupan dos líneas, no salen cortados ({max(altos)})")
+        visor.indice.setMaximumWidth(16_777_215)
         QApplication.processEvents()
         comprobar(visor.texto.verticalScrollBar().value() == 0, "abierto por el principio")
         enlaces = re.findall(r"\]\(#([^)]+)\)", (APP / "MANUAL.md").read_text(encoding="utf-8"))
         rotos = [e for e in enlaces if e not in visor.anclas]
         comprobar(enlaces and not rotos, f"los enlaces del índice del manual tienen destino ({rotos})")
-        visor.seguir(QUrl("#12-atajos-de-teclado"))
+        visor.seguir(QUrl("#13-atajos-de-teclado"))
         QApplication.processEvents()
         comprobar(visor.texto.verticalScrollBar().value() > 0, "y saltan a su apartado")
         visor.volver()
@@ -3214,14 +3239,14 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.3.0", "1.3.0")
+    dialogo = construir_acerca_de(v, "1.3.1", "1.3.1")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXMulti 1.3.0" in textos, "el título del diálogo es PDF2PPTXMulti")
+    comprobar("PDF2PPTXMulti 1.3.1" in textos, "el título del diálogo es PDF2PPTXMulti")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
-    comprobar("motor 1.3.0" in textos and "Python" in textos, "y de qué copia se trata")
+    comprobar("motor 1.3.1" in textos and "Python" in textos, "y de qué copia se trata")
     comprobar(dialogo.width() >= 640, f"y es más ancho que antes ({dialogo.width()} px)")
     comprobar(dialogo.windowTitle() == "Acerca de PDF2PPTXMulti", "con título propio en la barra")
     comprobar(all(not e.wordWrap() for e in dialogo.findChildren(QLabel) if e.text() and "<" not in e.text()),

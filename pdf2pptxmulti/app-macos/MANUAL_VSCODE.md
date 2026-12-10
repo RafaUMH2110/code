@@ -153,7 +153,7 @@ Un `.app` no se depura con `F5`. Si no arranca o falla algo:
 | El menú Ayuda no encuentra los manuales | Se construyó una app anterior al 4-12-2026, que no los llevaba dentro | Reconstruye con `./construir_app.sh` |
 | Reconstruyo y la app sigue igual | El Launchpad abre la copia de `~/Applications`, no la de `dist/` | El script sustituye la de `~/Applications`: cierra la app (`Cmd+Q`) y ábrela de nuevo. Revisa que no estés abriendo otra copia en `/Applications` |
 
-## 11 bis. Llevar la app a otro Mac
+## 8. Llevar la app a otro Mac
 
 `construir_app.sh` deja siempre un **`dist/PDF2PPTXMulti.zip`** hecho con `ditto`, no con `zip`: un `.app` lleva enlaces simbólicos y atributos extendidos que `zip` se come, y la app descomprimida no arranca. Ese `.zip` es lo que se copia.
 
@@ -203,13 +203,13 @@ Sin cuenta de desarrollador, la vía honrada es la primera: avisa a quien la rec
 
 ---
 
-## 8. Control de versiones
+## 9. Control de versiones
 
 Trabaja en una rama (`feat/…`) y abre un *pull request*; no hagas *force-push* a `main` (ver el `CLAUDE.md` de la raíz del repositorio). `.gitignore` ya excluye `.venv/`, `build/`, `dist/` y `*.spec`.
 
 ---
 
-## 9. Referencias
+## 10. Referencias
 
 - VS Code, depuración de Python: <https://code.visualstudio.com/docs/python/debugging>
 - VS Code, tareas: <https://code.visualstudio.com/docs/editor/tasks>

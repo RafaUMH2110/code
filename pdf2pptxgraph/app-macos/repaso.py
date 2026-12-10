@@ -27,6 +27,7 @@ from typing import Any
 
 from PySide6.QtCore import QSize, Qt, QThread, Slot
 from PySide6.QtGui import (
+    QBrush,
     QFontDatabase,
     QIcon,
     QImage,
@@ -153,8 +154,9 @@ class DialogoRepaso(QDialog):
 
         self._construir()
         self._poblar_lista()
-        if self.lista.count():
-            self.lista.setCurrentRow(0)
+        if self.lista.count():  # se abre en la primera señalada, si la hay
+            señalada = next((i for i, d in enumerate(self.guion.diapositivas) if d.avisos), 0)
+            self.lista.setCurrentRow(señalada)
         self.resize(1180, 720)
 
     # ── Interfaz ────────────────────────────────────────────────────────────
@@ -164,6 +166,7 @@ class DialogoRepaso(QDialog):
 
         self.resumen = QLabel()
         self.resumen.setWordWrap(True)
+        self.resumen.linkActivated.connect(self._ir_a_la_señalada)
         caja.addWidget(self.resumen)
 
         division = QSplitter(Qt.Orientation.Horizontal)
@@ -394,9 +397,9 @@ class DialogoRepaso(QDialog):
         for numero, diapositiva in enumerate(self.guion.diapositivas, 1):
             nombre = dict(TIPOS).get(diapositiva.tipo, diapositiva.tipo)
             pagina = f" · pág. {diapositiva.pagina}" if diapositiva.pagina else ""
-            marca = "  ⚠" if diapositiva.avisos else ""
+            marca = "⚠ " if diapositiva.avisos else ""
             item = QListWidgetItem(
-                f"{numero:>2}. {diapositiva.titulo or '(sin título)'}\n      {nombre}{pagina}{marca}"
+                f"{marca}{numero:>2}. {diapositiva.titulo or '(sin título)'}\n      {nombre}{pagina}"
             )
             item.setSizeHint(QSize(0, 56))
             icono = self._icono_de_lista(diapositiva)
@@ -405,21 +408,30 @@ class DialogoRepaso(QDialog):
             avisos = list(diapositiva.avisos)
             if avisos:
                 item.setToolTip("\n".join(avisos))
+                item.setForeground(QBrush(estilo.color("aviso", self)))
             self.lista.addItem(item)
         self._cargando = False
         if 0 <= anterior < self.lista.count():
             self.lista.setCurrentRow(anterior)
         self._actualizar_resumen()
 
+    def _ir_a_la_señalada(self, numero: str) -> None:
+        self.lista.setCurrentRow(int(numero) - 1)
+        self.lista.scrollToItem(self.lista.currentItem(), QAbstractItemView.ScrollHint.PositionAtCenter)
+        self.lista.setFocus()
+
     def _actualizar_resumen(self) -> None:
         total = len(self.guion.diapositivas)
-        señaladas = sum(1 for d in self.guion.diapositivas if d.avisos)
+        numeros = [n for n, d in enumerate(self.guion.diapositivas, 1) if d.avisos]
+        señaladas = len(numeros)
         if señaladas:
+            # Cada número es un enlace: en un guion largo, la marca puede quedar fuera de la vista.
+            enlaces = ", ".join(f"<a href='{n}'>{n}</a>" for n in numeros)
             color = estilo.color("aviso", self).name()
             self.resumen.setText(
                 f"<b>{total} diapositivas.</b> "
                 f"<span style='color:{color}'>{señaladas} con cifras o siglas que no aparecen "
-                "en el PDF (marcadas con ⚠).</span> "
+                f"en el PDF (⚠ {'diapositiva' if señaladas == 1 else 'diapositivas'} {enlaces}).</span> "
                 "Corrige lo que haga falta y monta cuando lo veas bien."
             )
         else:

@@ -21,7 +21,7 @@ El motor es **un paquete con una sola copia**, `app-macos/motor/` (medio centena
 ## PDF que viene de un PowerPoint
 
 La casilla **El PDF viene de un PowerPoint** (o `--desde-pptx`) copia cada página como una
-diapositiva, sin usar la API. Ver el apartado 8 bis del [manual](app-macos/MANUAL.md).
+diapositiva, sin usar la API. Ver el apartado 9 del [manual](app-macos/MANUAL.md).
 
 ## Medir las figuras
 

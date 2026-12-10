@@ -4,7 +4,7 @@ Motor de conversión PDF → PowerPoint.
 Es un paquete de módulos pequeños (`configuracion`, `datos`, `figuras_*`, `redaccion`,
 `lotes`, `constructor`…) y **la única copia**: la línea de órdenes de `pdf2pptxmulti/cli/`
 solo es un lanzador que lo importa desde aquí. `pdf_a_pptx.py` es la fachada que reúne
-todos los nombres; ver `docs/GUIA_APP_MACOS.md`, §9.
+todos los nombres; ver `docs/GUIA_APP_MACOS.md`, §11.
 """
 
 from __future__ import annotations
