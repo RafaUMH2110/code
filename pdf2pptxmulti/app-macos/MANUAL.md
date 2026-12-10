@@ -22,13 +22,14 @@ por dentro, en [`docs/GUIA_APP_MACOS.md`](docs/GUIA_APP_MACOS.md).
 6. [Una conversión, de principio a fin](#6-una-conversión-de-principio-a-fin)
 7. [Las herramientas](#7-las-herramientas)
 8. [Las plantillas](#8-las-plantillas)
-9. [Los tipos de diapositiva](#9-los-tipos-de-diapositiva)
-10. [Preferencias](#10-preferencias)
-11. [Los menús](#11-los-menús)
-12. [Atajos de teclado](#12-atajos-de-teclado)
-13. [Qué revisar antes de usar la presentación](#13-qué-revisar-antes-de-usar-la-presentación)
-14. [Problemas frecuentes](#14-problemas-frecuentes)
-15. [Dónde está cada cosa](#15-dónde-está-cada-cosa)
+9. [Si el PDF viene de un PowerPoint](#9-si-el-pdf-viene-de-un-powerpoint)
+10. [Los tipos de diapositiva](#10-los-tipos-de-diapositiva)
+11. [Preferencias](#11-preferencias)
+12. [Los menús](#12-los-menús)
+13. [Atajos de teclado](#13-atajos-de-teclado)
+14. [Qué revisar antes de usar la presentación](#14-qué-revisar-antes-de-usar-la-presentación)
+15. [Problemas frecuentes](#15-problemas-frecuentes)
+16. [Dónde está cada cosa](#16-dónde-está-cada-cosa)
 
 ---
 
@@ -60,7 +61,7 @@ convertir una carpeta entera de golpe.
 
 **Lo único que hay que tener claro**: el texto lo redacta un modelo de lenguaje.
 Acierta mucho, pero la responsabilidad de lo que proyectes en clase es tuya. El
-§13 dice qué revisar siempre.
+§14 dice qué revisar siempre.
 
 ---
 
@@ -330,7 +331,7 @@ El aviso solo avisa; el **tope de coste** (Preferencias → *Valores por defecto
 *Parar la conversión si pasa de*) **para** la conversión durante el trabajo: antes de
 cada llamada al modelo se mira lo gastado y, si llega al tope, se detiene con un
 mensaje («Parada por el tope de coste: llevas 2,00 $ y el tope es de 1,50 $»), sin
-escribir la presentación. Lo ya generado queda en la **caché** (§9): si subes o
+escribir la presentación. Lo ya generado queda en la **caché** (§7.9): si subes o
 quitas el tope y repites la conversión, sigue desde donde se quedó sin volver a
 pagar los lotes hechos. El margen es, como mucho, una llamada. Vale también para
 una cola de PDF (suma lo de todos) y en la línea de órdenes es `--tope-coste`.
@@ -406,7 +407,7 @@ LibreOffice se ven además las diapositivas reales
 7. **Convertir.** El registro va contando; la barra avanza por lotes.
 8. **Repasa el guion** en el panel que se abre: corrige lo marcado con ⚠, rehaz
    lo que no convenza, reordena, borra. Luego *Montar la presentación*.
-9. **Abre el `.pptx`** y revisa lo del §13 antes de usarlo.
+9. **Abre el `.pptx`** y revisa lo del §14 antes de usarlo.
 
 ---
 
@@ -452,8 +453,10 @@ El corazón de la aplicación. Se abre si marcas **Repasar el guion antes de
 montar**, en cuanto el guion está redactado y verificado, antes de montar nada.
 
 **A la izquierda**, la lista de diapositivas con una **miniatura** de su figura
-(un recuadro vacío si no lleva ninguna), su número, tipo, página y una
-marca **⚠** si la verificación encontró algo raro.
+(un recuadro vacío si no lleva ninguna), su número, tipo y página. Si la
+verificación encontró algo raro, la fila va en color de aviso y con **⚠** delante
+del número; arriba se dice cuáles son (pulsa el número para ir a ella) y el repaso
+se abre en la primera.
 
 **A la derecha**, todo lo editable de la diapositiva elegida:
 
@@ -722,7 +725,7 @@ Todas están comprobadas contra el mínimo de contraste de la WCAG. Las tres
 
 ---
 
-## 8 bis. Si el PDF viene de un PowerPoint
+## 9. Si el PDF viene de un PowerPoint
 
 Marca **El PDF viene de un PowerPoint** (grupo «PDF de entrada») y pulsa *Convertir*.
 Cada página pasa a ser **una diapositiva con el mismo contenido y colocación**:
@@ -746,7 +749,7 @@ La casilla no se recuerda al cerrar la aplicación ni vale para «Convertir una 
 
 ---
 
-## 9. Los tipos de diapositiva
+## 10. Los tipos de diapositiva
 
 | Tipo | Cuándo lo usa el modelo |
 |---|---|
@@ -776,7 +779,7 @@ tabla no llevan figura.
 
 ---
 
-## 10. Preferencias
+## 11. Preferencias
 
 `Cmd+,`. Cuatro pestañas:
 
@@ -837,7 +840,7 @@ escribes un identificador que no está en la tabla, el número sale marcado como
 
 ---
 
-## 11. Los menús
+## 12. Los menús
 
 ### Archivo
 
@@ -852,7 +855,7 @@ escribes un identificador que no está en la tabla, el número sale marcado como
 | Mostrar el resultado en el Finder | `Cmd+Shift+J` | La última presentación |
 | Historial de conversiones… | `Cmd+Shift+H` | §7.8 |
 | Borrar la caché… | | §7.9 |
-| Preferencias… | `Cmd+,` | §10 |
+| Preferencias… | `Cmd+,` | §11 |
 | Salir | `Cmd+Q` | |
 
 ### Edición
@@ -897,7 +900,7 @@ sin visor externo. A la izquierda está el índice; arriba, **← Atrás**, el b
 recuerda. Se puede dejar abierta mientras trabajas. Los enlaces a una web se abren
 en el navegador.
 
-## 12. Atajos de teclado
+## 13. Atajos de teclado
 
 | Atajo | Qué hace |
 |---|---|
@@ -926,7 +929,7 @@ tabulador recorre la columna izquierda de arriba abajo, luego la derecha y por
 
 ---
 
-## 13. Qué revisar antes de usar la presentación
+## 14. Qué revisar antes de usar la presentación
 
 El texto lo ha redactado un modelo de lenguaje. Acierta mucho, pero los fallos
 que más molestan son los silenciosos. El programa ya te ayuda con dos —vuelve a
@@ -950,7 +953,7 @@ tal no está escrito. Lo que significa es *mira aquí*.
 
 ---
 
-## 14. Problemas frecuentes
+## 15. Problemas frecuentes
 
 **«No encuentro ninguna clave de API».**
 No hay clave en el llavero, ni en el entorno, ni en un `.env`. Ponla en
@@ -1006,17 +1009,17 @@ pagada. Si te pasa con una app vieja, el guion en JSON está guardado;
 
 **Quiero pasarle la app a otro profesor.**
 Al construirla quedan también un `dist/PDF2PPTXMulti.zip` listo para copiar y un
-`dist/PDF2PPTXMulti.dmg` para instalarla arrastrándola a *Aplicaciones* (§11 bis de
+`dist/PDF2PPTXMulti.dmg` para instalarla arrastrándola a *Aplicaciones* (§8 de
 `MANUAL_VSCODE.md`). Dentro de la app van **todas las plantillas y perfiles que tengas ahora**, no solo los
 que vienen con el programa: en el otro Mac tu carpeta de plantillas no existe,
 así que la app usa las que lleva dentro. En ese Mac, la primera vez hay que
 abrirla con **clic derecho → Abrir** y confirmar: macOS bloquea con doble clic
 cualquier app que no venga notarizada por Apple. Si quieres que se abra con
 doble clic, hace falta cuenta de desarrollador; está en `MANUAL_VSCODE.md`,
-apartado 11 bis.
+apartado 8.
 
 **¿Qué versión estoy ejecutando?**
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.3.0`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.3.1`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.
@@ -1047,7 +1050,7 @@ claves de API ni tu carpeta personal), listo para pegar en un correo. Con eso y
 
 ---
 
-## 15. Dónde está cada cosa
+## 16. Dónde está cada cosa
 
 | Qué | Dónde |
 |---|---|

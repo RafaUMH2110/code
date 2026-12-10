@@ -8,6 +8,7 @@ simular truncados, límites de peticiones y rechazos.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import os
@@ -3385,6 +3386,23 @@ def prueba_figuras_del_modelo() -> None:
     constructor = app.ConstructorPptx(cfg)
     constructor.construir(app.Guion(titulo="t", diapositivas=pocas))
     comprobar(constructor.figuras_puestas == 3, f"y no se queda ninguna fuera ({constructor.figuras_puestas})")
+
+    # Dos huérfanas sin rótulo en la misma página: «(figura)» no se encadena.
+    reparto = sys.modules[app.colocar_huerfanas.__module__]
+    de_verdad = reparto.figuras_numeradas
+    reparto.figuras_numeradas = lambda *a: {
+        clave: dataclasses.replace(figura, rotulo="") for clave, figura in de_verdad(*a).items()
+    }
+    largo = "Un título bastante largo para comprobar que el sufijo cabe entero"
+    try:
+        for original in ("Sola", largo):
+            sin_hueco = app.convertir_diapositivas([{"titulo": original, "pagina": 1, "tipo": "seccion"}])
+            app.colocar_huerfanas(sin_hueco, cfg, [(1, 1)])
+            titulos = [d.titulo for d in sin_hueco[1:]]
+            comprobar(titulos == [f"{original[:58]} (figura)", f"{original[:58]} (figura) 2"],
+                      f"cada figura añadida lleva un solo «(figura)» ({titulos})")
+    finally:
+        reparto.figuras_numeradas = de_verdad
 
 
 def prueba_varias_figuras() -> None:

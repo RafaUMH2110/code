@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import unquote
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QEvent, QModelIndex, QObject, QPersistentModelIndex, QSize, Qt, QUrl
 from PySide6.QtGui import (
     QDesktopServices,
     QFont,
@@ -32,6 +32,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QSplitter,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTextBrowser,
     QTreeWidget,
     QTreeWidgetItem,
@@ -47,6 +49,31 @@ def ancla(titulo: str) -> str:
     """El nombre de un apartado como lo forma GitHub: «2.1 Qué hace» → «21-qué-hace»."""
     limpio = re.sub(r"[^\w\- ]", "", titulo.strip().lower())
     return limpio.replace(" ", "-")
+
+
+class _TitulosEnVariasLineas(QStyledItemDelegate):
+    """
+    Da a cada título del índice el alto que necesita al ancho que haya.
+
+    `setWordWrap` solo no basta: Qt calcula el alto como si fuera una línea y
+    corta el resto con «…».
+    """
+
+    def __init__(self, arbol: QTreeWidget) -> None:
+        super().__init__(arbol)
+        self.arbol = arbol
+
+    def sizeHint(
+        self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex
+    ) -> QSize:
+        sangrias, padre = 1, index.parent()
+        while padre.isValid():
+            sangrias, padre = sangrias + 1, padre.parent()
+        ancho = max(80, self.arbol.viewport().width() - sangrias * self.arbol.indentation())
+        caja = option.fontMetrics.boundingRect(
+            0, 0, ancho - 12, 10_000, Qt.TextFlag.TextWordWrap, str(index.data())
+        )
+        return QSize(ancho, caja.height() + 8)
 
 
 class VisorAyuda(QDialog):
@@ -82,6 +109,12 @@ class VisorAyuda(QDialog):
 
         self.indice = QTreeWidget()
         self.indice.setHeaderHidden(True)
+        # Los títulos largos pasan de línea en vez de quedarse cortados con «…».
+        self.indice.setWordWrap(True)
+        self.indice.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.indice.setUniformRowHeights(False)
+        self.indice.setItemDelegate(_TitulosEnVariasLineas(self.indice))
+        self.indice.viewport().installEventFilter(self)  # al cambiar de ancho, otro alto
         self.indice.setAccessibleName("Índice del manual")
         self.indice.itemClicked.connect(lambda item, _columna: self._ir_desde_indice(item))
         self.indice.itemActivated.connect(lambda item, _columna: self._ir_desde_indice(item))
@@ -96,7 +129,7 @@ class VisorAyuda(QDialog):
         division.addWidget(self.texto)
         division.setStretchFactor(1, 1)
         division.setChildrenCollapsible(False)
-        division.setSizes([280, 720])
+        division.setSizes([320, 700])
         caja.addWidget(division, 1)
 
         QShortcut(QKeySequence.StandardKey.Find, self, self._enfocar_busqueda)
@@ -108,6 +141,11 @@ class VisorAyuda(QDialog):
         if pantalla is not None:
             zona = pantalla.availableGeometry()
             self.resize(min(1050, zona.width() - 60), min(850, zona.height() - 60))
+
+    def eventFilter(self, objeto: QObject, evento: QEvent) -> bool:
+        if evento.type() == QEvent.Type.Resize and objeto is self.indice.viewport():
+            self.indice.scheduleDelayedItemsLayout()
+        return super().eventFilter(objeto, evento)
 
     @staticmethod
     def _boton(texto: str, ayuda: str, accion) -> QPushButton:

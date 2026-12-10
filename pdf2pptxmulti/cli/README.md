@@ -106,7 +106,7 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--publico` | `alumnado universitario` | A quién va dirigida (cambia el nivel de detalle) |
 | `--tono` | `docente, claro y concreto` | Cómo se redacta |
 | `--sin-notas` / `--sin-indice` / `--sin-cierre` | — | Quitan esas partes |
-| `--figuras` | no | Lleva la figura de la página de origen a la diapositiva (ver §4 bis) |
+| `--figuras` | no | Lleva la figura de la página de origen a la diapositiva (ver §7) |
 | `--figuras-vectoriales` | no | Implica `--figuras`. Los esquemas vectoriales van además como SVG (con la imagen de alternativa); necesita PyMuPDF |
 | `--figuras-hueco` | no | En vez de la imagen, deja un marco con su forma para pegarla a mano |
 | `--perfil` | — | Perfil de redacción guardado (público, tono, instrucciones adicionales) |
@@ -162,7 +162,7 @@ corresponde `--effort`. El script lo respeta:
 
 ---
 
-## 3 bis. Varias claves de API
+## 4. Varias claves de API
 
 Si tienes más de una cuenta —la del departamento y la personal, una por
 proyecto, una de pruebas con poco saldo— puedes tenerlas todas en el entorno y
@@ -187,7 +187,7 @@ A `--clave` le vale el nombre completo, un sufijo cómodo (`UMH`) o cualquier
 trozo del nombre (`personal`). Las claves **nunca se escriben enteras** en
 pantalla ni en el registro: se muestran solo por su nombre.
 
-## 3 ter. Perfiles de redacción, coste y límites
+## 5. Perfiles de redacción, coste y límites
 
 **Perfiles.** El público, el tono y las instrucciones adicionales se repiten clase tras
 clase. Se guardan con un nombre y se reutilizan:
@@ -243,7 +243,7 @@ tokens, de claude.com/pricing); si cambian, se corrigen ahí y se actualiza
 salida de cada modelo lo dice la propia API (`/v1/models`), así que
 `--max-tokens` se ajusta solo si se pide más de lo que el modelo admite.
 
-## 4. Plantillas
+## 6. Plantillas
 
 Una plantilla es un **JSON con el aspecto**: colores, tipografías, tamaños, márgenes, si la
 portada es oscura, si hay etiqueta de sección sobre el título, si cada diapositiva termina
@@ -288,7 +288,7 @@ logotipo en el patrón, por ejemplo) y se borran sus diapositivas.
 
 ---
 
-## 4 bis. Figuras del PDF (`--figuras`)
+## 7. Figuras del PDF (`--figuras`)
 
 Con `--figuras`, cada diapositiva busca una figura en **su** página de origen (la que
 anotó el modelo en el guion) y la lleva a la derecha del texto.
@@ -348,7 +348,7 @@ concreta puede llevar la suya en `Diapositiva.figura`. Las tres cosas se
 identifican por la huella visual de la figura, no por su posición, así que
 siguen valiendo si se vuelve a analizar el PDF.
 
-## 4 ter. Qué revisa el script, y qué arregla solo
+## 8. Qué revisa el script, y qué arregla solo
 
 Un guion puede salir mal de formas que no dan error: el modelo se salta cuatro
 páginas, o escribe una cifra que no está en el PDF. Antes de montar el .pptx se
@@ -384,7 +384,7 @@ distinguir mayúsculas, para no llenar la pantalla de avisos inocuos.
 en todas las diapositivas y deja de informar) y notas del ponente vacías
 habiéndolas pedido.
 
-## 4 quater. Bloques temáticos decididos de antemano (`--bloques`)
+## 9. Bloques temáticos decididos de antemano (`--bloques`)
 
 El modelo decide lote a lote dónde empieza un tema, y en un documento largo eso
 sale de dos maneras malas: diez bloques distintos, o uno solo repetido como
@@ -417,7 +417,7 @@ no la lista entera. Y al terminar, la revisión avisa de dos cosas que antes
 pasaban desapercibidas: secciones con un título que no estaba en la lista, y
 bloques que no han llegado a abrirse.
 
-## 4 quinquies. Rehacer una diapositiva suelta (`--rehacer`)
+## 10. Rehacer una diapositiva suelta (`--rehacer`)
 
 Cuando una diapositiva no convence, repetir la conversión entera es caro y
 cambia todo lo demás. `--rehacer` pide otra versión de esa sola, sobre un guion
@@ -447,7 +447,7 @@ que vuelve encaja mal con lo que tiene al lado o repite lo de la anterior. Lo
 que se decidió a mano —su bloque, su página, si lleva figura y cuál— no lo
 cambia el modelo.
 
-## 4 sexies. Preguntas de repaso (`--preguntas`)
+## 11. Preguntas de repaso (`--preguntas`)
 
 Tres o cuatro preguntas por bloque, generadas **del guion ya escrito**, no del
 PDF. Es la diferencia que importa: así no sale una pregunta sobre algo que
@@ -479,7 +479,7 @@ sin convertir nada.
 Las preguntas se guardan también en el JSON del guion, así que sobreviven a
 `--guion-salida` / `--desde-guion`.
 
-## 4 septies. Historial de conversiones (`--historial`)
+## 12. Historial de conversiones (`--historial`)
 
 Una línea por conversión, en `historial.jsonl` junto a las plantillas. Al cabo
 de un cuatrimestre lo que se quiere saber es sencillo:
@@ -504,7 +504,7 @@ perder el resto. Se guardan los 2.000 apuntes más recientes.
 `--sin-historial` no anota esta conversión; `--borrar-historial` lo vacía. En la
 app, **Archivo → Historial de conversiones…** (`Ctrl+Shift+H`).
 
-## 4 octies. Poner tu propia figura, o recortarla (`--figura`)
+## 13. Poner tu propia figura, o recortarla (`--figura`)
 
 La detección acierta casi siempre, pero hay dos casos que no puede resolver y
 que son justamente los que más molestan: la figura que tienes en mejor calidad
@@ -532,7 +532,7 @@ Las dos cosas viajan en el JSON del guion (`figura_propia` y `recorte` de cada
 diapositiva), así que se pueden escribir a mano y sobreviven a
 `--guion-salida` / `--desde-guion`.
 
-## 4 nonies. Un guion, varias salidas (`--guion-de-clase`, `--resumen`)
+## 14. Un guion, varias salidas (`--guion-de-clase`, `--resumen`)
 
 La conversión ya ha pagado lo caro —entender el PDF y redactar—; sacar de ahí
 dos documentos más no cuesta ni una llamada. Son dos, con públicos distintos:
@@ -550,7 +550,7 @@ Los dos salen junto al `.pptx`. El resumen es Markdown corriente: se sube tal
 cual a isa.umh.es o a GitHub Pages sin convertir nada. En la app, la fila
 **Además** del apartado Contenido.
 
-## 4 decies. Convertir una carpeta entera
+## 15. Convertir una carpeta entera
 
 Preparar una asignatura no es convertir un PDF, son diez. Si la entrada es una
 carpeta, se convierten todos los que haya dentro, con los mismos parámetros:
@@ -589,7 +589,7 @@ uno sale con su nombre. En la app, **Archivo → Convertir una carpeta…**
 (`Ctrl+Shift+F`), que además enseña el estado de cada fichero y tiene un botón
 para repetir solo los que fallaron.
 
-## 4 undecies. Reanudar lo interrumpido, y no pagar dos veces lo mismo
+## 16. Reanudar lo interrumpido, y no pagar dos veces lo mismo
 
 Las llamadas son lo caro, y son deterministas respecto a lo que se les pide: el
 mismo PDF con los mismos parámetros produce el mismo trabajo. Guardarlo arregla
@@ -617,7 +617,7 @@ La caché vive en `cache/` junto a las plantillas, guarda las 60 conversiones
 más recientes y se vacía con `--limpiar-cache` o desde **Archivo → Vaciar la
 caché…**. Para no usarla en una conversión concreta, `--sin-cache`.
 
-## 4 duodecies. Modo lote: la mitad de precio (`--modo-lote`)
+## 17. Modo lote: la mitad de precio (`--modo-lote`)
 
 Convertir una asignatura entera no suele correr prisa. La Batch API cobra **la
 mitad** a cambio de no responder al momento: se manda todo junto y se recoge
@@ -657,7 +657,7 @@ y ninguno pierde el contexto de los suyos.
 En la app, la casilla **«Enviar por lotes»** de la ventana de convertir una
 carpeta.
 
-## 4 terdecies. Editor de plantillas
+## 18. Editor de plantillas
 
 Cambiar el azul de una plantilla obligaba a abrir su JSON, acertar con el nombre
 de la clave y volver a convertir para ver el resultado. **Plantillas → Editar la
@@ -681,7 +681,7 @@ Las plantillas **incorporadas no se sobrescriben**: editarlas y guardarlas con
 otro nombre crea una tuya. Las que has hecho tú sí se sustituyen, preguntando
 antes.
 
-## 5. Cómo funciona por dentro
+## 19. Cómo funciona por dentro
 
 1. **Análisis del PDF.** Páginas, tamaño y texto extraíble (muestreando 10 páginas, no el
    documento entero). Si hay menos de ~180 caracteres por página se considera escaneado.
@@ -720,9 +720,9 @@ antes.
 
 ---
 
-## 6. Personalizar el resultado
+## 20. Personalizar el resultado
 
-Lo visual va en la plantilla (sección 4). En el bloque de configuración del script quedan:
+Lo visual va en la plantilla (sección 6). En el bloque de configuración del script quedan:
 
 - **Autoría del pie** (`AUTORIA`): nombre, departamento, correo y la leyenda
   «Generado con IA · Revisado por el autor», que aparece en la portada y en el cierre.
@@ -739,7 +739,7 @@ Lo visual va en la plantilla (sección 4). En el bloque de configuración del sc
 
 ---
 
-## 7. Limitaciones
+## 21. Limitaciones
 
 - **Revisa siempre el resultado.** Lo redacta un modelo de lenguaje: acierta mucho, pero los
   errores molestos son los silenciosos (una cifra mal copiada, un matiz invertido). Por eso
@@ -752,7 +752,7 @@ Lo visual va en la plantilla (sección 4). En el bloque de configuración del sc
   el modo `texto`. Al terminar se muestran los tokens de la sesión; para pasarlos a euros,
   mira el precio por millón de tokens de tu modelo.
 
-## 8. Estado de verificación
+## 22. Estado de verificación
 
 Probado de punta a punta con un cliente de API simulado (sin llamadas reales): conversión
 completa por lotes, modo texto y modo documento, rango de páginas, PDF escaneado, reintentos
