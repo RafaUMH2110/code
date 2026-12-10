@@ -400,6 +400,61 @@ def _revisar_pantallas_pequenas() -> None:
 _revisar_pantallas_pequenas()
 
 
+def _revisar_apertura() -> None:
+    """La primera vez: centrada, dentro de la pantalla y con las dos columnas."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtTest import QTest
+
+    import ajustes as aj_
+    import ventana as modulo
+    from ventana_ajuste import ALTO_TITULO, geometria_inicial
+
+    print("\n9 ter) Tamaño y posición al abrir por primera vez")
+    zona = geometria_inicial(QRect(0, 25, 2560, 1415), 1500, 1000)
+    comprobar((zona.x(), zona.width(), zona.height()) == (530, 1500, 1000), f"centrada ({zona})")
+    comprobar(zona.y() - 25 == (1415 - 1000 - ALTO_TITULO) // 2, "también en vertical, bajo la barra de menús")
+    zona = geometria_inicial(QRect(0, 25, 1440, 875), 1500, 1100)
+    comprobar((zona.x(), zona.y(), zona.width(), zona.height()) == (0, 25, 1440, 875 - ALTO_TITULO),
+              f"en una pantalla pequeña ocupa lo que hay, sin salirse ({zona})")
+
+    # En macOS el panel derecho pide mucho más que aquí: se simula para que no se cuele.
+    app = QApplication.instance() or QApplication([])
+    clase = next(c for c in modulo.Ventana.__mro__ if "_panel_trabajo" in c.__dict__)
+    original = clase.__dict__["_panel_trabajo"]
+    pantalla_real = modulo.QApplication.primaryScreen
+
+    def panel_ancho(self):
+        panel = original(self)
+        panel.setMinimumWidth(490)
+        return panel
+
+    class Pantalla:
+        def availableGeometry(self):  # noqa: N802 (nombre de Qt)
+            return QRect(0, 25, 2560, 1415)
+
+    try:
+        clase._panel_trabajo = panel_ancho
+        modulo.QApplication.primaryScreen = staticmethod(lambda: Pantalla())
+        ajustes = aj_.Ajustes()
+        ajustes.restablecer()
+        ventana = modulo.Ventana(ajustes, APP)
+        ventana.show()
+        QTest.qWait(450)
+        app.processEvents()
+        comprobar(not ventana._una_columna,
+                  f"con el panel ancho se abre en dos columnas ({ventana.width()} px, {ventana.division.sizes()})")
+        centro = ventana.x() + ventana.width() // 2
+        comprobar(abs(centro - 1280) <= 2, f"y centrada ({ventana.x()}, {ventana.y()})")
+        ventana.close()
+    finally:
+        clase._panel_trabajo = original
+        modulo.QApplication.primaryScreen = pantalla_real
+        aj_.Ajustes().restablecer()
+
+
+_revisar_apertura()
+
+
 # ── 10. Los parámetros se quedan guardados entre sesiones ──────────────────
 print("\n10) Persistencia de los parámetros")
 
@@ -3084,11 +3139,11 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.1.2", "1.2.0")
+    dialogo = construir_acerca_de(v, "1.1.3", "1.2.0")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXGraph 1.1.2" in textos, "el título del diálogo es PDF2PPTXGraph")
+    comprobar("PDF2PPTXGraph 1.1.3" in textos, "el título del diálogo es PDF2PPTXGraph")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
     comprobar("motor 1.2.0" in textos and "Python" in textos, "y de qué copia se trata")
