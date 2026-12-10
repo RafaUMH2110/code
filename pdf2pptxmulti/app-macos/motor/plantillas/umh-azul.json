@@ -1,0 +1,52 @@
+{
+  "nombre": "umh-azul",
+  "descripcion": "Azul marino UMH: portada y cierre oscuros, etiqueta de sección y banda de remate",
+  "diapositiva": {
+    "ancho_pulgadas": 13.333,
+    "alto_pulgadas": 7.5,
+    "margen": 0.6
+  },
+  "colores": {
+    "principal": "0B2545",
+    "acento": "1F5FA8",
+    "acento_claro": "6CA0DA",
+    "sobre_oscuro": "8DB8E8",
+    "texto_sobre_oscuro": "DCE9F7",
+    "tarjeta_oscura": "13315C",
+    "tarjeta": "F5F8FC",
+    "banda": "EAF2FB",
+    "texto": "1B2A3A",
+    "texto_suave": "5B6B7C",
+    "fondo": "FFFFFF"
+  },
+  "tipografia": {
+    "titulos": "Calibri",
+    "cuerpo": "Calibri"
+  },
+  "tamanos": {
+    "titulo_portada": 44,
+    "subtitulo_portada": 24,
+    "kicker": 11,
+    "titulo": 32,
+    "subtitulo": 15,
+    "cuerpo": 19,
+    "cuerpo_minimo": 13,
+    "cita": 26,
+    "banda": 15,
+    "pie": 10
+  },
+  "estilo": {
+    "portada_oscura": true,
+    "cierre_oscuro": true,
+    "kicker": true,
+    "filete": false,
+    "banda_remate": true,
+    "tarjetas_columnas": true,
+    "encabezado_columna": "solido",
+    "numero_diapositiva": true,
+    "vinetas": ["▪", "–", "·"]
+  },
+  "pie": "{titulo} · {asignatura}",
+  "asignatura": "Automatización y Robotización de la Producción",
+  "base_pptx": null
+}

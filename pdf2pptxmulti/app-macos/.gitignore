@@ -1,0 +1,8 @@
+# Generado por construir_app.sh (PyInstaller); no se versiona.
+build/
+dist/
+*.spec
+recursos/icono.iconset/
+
+# Salidas de prueba
+/pruebas_salida/

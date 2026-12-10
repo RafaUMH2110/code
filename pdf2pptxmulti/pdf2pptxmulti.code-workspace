@@ -1,0 +1,25 @@
+{
+  // Workspace multi-raíz de PDF2PPTXMulti: abre la app de macOS, la línea de órdenes,
+  // las pruebas y la app de Linux a la vez. Cada carpeta conserva su propio .vscode/
+  // (intérprete, depuración, tareas), que se aplica con ${workspaceFolder}.
+  //
+  //  · Ábrelo con: File → Open Workspace from File… → pdf2pptxmulti.code-workspace
+  //  · El intérprete es el .venv de app-macos; crea ese entorno antes (ver MANUAL_VSCODE.md).
+  "folders": [
+    { "name": "macOS · PDF2PPTXMulti", "path": "app-macos" },
+    { "name": "PDF2PPTXMulti (línea de órdenes)", "path": "cli" },
+    { "name": "PDF2PPTXMulti (pruebas)", "path": "pruebas" },
+    { "name": "Linux · PDF2PPTXMulti", "path": "app-linux" }
+  ],
+  "settings": {
+    "files.exclude": { "**/.DS_Store": true, "**/__pycache__": true, "**/.ruff_cache": true, "**/.mypy_cache": true },
+    "search.exclude": { "**/.venv*": true, "**/build": true, "**/dist": true, "**/salidas": true },
+    "files.watcherExclude": { "**/.venv*/**": true, "**/build/**": true, "**/dist/**": true },
+    "python.defaultInterpreterPath": "${workspaceFolder:macOS · PDF2PPTXMulti}/.venv/bin/python3",
+    "python.terminal.activateEnvironment": true,
+    "[python]": { "editor.defaultFormatter": "charliermarsh.ruff" }
+  },
+  "extensions": {
+    "recommendations": ["ms-python.python", "ms-python.debugpy", "charliermarsh.ruff"]
+  }
+}

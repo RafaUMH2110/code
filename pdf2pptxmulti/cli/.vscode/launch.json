@@ -1,0 +1,111 @@
+{
+  // Configuraciones de ejecución y depuración (tecla F5).
+  // La primera es la que sale por defecto: pregunta todo por consola.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "1 · PDF → PPTX (preguntar por consola)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/pdf_a_pptx.py",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true
+    },
+    {
+      "name": "2 · PDF → PPTX (el PDF abierto en el editor)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/pdf_a_pptx.py",
+      "args": ["${file}"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "3 · PDF → PPTX (escribir la ruta y las opciones)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/pdf_a_pptx.py",
+      "args": [
+        "${input:rutaPdf}",
+        "--modelo",
+        "${input:modelo}",
+        "--effort",
+        "${input:effort}",
+        "--max-diapositivas",
+        "${input:maxDiapositivas}"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "4 · Solo el guion en JSON (para revisarlo antes)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/pdf_a_pptx.py",
+      "args": ["${input:rutaPdf}", "--guion-salida", "guion.json"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "5 · Construir el PPTX desde guion.json (sin API)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/pdf_a_pptx.py",
+      "args": ["--desde-guion", "guion.json"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "6 · Ver los modelos disponibles",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/pdf_a_pptx.py",
+      "args": ["--listar-modelos"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "rutaPdf",
+      "type": "promptString",
+      "description": "Ruta del PDF a convertir",
+      "default": "apunte.pdf"
+    },
+    {
+      "id": "modelo",
+      "type": "pickString",
+      "description": "Modelo (Claude, GPT o Gemini)",
+      "default": "claude-sonnet-5-5",
+      "options": [
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-sonnet-5-5",
+        "claude-sonnet-5",
+        "claude-haiku-5-5",
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
+        "gpt-6.1-terra",
+        "gpt-6-luna",
+        "gemini-4-carbon",
+        "gemini-4-neon",
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite"
+      ]
+    },
+    {
+      "id": "effort",
+      "type": "pickString",
+      "description": "Esfuerzo del modelo (auto = el propuesto para él)",
+      "default": "auto",
+      "options": ["auto", "none", "minimal", "low", "medium", "high", "xhigh", "max", "modelo"]
+    },
+    {
+      "id": "maxDiapositivas",
+      "type": "promptString",
+      "description": "Número máximo de diapositivas",
+      "default": "30"
+    }
+  ]
+}
