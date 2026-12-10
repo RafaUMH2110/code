@@ -113,6 +113,8 @@ class AccionesMixin:
         except ErrorDeUso as exc:
             self._info_pdf = None
             self._pintar_info_pdf(f"⚠ {exc}", "error")
+            if "contraseña" in str(exc).lower():
+                self.abrir_seccion("entrada")
             self._actualizar_prevision()
             self._actualizar_boton_galeria()
             return
@@ -147,6 +149,9 @@ class AccionesMixin:
             self._form_modelo.setRowVisible(campo, abierto and solo_si.get(campo, True))
         self.boton_avanzado.setText(("▾ " if abierto else "▸ ") + "Avanzado")
         self.resumen_avanzado.setVisible(not abierto)
+        if hasattr(self, "area_parametros"):  # cambia lo que ocupa: se ajusta de nuevo
+            self._nivel_compacto = None
+            self._programar_ajuste()
         if self.boton_avanzado.isChecked() != abierto:
             self.boton_avanzado.setChecked(abierto)
         self._equilibrar_columnas()

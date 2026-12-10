@@ -139,6 +139,9 @@ class AccionesMixin:
             self._form_modelo.setRowVisible(campo, abierto)
         self.boton_avanzado.setText(("▾ " if abierto else "▸ ") + "Avanzado")
         self.resumen_avanzado.setVisible(not abierto)
+        if hasattr(self, "area_parametros"):  # cambia lo que ocupa: se ajusta de nuevo
+            self._nivel_compacto = None
+            self._programar_ajuste()
         if self.boton_avanzado.isChecked() != abierto:
             self.boton_avanzado.setChecked(abierto)
         self._actualizar_resumen_avanzado()

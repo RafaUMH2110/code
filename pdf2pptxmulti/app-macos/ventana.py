@@ -13,6 +13,7 @@ escriben aquí: salen de `estilo.py`, que los adapta al tema claro u oscuro.
 vive en mezclas (`ventana_*.py`), cada una con una responsabilidad:
 
 - `ventana_formulario` · construye los paneles y la columna de trabajo
+- `ventana_secciones`  · lo que va plegado y su resumen
 - `ventana_menus`      · la barra de menús
 - `ventana_valores`    · guardar y cargar el formulario, color, plantillas
 - `ventana_perfiles`   · perfiles de redacción, claves de API, idioma
@@ -56,6 +57,7 @@ from ventana_menus import MenusMixin
 from ventana_modelo import ModeloMixin
 from ventana_perfiles import PerfilesMixin
 from ventana_prevision import PrevisionMixin
+from ventana_secciones import SeccionesMixin
 from ventana_valores import ValoresMixin
 
 
@@ -67,6 +69,7 @@ class Ventana(
     PerfilesMixin,
     AccionesMixin,
     AjusteMixin,
+    SeccionesMixin,
     PrevisionMixin,
     ConversionMixin,
     ColaMixin,
@@ -74,6 +77,9 @@ class Ventana(
     QMainWindow,
 ):
     """Ventana única de la app."""
+
+    #: Alto con el que se abre aunque el formulario plegado pida menos.
+    ALTO_MINIMO_INICIAL = 680
 
     def __init__(self, ajustes: aj.Ajustes, carpeta_app: Path) -> None:
         super().__init__()
@@ -126,6 +132,7 @@ class Ventana(
         self.recargar_perfiles()
         self.recargar_claves()
         self._actualizar_limite_modelo()
+        self._conectar_resumenes()
         self._restaurar_geometria()
         self._poner_estado("Listo", "atenuado")
         self._cargando = False
@@ -139,7 +146,7 @@ class Ventana(
         así que la ventana nunca se abre cortando contenido.
         """
         aconsejado = self.sizeHint()
-        self.setMinimumSize(min(aconsejado.width(), 1040), min(aconsejado.height(), 700))
+        self.setMinimumSize(min(aconsejado.width(), 1040), min(aconsejado.height(), 600))
         guardada = self.ajustes.leer_geometria()
         if guardada and self.restoreGeometry(guardada):
             pantalla = self.screen() or QApplication.primaryScreen()
@@ -196,7 +203,7 @@ class Ventana(
         contenido.layout().activate()
         pide = max(formulario.height(), contenido.minimumSizeHint().height(), contenido.height())
         alto = pide + 85
-        return (ancho, max(820, min(alto, 1400)))
+        return (ancho, max(self.ALTO_MINIMO_INICIAL, min(alto, 1400)))
 
     def dragEnterEvent(self, evento) -> None:  # noqa: N802 - nombre de Qt
         if evento.mimeData().hasUrls() and any(

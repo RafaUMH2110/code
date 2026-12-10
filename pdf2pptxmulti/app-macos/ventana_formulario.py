@@ -280,9 +280,15 @@ class FormularioMixin:
     def eventFilter(self, objeto, evento):  # noqa: N802 (nombre de Qt)
         area = getattr(self, "area_parametros", None)
         if area is not None and objeto is area.viewport() and evento.type() == QEvent.Type.Resize:
-            self._repartir_columnas(evento.size().width() < self.ANCHO_DOS_COLUMNAS)
+            # Sin contar la barra: al ir y venir, alternaría una y dos columnas sin fin.
+            self._repartir_columnas(area.maximumViewportSize().width() < self.ANCHO_DOS_COLUMNAS)
             self._programar_ajuste()
         return super().eventFilter(objeto, evento)
+
+    def _ver_ecuaciones(self, formulario: QFormLayout, marcada: bool) -> None:
+        formulario.setRowVisible(self.casilla_ecuaciones, marcada)
+        self._nivel_compacto = None
+        self._programar_ajuste()
 
     def _grupo_entrada(self) -> QGroupBox:
         grupo = QGroupBox("PDF de entrada")
@@ -341,6 +347,13 @@ class FormularioMixin:
         )
         self.casilla_ecuaciones.setEnabled(False)
         formulario.addRow(self.casilla_ecuaciones)
+        # Solo tiene sentido al copiar un PowerPoint: fuera de ahí ni se enseña.
+        formulario.setRowVisible(self.casilla_ecuaciones, False)
+        self.casilla_desde_pptx.toggled.connect(
+            lambda marcada: self._ver_ecuaciones(formulario, marcada)
+        )
+        self._seccion(formulario, "entrada", "Páginas y contraseña",
+                      (self.campo_paginas, self.campo_contrasena), self._resumen_paginas)
 
         grupo.setLayout(formulario)
         return grupo
@@ -373,7 +386,10 @@ class FormularioMixin:
             "sin volver a llamar a la API (Archivo → Construir desde un guion…)"
         )
         formulario.addRow(self.casilla_guion)
-        formulario.addRow(self._ayuda("Nunca se sobrescribe: si el nombre ya existe, se añade «-1»."))
+        nota = self._ayuda("Nunca se sobrescribe: si el nombre ya existe, se añade «-1».")
+        formulario.addRow(nota)
+        self._seccion(formulario, "salida", "Nombre y guion",
+                      (self.campo_nombre, self.casilla_guion, nota), self._resumen_salida)
 
         grupo.setLayout(formulario)
         return grupo
@@ -409,7 +425,8 @@ class FormularioMixin:
         caja.addWidget(self.boton_color)
         caja.addStretch(1)
         formulario.addRow("Color:", fila)
-        formulario.addRow(self._ayuda("Sin marcar, manda el color de la plantilla."))
+        nota = self._ayuda("Sin marcar, manda el color de la plantilla.")
+        formulario.addRow(nota)
 
         self.vista_plantilla = VistaPlantilla()
         formulario.addRow(self.vista_plantilla)
@@ -417,6 +434,8 @@ class FormularioMixin:
         estilo.atenuar(self.descripcion_plantilla)
         formulario.addRow(self.descripcion_plantilla)
         self.combo_plantilla.currentTextChanged.connect(self._refrescar_vista_plantilla)
+        self._seccion(formulario, "diseno", "Color y vista previa",
+                      (fila, nota, self.vista_plantilla, self.descripcion_plantilla), self._resumen_color)
 
         grupo.setLayout(formulario)
         return grupo
@@ -523,6 +542,8 @@ class FormularioMixin:
         )
         textos.addRow("Instrucciones adicionales:", self.campo_instrucciones)
         formulario.addRow(textos)
+        self._seccion(formulario, "contenido", "Público, tono e instrucciones",
+                      (textos,), self._resumen_textos)
 
         # Perfiles: público, tono e instrucciones guardados juntos para reutilizarlos.
         self.combo_perfil = QComboBox()
@@ -579,7 +600,6 @@ class FormularioMixin:
         fila_preguntas.addWidget(self.combo_preguntas, 1)
         caja_preguntas = QWidget()
         caja_preguntas.setLayout(fila_preguntas)
-        formulario.addRow("Repaso:", caja_preguntas)
 
         self.casilla_guion_clase = QCheckBox("Guion de clase")
         self.casilla_guion_clase.setToolTip(
@@ -665,6 +685,9 @@ class FormularioMixin:
         sangria_fila.addSpacing(22)
         sangria_fila.addLayout(sangria)
         formulario.addRow(sangria_fila)
+        formulario.addRow("Repaso:", caja_preguntas)
+        self._seccion(formulario, "estructura", "Repaso y opciones de figuras",
+                      (sangria_fila, caja_preguntas), self._resumen_extras)
 
         grupo_estructura.setLayout(formulario)
         return grupo, grupo_estructura

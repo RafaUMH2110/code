@@ -129,6 +129,22 @@ La ventana tiene dos columnas:
 
 Puedes mover la división entre las dos arrastrándola.
 
+**Lo que se toca poco va plegado**, para que la ventana no necesite todo el alto
+de la pantalla. Pulsa en el título con ▸ para verlo:
+
+| Panel | Se despliega | Contiene |
+|---|---|---|
+| PDF de entrada | **Páginas y contraseña** | Páginas, Contraseña (se abre sola si el PDF la pide) |
+| Diseño | **Color y vista previa** | Color principal y la miniatura de la plantilla |
+| Estructura y extras | **Repaso y opciones de figuras** | Hueco, SVG y preguntas de repaso |
+| Modelo | **Avanzado** | Esfuerzo, parámetros del proveedor, tokens, lotes |
+| Contenido | **Público, tono e instrucciones** | Los tres cuadros de texto |
+| Dónde se guarda | **Nombre y guion** | Nombre del fichero y guardar el guion |
+
+Plegada, cada sección dice al lado lo que lleve puesto (*páginas 8-30*, *con
+instrucciones*…), y la app recuerda cuáles dejaste abiertas. *Ecuaciones
+editables* solo aparece al marcar *El PDF viene de un PowerPoint*.
+
 **La primera vez** la ventana se abre centrada y con el ancho necesario para ver
 el formulario en sus dos columnas (todo el que haya, si la pantalla es pequeña).
 Después se abre donde y como la dejaste.
@@ -1000,7 +1016,7 @@ doble clic, hace falta cuenta de desarrollador; está en `MANUAL_VSCODE.md`,
 apartado 11 bis.
 
 **¿Qué versión estoy ejecutando?**
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.2.0`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.3.0`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.
