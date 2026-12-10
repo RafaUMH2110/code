@@ -3607,9 +3607,13 @@ def prueba_lotes_en_paralelo() -> None:
         comprobar(maximo_serie == 1, f"uno a uno: nunca dos a la vez ({maximo_serie})")
         comprobar(activas["maximo"] >= 2, f"con plan: varios a la vez ({activas['maximo']})")
         comprobar(t_paralelo < t_serie, f"y se tarda menos ({t_paralelo:.2f} s frente a {t_serie:.2f} s)")
-        comprobar([d.titulo for d in a_la_vez.diapositivas] == [d.titulo for d in en_serie.diapositivas]
-                  and [d.pagina for d in a_la_vez.diapositivas] == [d.pagina for d in en_serie.diapositivas],
-                  "el guion sale igual y en el mismo orden")
+        # El modelo simulado numera «Bloque N» por orden de llegada de las llamadas, y en paralelo
+        # ese orden depende de los hilos (en Python 3.14 cambia de una vez a otra): se compara el
+        # título sin ese número, y las páginas y los tipos, que son los que marca el PDF.
+        def forma(guion):  # noqa: ANN001, ANN202
+            return [(re.sub(r"Bloque \d+", "Bloque", d.titulo), d.pagina, d.tipo) for d in guion.diapositivas]
+
+        comprobar(forma(a_la_vez) == forma(en_serie), "el guion sale igual y en el mismo orden")
         lotes_pedidos = sum(1 for ll in cliente.llamadas
                             if "diapositivas" in ll["output_config"]["format"]["schema"]["properties"]
                             and "titulo" not in ll["output_config"]["format"]["schema"]["properties"])
