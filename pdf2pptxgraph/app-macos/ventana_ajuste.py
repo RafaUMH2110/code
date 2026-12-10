@@ -42,6 +42,8 @@ class AjusteMixin:
         (0.62, 0.20, False),
     )
     LETRA_MINIMA_PT = 8.0
+    #: Cambio de alto (px) que no merece reajustar: una etiqueta que parte la línea de otro modo.
+    HOLGURA_REAJUSTE = 24
 
     def _programar_ajuste(self) -> None:
         """Pide ajustar la letra a la ventana; se agrupan los avisos de un arrastre del borde."""
@@ -144,8 +146,19 @@ class AjusteMixin:
         if partida <= 0:
             return
         self._dar_ancho_al_formulario()
-        disponible = area.maximumViewportSize().height()
+        hueco = area.maximumViewportSize()  # no depende de que haya barra de desplazamiento
+        disponible = hueco.height()
         activo = bool(self.ajustes.obtener("ajustar_letra")) and not self._una_columna and disponible >= 200
+        # Probar niveles cambia el alto del formulario, eso muestra y oculta la barra de
+        # desplazamiento, y ese cambio de ancho vuelve a pedir un ajuste. Si desde el último no
+        # ha cambiado ni el hueco ni lo que ocupa el formulario, no se toca: o no acaba nunca.
+        situacion = (hueco.width(), disponible, partida, activo)
+        if (
+            getattr(self, "_nivel_compacto", None) is not None
+            and situacion == getattr(self, "_ajustado_para", None)
+            and abs(self._alto_que_pide_el_formulario() - self._alto_ajustado) <= self.HOLGURA_REAJUSTE
+        ):
+            return
         elegido = 0
         if activo:
             for nivel in range(len(self.NIVELES_COMPACTOS)):
@@ -156,3 +169,5 @@ class AjusteMixin:
         if getattr(self, "_nivel_compacto", None) != elegido or not activo:
             self._aplicar_nivel_compacto(elegido, partida)
         self._nivel_compacto = elegido
+        self._ajustado_para = situacion
+        self._alto_ajustado = self._alto_que_pide_el_formulario()

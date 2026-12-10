@@ -380,6 +380,28 @@ def _revisar_pantallas_pequenas() -> None:
     comprobar(ventana._nivel_compacto == 0 and abs(ventana.area_parametros.widget().font().pointSizeF() - letra_grande) < 0.01
               and ventana.vista_plantilla.isVisible(), "al agrandar la ventana, todo vuelve a su tamaño")
 
+    # Sin cambios no se vuelven a probar niveles: probarlos mueve la barra de desplazamiento,
+    # eso pide otro ajuste y el formulario no paraba de moverse (visto en Linux).
+    poner(1512, 830)
+    pruebas_de_nivel: list[int] = []
+    aplicar = ventana._aplicar_nivel_compacto
+
+    def contar(nivel: int, partida: float) -> None:
+        pruebas_de_nivel.append(nivel)
+        aplicar(nivel, partida)
+
+    ventana._aplicar_nivel_compacto = contar
+    for _ in range(3):
+        ventana._ajustar_a_pantalla()
+        QTest.qWait(200)
+    comprobar(not pruebas_de_nivel, f"sin cambios, el ajuste no mueve nada ({pruebas_de_nivel})")
+    ventana.boton_avanzado.setChecked(True)
+    QTest.qWait(200)
+    ventana._ajustar_a_pantalla()
+    comprobar(bool(pruebas_de_nivel), "si el formulario crece (Avanzado), sí se reajusta")
+    ventana.boton_avanzado.setChecked(False)
+    ventana._aplicar_nivel_compacto = aplicar
+
     ajustes.fijar("ajustar_letra", False)
     ventana._nivel_compacto = None
     poner(1512, 830)
@@ -3130,11 +3152,11 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.1.2", "1.2.0")
+    dialogo = construir_acerca_de(v, "1.1.3", "1.2.0")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXMulti 1.1.2" in textos, "el título del diálogo es PDF2PPTXMulti")
+    comprobar("PDF2PPTXMulti 1.1.3" in textos, "el título del diálogo es PDF2PPTXMulti")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
     comprobar("motor 1.2.0" in textos and "Python" in textos, "y de qué copia se trata")
