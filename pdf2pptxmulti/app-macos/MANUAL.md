@@ -347,6 +347,10 @@ guion anterior**: borra lo guardado de esa conversión, vuelve a pedirlo todo a 
 API y cuesta lo mismo que una conversión nueva (guarda lo nuevo en la caché);
 *Cancelar* detiene lo que esté en marcha.
 
+Cuando *Solo el guion* termina, bajo el resumen aparece **Repasar el guion**: abre ese guion en el
+panel de repaso para borrar, ordenar o corregir diapositivas y montar la presentación, sin volver a
+llamar al modelo. Desaparece al empezar otra conversión o cambiar de PDF.
+
 **La previsión**, justo debajo:
 
 ```
@@ -504,7 +508,12 @@ Un esquema vectorial centrado y con rótulo que ocupa el 20 % de la página suma
 Computer Modern, STIX…) se ofrecen también como figuras, con el tipo «ecuación»: se recorta cada
 una con sus fracciones, sus radicales y su recuadro. Valen como figura de una página solo si no hay
 nada mejor: un esquema o una imagen de esa página siempre pasan por delante. Van como imagen
-(PNG); no son ecuaciones editables de PowerPoint. Si una página tiene varias, la galería las
+(PNG), salvo que marques **Ecuaciones editables (usa el modelo)**, en el panel del PDF de entrada.
+Entonces el modelo lee cada fórmula que entra como figura y la escribe como ecuación de PowerPoint,
+en el mismo sitio, con su imagen de reserva para Keynote, Google Slides y LibreOffice. La casilla se
+activa al llevar las figuras (sin «dejar un hueco»). Cada fórmula leída tiene un coste pequeño. Se
+quedan como imagen las que no se lean con seguridad, las que formen parte de un esquema y las que
+hayas recortado o sustituido a mano. Si una página tiene varias, la galería las
 enseña todas y se elige cuál usar. Los rectángulos invisibles que PowerPoint añade al exportar a
 PDF alrededor de los cuadros de texto no cuentan como dibujo: antes unían todo el contenido de la
 diapositiva en una sola región del 97 % de la página, que se descartaba, y por eso casi no se
@@ -805,7 +814,7 @@ Cada página pasa a ser **una diapositiva con el mismo contenido y colocación**
 - las tablas, como tablas, y el código, con su sangría;
 - fotos, esquemas, fondos y fórmulas, como imágenes. Una frase con ecuaciones dentro queda como texto editable y solo la ecuación es imagen, en su hueco (el texto se parte en varios cuadros porque PowerPoint no admite imágenes dentro de una frase).
 >
-> Con la casilla **Ecuaciones editables (usa el modelo)** —solo con *El PDF viene de un PowerPoint*— las fórmulas salen como ecuaciones de PowerPoint que se editan con su editor, y no como imagen. El modelo lee cada una (coste pequeño, por fórmula) y, si alguna no se lee con seguridad, se queda como imagen. Cada ecuación lleva su imagen de reserva para Keynote, Google Slides y LibreOffice.
+> Con la casilla **Ecuaciones editables (usa el modelo)** las fórmulas salen como ecuaciones de PowerPoint que se editan con su editor, y no como imagen. El modelo lee cada una (coste pequeño, por fórmula) y, si alguna no se lee con seguridad, se queda como imagen. Cada ecuación lleva su imagen de reserva para Keynote, Google Slides y LibreOffice.
 
 No usa la API (no hace falta clave ni cuesta nada), no resume ni reescribe, y no aplica la
 plantilla: por eso se apagan Diseño, Modelo, Contenido y Estructura. Sí valen «Páginas»,
@@ -1090,7 +1099,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 `MANUAL_VSCODE.md`, apartado 8.
 
 **¿Qué versión estoy ejecutando?**
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.4.0`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.6.0`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

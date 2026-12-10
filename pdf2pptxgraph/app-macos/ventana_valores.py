@@ -110,6 +110,7 @@ class ValoresMixin:
         self.casilla_hueco.setEnabled(self.casilla_figuras.isChecked())
         self.casilla_svg.setChecked(bool(a.obtener("figuras_vectoriales")))
         self._actualizar_casilla_svg()
+        self._actualizar_casilla_ecuaciones()
         self.campo_instrucciones.setPlainText(str(a.obtener("instrucciones")))
         self.casilla_guion.setChecked(bool(a.obtener("guardar_guion")))
         self.casilla_planificar.setChecked(bool(a.obtener("planificar")))

@@ -34,9 +34,9 @@ from .datos import (
     comprobar_cancelacion,
 )
 from .ecuaciones import (
-    NS_MATE,
     _herramientas_de_ecuaciones,
     latex_a_omml,
+    poner_ecuacion,
     transcribir_ecuaciones,
 )
 from .extractos import (
@@ -61,8 +61,6 @@ from .pdf_origen import (
 from .texto_pptx import (
     ECUACIONES_ANCHO_MAXIMO,
     ECUACIONES_DPI,
-    NS_A14,
-    NS_MC,
     ResultadoCopia,
     _Fila,
     _cuadros,
@@ -267,32 +265,8 @@ class _Copia:
         holgura = (x1 - x0) * 0.08 + 6
         izquierda, derecha = (x0 - holgura, x1 + holgura) if centrada else (x0, x1 + holgura)
         forma = slide.shapes.add_textbox(*self._caja(izquierda, y0, derecha, y1))
-        marco = forma.text_frame
-        marco.word_wrap = False
-        marco.auto_size = MSO_AUTO_SIZE.NONE
-        marco.vertical_anchor = MSO_ANCHOR.MIDDLE
-        marco.margin_left = marco.margin_right = marco.margin_top = marco.margin_bottom = 0
-        parrafo = marco.paragraphs[0]
-        parrafo.alignment = PP_ALIGN.CENTER if centrada else PP_ALIGN.LEFT
-        caja_a14 = etree.SubElement(parrafo._p, f"{{{NS_A14}}}m", nsmap={"a14": NS_A14, "m": NS_MATE})
-        para = etree.SubElement(caja_a14, f"{{{NS_MATE}}}oMathPara")
-        propiedades = etree.SubElement(para, f"{{{NS_MATE}}}oMathParaPr")
-        etree.SubElement(propiedades, f"{{{NS_MATE}}}jc").set(f"{{{NS_MATE}}}val", "center" if centrada else "left")
-        para.append(ecuacion)
-
-        reserva = None
-        if png:
-            imagen = slide.shapes.add_picture(io.BytesIO(png), *self._caja(x0, y0, x1, y1))
-            reserva = imagen._element
-            reserva.getparent().remove(reserva)
-        elemento = forma._element
-        alterno = etree.Element(f"{{{NS_MC}}}AlternateContent", nsmap={"mc": NS_MC})
-        eleccion = etree.SubElement(alterno, f"{{{NS_MC}}}Choice", nsmap={"a14": NS_A14})
-        eleccion.set("Requires", "a14")
-        elemento.addprevious(alterno)
-        eleccion.append(elemento)
-        if reserva is not None:
-            etree.SubElement(alterno, f"{{{NS_MC}}}Fallback").append(reserva)
+        reserva = slide.shapes.add_picture(io.BytesIO(png), *self._caja(x0, y0, x1, y1)) if png else None
+        poner_ecuacion(forma, ecuacion, centrada, reserva)
 
     @staticmethod
     def _elegir_titulo(filas: Sequence[_Fila], alto: float) -> bool:

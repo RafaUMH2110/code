@@ -6,12 +6,23 @@ en una diapositiva (imagen, SVG o hueco).
 from __future__ import annotations
 
 import io
-from typing import Sequence
+from typing import Any, NamedTuple, Sequence
 
+from . import cliente as _cliente
 from .configuracion import (
     log,
 )
 from .constructor_dibujo import Lienzo
+from .datos import (
+    Cancelado,
+    ErrorDeUso,
+)
+from .ecuaciones import (
+    _herramientas_de_ecuaciones,
+    latex_a_omml,
+    poner_ecuacion,
+    transcribir_ecuaciones,
+)
 from .figuras_busqueda import (
     _proporcion,
 )
@@ -19,6 +30,7 @@ from .figuras_imagen import (
     _aplanar,
 )
 from .figuras_propias import (
+    ecuacion_de_figura,
     svg_de_figura,
     texto_alternativo,
 )
@@ -83,8 +95,21 @@ def disposicion_de_figuras(
     return area_columna, columna
 
 
+class _EcuacionPendiente(NamedTuple):
+    """Una fórmula ya puesta como imagen que hay que intentar escribir como ecuación."""
+
+    slide: Any
+    imagen: Any
+    datos: bytes
+    cuerpo: float  # puntos que tendría su letra al tamaño al que se ha puesto
+    alternativo: str
+
+
 class FigurasMixin(Lienzo):
     """Colocar una o varias figuras en un rectángulo de la diapositiva."""
+
+    ecuaciones: int
+    ecuaciones_pendientes: list[_EcuacionPendiente]
 
     def _insertar_figuras(
         self,
@@ -122,6 +147,7 @@ class FigurasMixin(Lienzo):
         de la diapositiva.
         """
         alternativo = texto_alternativo(datos, titulo)
+        formula = ecuacion_de_figura(datos) if self.cfg.ecuaciones_editables else None
         proporcion = _proporcion(datos)
         ancho_final = min(ancho, alto / proporcion) if proporcion else ancho
         alto_final = ancho_final * proporcion
@@ -149,6 +175,54 @@ class FigurasMixin(Lienzo):
         imagen._element.nvPicPr.cNvPr.set("descr", alternativo)
         if svg:
             self._adjuntar_svg(slide, imagen, svg)
+        if formula:
+            ancho_pdf, cuerpo_pdf = formula
+            cuerpo = cuerpo_pdf * ancho_final * 72 / max(1.0, ancho_pdf)
+            self.ecuaciones_pendientes.append(
+                _EcuacionPendiente(slide, imagen, datos, max(10.0, min(40.0, cuerpo)), alternativo)
+            )
+
+    def _convertir_ecuaciones(self) -> None:
+        """
+        Cambia por ecuaciones de PowerPoint las fórmulas puestas como imagen.
+
+        Se hace al final, para leerlas todas en las menos llamadas posibles. La
+        que no se pueda leer o convertir se queda como estaba, y un fallo aquí
+        nunca deja sin presentación.
+        """
+        pendientes, self.ecuaciones_pendientes = self.ecuaciones_pendientes, []
+        herramientas = _herramientas_de_ecuaciones() if pendientes else None
+        if herramientas is None:
+            return
+        log.info("→ leyendo %d ecuación(es) con el modelo", len(pendientes))
+        try:
+            cliente = _cliente.crear_cliente(self.cfg.clave, self.cfg.modelo)
+            textos = transcribir_ecuaciones(cliente, self.cfg, [_aplanar(p.datos) for p in pendientes])
+        except Cancelado:
+            raise
+        except ErrorDeUso as exc:
+            log.warning("⚠ No he podido leer las ecuaciones (%s): se quedan como imagen.", exc)
+            return
+        for pendiente, latex in zip(pendientes, textos, strict=True):
+            ecuacion = (
+                latex_a_omml(latex, pendiente.cuerpo, herramientas, self.p.color("texto"))
+                if latex else None
+            )
+            if ecuacion is None:
+                continue
+            imagen = pendiente.imagen
+            # Algo de holgura a los lados: Cambria Math es más ancha que otras letras.
+            holgura = min(int(imagen.width * 0.08), imagen.left)
+            forma = pendiente.slide.shapes.add_textbox(
+                imagen.left - holgura, imagen.top, imagen.width + 2 * holgura, imagen.height
+            )
+            forma._element.nvSpPr.cNvPr.set("descr", pendiente.alternativo)
+            poner_ecuacion(forma, ecuacion, True, imagen)
+            self.ecuaciones += 1
+        log.info(
+            "∑ Ecuaciones: %d editables, %d como imagen",
+            self.ecuaciones, len(pendientes) - self.ecuaciones,
+        )
 
     def _adjuntar_svg(self, slide, imagen, svg: bytes) -> None:
         """

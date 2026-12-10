@@ -65,7 +65,7 @@ class AccionesMixin:
         for control in (*self.grupos_de_redaccion, self.casilla_guion, self.casilla_planificar,
                         self.casilla_repaso, self.casilla_verificar):
             control.setEnabled(not copiar)
-        self.casilla_ecuaciones.setEnabled(copiar)
+        self._actualizar_casilla_ecuaciones()
         ocupado = self.hilo is not None and self.hilo.isRunning()
         self.boton_guion.setEnabled(not copiar and not ocupado)
         self.boton_regenerar.setEnabled(not ocupado)
@@ -95,6 +95,7 @@ class AccionesMixin:
             self.bloques.clear()
             self._actualizar_resumen_bloques()
             self._pdf_anterior = texto
+            self._olvidar_guion_por_repasar()  # era de aquel documento
         if not texto:
             self._info_pdf = None
             self._pintar_info_pdf("Ningún PDF elegido todavía.", "atenuado")
@@ -156,6 +157,15 @@ class AccionesMixin:
             f"{self.spin_lote.value()} págs./lote · {self.spin_diapositivas.value() or 'auto'} diap."
             .replace(",", ".")
         )
+
+    def _caben_ecuaciones(self) -> bool:
+        """Hay fórmulas que escribir: copiando un PowerPoint o llevando las figuras."""
+        return self.casilla_desde_pptx.isChecked() or (
+            self.casilla_figuras.isChecked() and not self.casilla_hueco.isChecked()
+        )
+
+    def _actualizar_casilla_ecuaciones(self, *_) -> None:
+        self.casilla_ecuaciones.setEnabled(self._caben_ecuaciones())
 
     def _actualizar_casilla_svg(self, *_) -> None:
         """El SVG solo tiene sentido con figuras de verdad (no con «hueco»)."""

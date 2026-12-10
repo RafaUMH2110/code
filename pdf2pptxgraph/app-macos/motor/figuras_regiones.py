@@ -135,6 +135,7 @@ def liberar_documentos() -> None:
     _lectores.clear()
     _SVG_DE_PNG.clear()
     _ROTULO_DE_PNG.clear()
+    _ECUACION_DE_PNG.clear()
     _EXTRACTOS.clear()
 
 
@@ -700,6 +701,11 @@ _SVG_DE_PNG: dict[str, bytes] = {}
 # el texto alternativo. Igual que el SVG, viaja aparte porque `imagen_de_pagina` solo
 # devuelve bytes. Aquí sí vale una figura recortada: sigue siendo la misma figura.
 _ROTULO_DE_PNG: dict[str, str] = {}
+
+
+# Las figuras entregadas que son una ecuación: (ancho de su región, cuerpo de letra),
+# en puntos del PDF, para poder escribirla como ecuación del mismo tamaño.
+_ECUACION_DE_PNG: dict[str, tuple[float, float]] = {}
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
