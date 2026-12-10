@@ -34,6 +34,7 @@ from motor import pdf_a_pptx as nucleo
 
 
 from ventana_comun import VERSION
+from visor_ayuda import VisorAyuda
 
 
 class AccionesMixin:
@@ -464,8 +465,7 @@ class AccionesMixin:
         # funciona igual desde VS Code que desde ~/Applications.
         for carpeta in (aj.carpeta_de_recursos(), self.carpeta_app):
             ruta = carpeta / relativo
-            if ruta.is_file():
-                QDesktopServices.openUrl(QUrl.fromLocalFile(str(ruta)))
+            if ruta.is_file() and self._mostrar_ayuda(ruta):
                 return
         QMessageBox.information(
             self,
@@ -473,6 +473,18 @@ class AccionesMixin:
             f"No encuentro {relativo}.\n\nSi has construido la app tú, "
             "vuelve a construirla con su construir_app.sh: los manuales van dentro.",
         )
+
+    def _mostrar_ayuda(self, ruta: Path) -> bool:
+        """Enseña el manual en la ventana de ayuda, que es una sola y no bloquea."""
+        if getattr(self, "visor_ayuda", None) is None:
+            carpetas = (aj.carpeta_de_recursos(), self.carpeta_app)
+            self.visor_ayuda = VisorAyuda(self, carpetas, self.ajustes)
+        if not self.visor_ayuda.abrir(ruta):
+            return False
+        self.visor_ayuda.show()
+        self.visor_ayuda.raise_()
+        self.visor_ayuda.activateWindow()
+        return True
 
     def preferencias(self) -> None:
         dialogo = DialogoPreferencias(self, self.ajustes, self.carpeta_app)

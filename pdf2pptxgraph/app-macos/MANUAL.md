@@ -852,6 +852,14 @@ las pediste), tablas, listados y páginas con texto sin ninguna diapositiva.
 
 ---
 
+### La ayuda
+
+Los manuales del menú **Ayuda** se abren en una ventana de la propia aplicación,
+sin visor externo. A la izquierda está el índice; arriba, **← Atrás**, el buscador
+(`Cmd+F` en macOS, `Ctrl+F` en Linux) y **A−** / **A+** para la letra, que se
+recuerda. Se puede dejar abierta mientras trabajas. Los enlaces a una web se abren
+en el navegador.
+
 ## 12. Atajos de teclado
 
 | Atajo | Qué hace |
@@ -971,7 +979,7 @@ doble clic, hace falta cuenta de desarrollador; está en `MANUAL_VSCODE.md`,
 apartado 11 bis.
 
 **¿Qué versión estoy ejecutando?**
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXGraph 1.1.3`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXGraph 1.2.0`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

@@ -48,6 +48,7 @@ POR_DEFECTO: dict[str, Any] = {
     "carpeta_salidas": "",
     "plantilla": "",
     "modelo": MODELO,
+    "letra_ayuda": 0,  # 0: la de partida de la ventana de ayuda
     # El último que usaste de cada proveedor, para volver a él al cambiar.
     "modelo_anthropic": "",
     "modelo_openai": "",

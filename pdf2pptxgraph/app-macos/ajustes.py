@@ -48,6 +48,7 @@ POR_DEFECTO: dict[str, Any] = {
     "carpeta_salidas": "",
     "plantilla": "",
     "modelo": MODELO,
+    "letra_ayuda": 0,  # 0: la de partida de la ventana de ayuda
     "effort": EFFORT or "high",
     "max_tokens": MAX_TOKENS,
     "lotes_paralelo": 0,  # lotes que se redactan a la vez; 0 = automático
