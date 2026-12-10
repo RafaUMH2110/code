@@ -38,7 +38,7 @@ EXPLORADOR: str = "el Finder" if ES_MAC else "el explorador de archivos"
 # Valor por defecto de cada preferencia. El tipo de este diccionario manda al
 # leer, porque QSettings en macOS devuelve casi todo como texto.
 #: Se cambia cuando el tamaño que se abría antes no debe volver a usarse.
-CLAVE_GEOMETRIA = "geometria_v2"
+CLAVE_GEOMETRIA = "geometria_v3"
 
 POR_DEFECTO: dict[str, Any] = {
     # Vacías a propósito: un programa recién instalado no da por hecho
@@ -101,6 +101,7 @@ POR_DEFECTO: dict[str, Any] = {
     "avisar_al_terminar": True,  # notificación y rebote del Dock si la ventana está en segundo plano
     "asistente_visto": False,  # el asistente de primer uso ya se ha cerrado (terminado o saltado)
     "avanzado_abierto": False,  # sección «Avanzado» del formulario desplegada
+    "secciones_abiertas": [],  # las otras secciones plegables que se dejaron abiertas
     "aviso_coste": 0.0,  # avisar si una conversión prevé pasar de X $ (0 = nunca)
     "aviso_coste_mes": 0.0,  # avisar si el mes pasaría de X $ (0 = nunca)
     "tope_coste": 0.0,  # parar la conversión si el gasto llega a X $ (0 = sin tope)

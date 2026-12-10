@@ -113,6 +113,8 @@ class AccionesMixin:
         except ErrorDeUso as exc:
             self._info_pdf = None
             self._pintar_info_pdf(f"⚠ {exc}", "error")
+            if "contraseña" in str(exc).lower():
+                self.abrir_seccion("entrada")
             self._actualizar_prevision()
             self._actualizar_boton_galeria()
             return

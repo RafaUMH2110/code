@@ -43,6 +43,8 @@ class AjusteMixin:
         (0.62, 0.20, False),  # último recurso: además deja juntar más las filas
     )
     LETRA_MINIMA_PT = 8.0
+    #: Con alguna sección desplegada no se aprieta más: mejor desplazarse que leer letra diminuta.
+    NIVEL_MAXIMO_DESPLEGADO = 2
     #: Separación entre filas por debajo de la cual textos y casillas se ven pegados.
     ESPACIO_MINIMO = 6
     #: La que se admite en el último nivel, cuando ni así cabe en la pantalla.
@@ -127,7 +129,7 @@ class AjusteMixin:
             distribucion.setContentsMargins(
                 izq, max(2, round(arr * espacios)), der, max(2, round(aba * espacios))
             )
-        self.vista_plantilla.setVisible(muestra)
+        self.vista_plantilla.setVisible(muestra and self.seccion_abierta("diseno"))
         # Los cuadros de varias líneas también ceden: con menos espacio, menos líneas a la vista.
         for campo in contenido.findChildren(CampoTexto):
             campo.ajustar_alto(1.0 if espacios >= 0.8 else max(0.55, espacios + 0.15))
@@ -162,14 +164,14 @@ class AjusteMixin:
         situacion = (hueco.width(), disponible, partida, activo)
         actual = getattr(self, "_nivel_compacto", None)
         primero = 0
+        ultimo = self.NIVEL_MAXIMO_DESPLEGADO if self._secciones_abiertas() else len(self.NIVELES_COMPACTOS) - 1
         if actual is not None and situacion == getattr(self, "_ajustado_para", None):
-            ultimo = len(self.NIVELES_COMPACTOS) - 1
             if not activo or actual >= ultimo or self._alto_que_pide_el_formulario() <= disponible:
                 return
             primero = actual + 1
         elegido = 0
         if activo:
-            for nivel in range(primero, len(self.NIVELES_COMPACTOS)):
+            for nivel in range(primero, ultimo + 1):
                 elegido = nivel
                 self._aplicar_nivel_compacto(nivel, partida)
                 if self._alto_que_pide_el_formulario() <= disponible:

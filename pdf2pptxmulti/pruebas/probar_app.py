@@ -367,6 +367,37 @@ def _revisar_pantallas_pequenas() -> None:
     def sobra() -> int:
         return area.verticalScrollBar().maximum()
 
+    # Lo que se toca poco arranca plegado: la ventana no necesita todo el alto de la pantalla.
+    ocultos = (ventana.campo_paginas, ventana.campo_contrasena, ventana.casilla_color, ventana.vista_plantilla,
+               ventana.spin_preguntas, ventana.casilla_svg, ventana.campo_publico, ventana.campo_nombre,
+               ventana.casilla_ecuaciones)
+    poner(1512, 830)
+    comprobar(not any(w.isVisible() for w in ocultos), "las opciones secundarias arrancan plegadas")
+    comprobar(ventana._nivel_compacto == 0 and sobra() == 0, "plegado cabe en 14″ sin reducir la letra")
+    comprobar(ventana._tamano_preferido()[1] <= 900, f"y se abre baja ({ventana._tamano_preferido()[1]} px)")
+    ventana.casilla_desde_pptx.setChecked(True)
+    comprobar(ventana.casilla_ecuaciones.isVisible(), "las ecuaciones aparecen al marcar «viene de un PowerPoint»")
+    ventana.casilla_desde_pptx.setChecked(False)
+    ventana.campo_paginas.setText("8-30")
+    ventana.campo_instrucciones.setPlainText("Define cada término.")
+    resumenes = [ventana._secciones[c].resumen.text() for c in ("entrada", "contenido")]
+    comprobar(resumenes == ["páginas 8-30", "con instrucciones"], f"plegadas, dicen lo que llevan ({resumenes})")
+    ventana.campo_paginas.clear()
+    ventana.campo_instrucciones.setPlainText("")
+    for clave in ventana._secciones:
+        ventana.abrir_seccion(clave)
+    QTest.qWait(450)
+    comprobar(all(w.isVisible() for w in ocultos if w not in (ventana.casilla_ecuaciones, ventana.vista_plantilla)),
+              "al desplegar se ven sus campos")
+    comprobar(ventana._nivel_compacto <= ventana.NIVEL_MAXIMO_DESPLEGADO,
+              f"desplegado no encoge la letra al máximo (nivel {ventana._nivel_compacto})")
+    ventana._guardar_valores()
+    otra = Ventana(ajustes, APP)
+    comprobar(sorted(otra._secciones_abiertas()) == sorted(ventana._secciones), "y se recuerda al reabrir")
+    otra.close()
+    for clave in ventana._secciones:
+        ventana.abrir_seccion(clave, False)
+
     poner(2560, 1400)
     comprobar(ventana._nivel_compacto == 0 and sobra() == 0, "monitor grande: tamaño holgado y sin barra")
     letra_grande = ventana.area_parametros.widget().font().pointSizeF()
@@ -377,6 +408,8 @@ def _revisar_pantallas_pequenas() -> None:
     comprobar(ventana.area_parametros.widget().font().pointSizeF() >= ventana.LETRA_MINIMA_PT - 0.01,
               "y la letra no baja del mínimo legible")
     poner(2560, 1400)
+    ventana.abrir_seccion("diseno")
+    QTest.qWait(450)
     comprobar(ventana._nivel_compacto == 0 and abs(ventana.area_parametros.widget().font().pointSizeF() - letra_grande) < 0.01
               and ventana.vista_plantilla.isVisible(), "al agrandar la ventana, todo vuelve a su tamaño")
 
@@ -403,11 +436,14 @@ def _revisar_pantallas_pequenas() -> None:
     ventana._aplicar_nivel_compacto = aplicar
 
     ajustes.fijar("ajustar_letra", False)
+    for clave in ventana._secciones:
+        ventana.abrir_seccion(clave)
     ventana._nivel_compacto = None
     poner(1512, 830)
     comprobar(ventana._nivel_compacto == 0 and sobra() > 0, "con el ajuste desactivado se deja como estaba y se desplaza")
     ajustes.fijar("ajustar_letra", True)
     ventana.close()
+    ajustes.restablecer()
 
 
 _revisar_pantallas_pequenas()
@@ -3178,14 +3214,14 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.2.1", "1.2.1")
+    dialogo = construir_acerca_de(v, "1.3.0", "1.3.0")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXMulti 1.2.1" in textos, "el título del diálogo es PDF2PPTXMulti")
+    comprobar("PDF2PPTXMulti 1.3.0" in textos, "el título del diálogo es PDF2PPTXMulti")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
-    comprobar("motor 1.2.1" in textos and "Python" in textos, "y de qué copia se trata")
+    comprobar("motor 1.3.0" in textos and "Python" in textos, "y de qué copia se trata")
     comprobar(dialogo.width() >= 640, f"y es más ancho que antes ({dialogo.width()} px)")
     comprobar(dialogo.windowTitle() == "Acerca de PDF2PPTXMulti", "con título propio en la barra")
     comprobar(all(not e.wordWrap() for e in dialogo.findChildren(QLabel) if e.text() and "<" not in e.text()),

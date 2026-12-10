@@ -134,6 +134,9 @@ class ValoresMixin:
         self.combo_preguntas.setCurrentIndex(max(0, posicion))
         self._cargar_color(str(a.obtener("color")), bool(a.obtener("usar_color")))
         self._mostrar_avanzado(bool(a.obtener("avanzado_abierto")))
+        abiertas = a.obtener("secciones_abiertas")
+        for clave in self._secciones:
+            self.abrir_seccion(clave, clave in abiertas)
         self._cargando = False
 
     def _guardar_valores(self) -> None:
@@ -164,6 +167,7 @@ class ValoresMixin:
                 "figuras_hueco": self.casilla_hueco.isChecked(),
                 "figuras_vectoriales": self.casilla_svg.isChecked(),
                 "avanzado_abierto": self.boton_avanzado.isChecked(),
+                "secciones_abiertas": self._secciones_abiertas(),
                 "instrucciones": self.campo_instrucciones.toPlainText().strip(),
                 "perfil": self.combo_perfil.currentText(),
                 "guardar_guion": self.casilla_guion.isChecked(),
