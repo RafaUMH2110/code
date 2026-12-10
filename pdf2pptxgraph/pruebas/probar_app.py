@@ -2924,6 +2924,23 @@ def _revisar_boton_repasar() -> None:
         v.deleteLater()
 
 
+def _revisar_notas_empaquetada() -> None:
+    """En el .app no existe la carpeta pptx/oxml: la comprobación no debe dar un fallo falso."""
+    print("\n37 ter) Comprobación de las notas en la app empaquetada")
+    import subprocess
+
+    guion = (
+        "import sys; sys.path.insert(0, sys.argv[1]); import pptx.oxml; "
+        "pptx.oxml.__file__ = '/no/existe/pptx/oxml/__init__.py'; "
+        "import requisitos; r = requisitos.notas(); print(r.estado == requisitos.OK, r.detalle)"
+    )
+    # En otro proceso: aquí el respaldo ya está instalado y no probaría nada.
+    salida = subprocess.run(
+        [sys.executable, "-c", guion, str(APP)], capture_output=True, text=True, timeout=120
+    )
+    comprobar(salida.stdout.startswith("True"), f"las notas funcionan ({salida.stdout.strip()[:80]})")
+
+
 def _revisar_casilla_ecuaciones() -> None:
     print("\n37) Casilla «Ecuaciones editables»")
     import ajustes as aj_
@@ -3344,14 +3361,14 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.5.0", "1.5.0")
+    dialogo = construir_acerca_de(v, "1.5.1", "1.5.1")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXGraph 1.5.0" in textos, "el título del diálogo es PDF2PPTXGraph")
+    comprobar("PDF2PPTXGraph 1.5.1" in textos, "el título del diálogo es PDF2PPTXGraph")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
-    comprobar("motor 1.5.0" in textos and "Python" in textos, "y de qué copia se trata")
+    comprobar("motor 1.5.1" in textos and "Python" in textos, "y de qué copia se trata")
     comprobar(dialogo.width() >= 640, f"y es más ancho que antes ({dialogo.width()} px)")
     comprobar(dialogo.windowTitle() == "Acerca de PDF2PPTXGraph", "con título propio en la barra")
     comprobar(all(not e.wordWrap() for e in dialogo.findChildren(QLabel) if e.text() and "<" not in e.text()),
@@ -3438,6 +3455,7 @@ _revisar_prevision_diapositivas()
 _revisar_desde_pptx()
 _revisar_asistente()
 _revisar_casilla_ecuaciones()
+_revisar_notas_empaquetada()
 _revisar_boton_repasar()
 _revisar_requisitos_y_errores()
 _revisar_nombre_de_salida()

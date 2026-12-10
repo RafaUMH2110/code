@@ -119,10 +119,14 @@ def probar_notas() -> str:
     Comprueba que aquí se pueden escribir notas del orador.
 
     Es exactamente lo que falló en la app empaquetada: python-pptx no encontraba
-    su plantilla de notas. Se hace con una presentación en memoria.
+    su plantilla de notas. Se hace con una presentación en memoria y con el mismo
+    respaldo que usa el montaje; sin él, la app empaquetada daba un fallo falso.
     """
     try:
+        from motor.respaldo_pptx import instalar_respaldo_pptx
         from pptx import Presentation
+
+        instalar_respaldo_pptx()
 
         presentacion = Presentation()
         diapositiva = presentacion.slides.add_slide(presentacion.slide_layouts[6])
