@@ -263,7 +263,10 @@ def partir_codigo_y_tablas(diapositivas: Sequence[Diapositiva]) -> list[Diaposit
         tablas: list[list[list[str]]] = []
         if d.tabla:
             paso = TABLA_FILAS_POR_DIAPOSITIVA - 1
-            tablas = [[d.tabla[0], *d.tabla[i : i + paso]] for i in range(1, len(d.tabla), paso)]
+            # El subtítulo y los puntos van encima de la primera parte y le quitan sitio.
+            primera = max(3, paso - 2 * len(d.puntos) - bool(d.subtitulo))
+            cortes = [1, *range(1 + primera, len(d.tabla), paso), len(d.tabla)]
+            tablas = [[d.tabla[0], *d.tabla[a:b]] for a, b in zip(cortes, cortes[1:], strict=False) if a < b]
         # Código y tabla juntos no caben: cada cosa en la suya.
         piezas: list[tuple[str, list[list[str]]]] = [(c, []) for c in codigos] + [("", x) for x in tablas]
         if len(piezas) <= 1:

@@ -855,6 +855,17 @@ def _revisar_repaso() -> None:
     comprobar(otro.lista.currentRow() == ultima - 1, "al pulsar su número va a ella")
     otro.deleteLater()
 
+    # c ter) La miniatura solo sale donde el montaje pondrá la figura.
+    pedidas: list = []
+    con_figuras = DialogoRepaso(None, copy.deepcopy(guion), None, con_figuras=True)
+    con_figuras._miniatura = lambda d: pedidas.append(d.tipo)
+    for tipo in ("seccion", "dos_columnas", "cita", "contenido"):
+        muestra = copy.deepcopy(guion.diapositivas[0])
+        muestra.tipo, muestra.codigo, muestra.tabla, muestra.sin_figura = tipo, "", [], False
+        con_figuras._icono_de_lista(muestra)
+    comprobar(pedidas == ["contenido"], f"separadores y columnas no enseñan figura ({pedidas})")
+    con_figuras.deleteLater()
+
     # d) El tipo manda sobre lo que se enseña.
     dialogo.lista.setCurrentRow(0)
     dialogo.combo_tipo.setCurrentIndex(dialogo.combo_tipo.findData("dos_columnas"))
@@ -3239,14 +3250,14 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.3.1", "1.3.1")
+    dialogo = construir_acerca_de(v, "1.3.2", "1.3.2")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXMulti 1.3.1" in textos, "el título del diálogo es PDF2PPTXMulti")
+    comprobar("PDF2PPTXMulti 1.3.2" in textos, "el título del diálogo es PDF2PPTXMulti")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
-    comprobar("motor 1.3.1" in textos and "Python" in textos, "y de qué copia se trata")
+    comprobar("motor 1.3.2" in textos and "Python" in textos, "y de qué copia se trata")
     comprobar(dialogo.width() >= 640, f"y es más ancho que antes ({dialogo.width()} px)")
     comprobar(dialogo.windowTitle() == "Acerca de PDF2PPTXMulti", "con título propio en la barra")
     comprobar(all(not e.wordWrap() for e in dialogo.findChildren(QLabel) if e.text() and "<" not in e.text()),

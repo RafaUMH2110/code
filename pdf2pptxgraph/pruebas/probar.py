@@ -3405,6 +3405,19 @@ def prueba_figuras_del_modelo() -> None:
         reparto.figuras_numeradas = de_verdad
 
 
+def prueba_tabla_con_texto_encima() -> None:
+    """Con puntos encima, la primera parte de la tabla lleva menos filas para no salirse."""
+    filas = [["Servicio", "Puerto"], *[[f"s{i}", str(i)] for i in range(23)]]
+    entrada = [{"titulo": "Puertos", "subtitulo": "Un extracto", "puntos": ["uno", "dos"], "tabla": filas}]
+    diapositivas = app.convertir_diapositivas(entrada)
+    partes = app.partir_codigo_y_tablas(diapositivas)
+    cuantas = [len(d.tabla) - 1 for d in partes]
+    comprobar(cuantas == [5, 10, 8], f"la primera parte deja sitio al texto ({cuantas})")
+    comprobar([f for d in partes for f in d.tabla[1:]] == filas[1:], "y no se pierde ninguna fila")
+    sola = app.convertir_diapositivas([{"titulo": "Puertos", "tabla": filas[:11]}])
+    comprobar(len(app.partir_codigo_y_tablas(sola)) == 1, "sin texto encima caben diez filas")
+
+
 def prueba_varias_figuras() -> None:
     """Una diapositiva puede llevar dos o tres figuras: se piden, se guardan y se colocan."""
     from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -3921,6 +3934,7 @@ if __name__ == "__main__":
     prueba_fase_uno()
     prueba_moodle_y_pdf()
     prueba_figuras_del_modelo()
+    prueba_tabla_con_texto_encima()
     prueba_varias_figuras()
     prueba_marcadores_reales()
     prueba_lotes_en_paralelo()
