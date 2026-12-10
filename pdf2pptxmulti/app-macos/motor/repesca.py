@@ -32,7 +32,6 @@ from .pdf_origen import (
 )
 from .previsiones import (
     convertir_diapositivas,
-    tope_de,
 )
 from .redaccion import (
     prompt_repesca,
@@ -93,8 +92,6 @@ def repescar_paginas(
     recuperadas = 0
     for desde, hasta in tramos:
         comprobar_cancelacion(cfg)
-        if len(guion.diapositivas) >= tope_de(cfg):
-            break
         etiqueta = f"repesca (págs. {desde}-{hasta})"
         cupo = max(1, min(4, hasta - desde + 1))
         instrucciones = prompt_repesca(

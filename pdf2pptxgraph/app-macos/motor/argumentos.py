@@ -338,7 +338,7 @@ def estimar_desde_argumentos(cfg: Config) -> int:
     previstas = prever_diapositivas(cfg, info, leer_historial())
     print(f"Diapositivas: {previstas.escrito()} · según {previstas.origen}")
     if previstas.recortado:
-        print(f"  El máximo ({cfg.max_diapositivas}) se queda corto: con {previstas.sugerido} no se recortaría nada.")
+        print(f"  El máximo ({cfg.max_diapositivas}) es bajo para este PDF: el modelo condensará. Con {previstas.sugerido} no haría falta.")
     costes = comparar_modelos(estimacion, cfg.modelo)
     if costes:
         print("\nCon cada modelo:")

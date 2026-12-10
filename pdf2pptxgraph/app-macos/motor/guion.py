@@ -339,10 +339,6 @@ def generar_guion(cliente: anthropic.Anthropic, cfg: Config, info: InfoPdf, modo
     for n, (desde, hasta) in enumerate(lotes, 1):
         comprobar_cancelacion(cfg)
         etiqueta = f"lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
-        if len(guion.diapositivas) >= tope_de(cfg):
-            log.info("Alcanzado el máximo de %d diapositivas; dejo el resto del PDF.", tope_de(cfg))
-            break
-
         apartado = f"{desde}-{hasta}"
         if apartado in hechos:
             if apartado not in recien:
@@ -473,11 +469,8 @@ def _repartir_contenido(cfg: Config, guion: Guion, lotes: Sequence[tuple[int, in
     asignar_figuras(guion.diapositivas, cfg)
     guion.diapositivas = fusionar_pobres(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA, cfg.figuras)
     guion.diapositivas = dividir_largas(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA)
-    tope = tope_de(cfg)
-    if len(guion.diapositivas) > tope:
-        log.info("Recorto de %d a %d diapositivas.", len(guion.diapositivas), tope)
-        guion.diapositivas = guion.diapositivas[:tope]
-    # El código y las tablas del PDF no se pierden, aunque se pase del máximo.
+    # El máximo es orientativo: se le pide al modelo, pero no se recorta lo que
+    # devuelva, porque lo que sobraba eran páginas enteras del final.
     anadidas = anadir_lo_que_falta(guion.diapositivas, cfg, lotes)
     if anadidas:
         log.info("Añado %d diapositiva(s) con código o tablas que no estaban en el guion.", anadidas)
@@ -486,6 +479,14 @@ def _repartir_contenido(cfg: Config, guion: Guion, lotes: Sequence[tuple[int, in
     if sueltas:
         log.info("Añado %d diapositiva(s) con figuras que no tenían sitio.", sueltas)
     marcar_secciones(guion.diapositivas)
+    if 0 < cfg.max_diapositivas < len(guion.diapositivas):
+        log.warning(
+            "⚠ Salen %d diapositivas, %d más que el máximo de %d. Es orientativo: "
+            "no se descarta nada. Borra las que sobren con «Repasar el guion».",
+            len(guion.diapositivas),
+            len(guion.diapositivas) - cfg.max_diapositivas,
+            cfg.max_diapositivas,
+        )
 
 
 def _poner_marco(

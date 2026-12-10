@@ -97,7 +97,7 @@ python pdf_a_pptx.py --desde-guion guion.json -o tema3.pptx  # 2) gratis, instan
 | `--paginas` | todas | Rango a convertir, p. ej. `10-25` |
 | `--paginas-por-lote` | `12` | Páginas que se envían en cada llamada |
 | `--contrasena` | — | Si el PDF está protegido |
-| `--max-diapositivas` | `30` | Sin contar portada, índice y cierre |
+| `--max-diapositivas` | `30` | Orientativo, sin contar portada, índice y cierre |
 | `--idioma` | `español` | Idioma de la presentación. Además de redactarla en ese idioma, se etiqueta en el .pptx (diapositivas, notas del ponente y propiedades del documento) para que PowerPoint corrija con el diccionario correcto. Acepta el nombre («Francés», «Català», «English UK») o un código («fr-FR», «pt-BR») |
 | `--publico` | `alumnado universitario` | A quién va dirigida (cambia el nivel de detalle) |
 | `--tono` | `docente, claro y concreto` | Cómo se redacta |
@@ -701,7 +701,7 @@ antes.
 
 | Situación | Qué hace |
 |---|---|
-| PDF de cientos de páginas | Lotes + `--max-diapositivas`; avisa al recortar |
+| PDF de cientos de páginas | Lotes + `--max-diapositivas` (orientativo); avisa si salen de más |
 | PDF escaneado o sin texto | Fuerza el modo nativo (el modelo lo lee como imagen) |
 | PDF protegido | Lo intenta sin contraseña y, si no, pide `--contrasena` |
 | Página rota o ilegible | La salta y sigue, con aviso en `--verbose` |

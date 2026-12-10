@@ -157,8 +157,8 @@ class PrevisionDiapositivas:
     probable: int
     maximo: int
     origen: str  # «historial» o «densidad del PDF»
-    recortado: bool  # el máximo de diapositivas del formulario se queda corto
-    sugerido: int  # máximo de contenido que evitaría el recorte (0 si no hace falta)
+    recortado: bool  # el máximo es bajo para este PDF: el modelo tendrá que condensar
+    sugerido: int  # máximo de contenido con el que no condensaría (0 si no hace falta)
     extras: int  # portada, índice y cierre, ya sumadas arriba
 
     def escrito(self) -> str:

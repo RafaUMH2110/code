@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import re
 import os
 import sys
@@ -3710,6 +3711,32 @@ def prueba_maximo_y_revision() -> None:
     comprobar(round(app.contraste("000000", "FFFFFF")) == 21, "calcula bien el contraste")
 
 
+def prueba_maximo_orientativo() -> None:
+    """Un máximo corto no deja fuera ningún lote ni recorta: solo avisa."""
+    print("\n38 ter b) El máximo de diapositivas es orientativo")
+    pdf = ENTRADAS / "apunte.pdf"
+    info = app.analizar_pdf(pdf)
+    ClienteFalso.libreto_global = []
+    avisos: list[str] = []
+    oyente = logging.Handler()
+    oyente.emit = lambda registro: avisos.append(registro.getMessage())
+    registro = sys.modules[app.generar_guion.__module__].log
+    registro.addHandler(oyente)
+    try:
+        for lotes_paralelo in (1, 0):
+            cliente = ClienteFalso()
+            cfg = app.Config(pdf=pdf, modo="texto", cache=False, historial=False, paginas_por_lote=1,
+                             planificar=True, verificar=False, indice=False, cierre=False,
+                             max_diapositivas=1, lotes_paralelo=lotes_paralelo)
+            guion = app.generar_guion(cliente, cfg, info, "texto")
+            paginas = {d.pagina for d in guion.diapositivas}
+            comprobar(len(guion.diapositivas) > 1 and info.paginas in paginas,
+                      f"llega hasta la última página ({len(guion.diapositivas)} diapositivas, {sorted(paginas)})")
+    finally:
+        registro.removeHandler(oyente)
+    comprobar(any("más que el máximo de 1" in a for a in avisos), "y avisa de cuántas salen de más")
+
+
 def prueba_unir_traducir_comparar() -> None:
     """Unir PDF, traducir un guion y comparar modelos, sin llamar a la API."""
     print("\n38 quater) Unir, traducir y comparar")
@@ -3922,6 +3949,7 @@ if __name__ == "__main__":
     prueba_claves_en_los_errores()
     prueba_erratas_del_original()
     prueba_maximo_y_revision()
+    prueba_maximo_orientativo()
     prueba_unir_traducir_comparar()
     prueba_texto_y_modificar()
     prueba_ecuaciones_en_linea()

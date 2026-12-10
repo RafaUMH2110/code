@@ -658,7 +658,8 @@ medias si la copia falla. La prueba 36 lo ejercita.
   mínimo/probable/máximo. Con historial usa la mediana de (diapositivas − portada/índice/cierre)
   por página; sin él, una rampa lineal de 1,0 a 0,45 diapositivas por página entre 800 y 3.500
   caracteres por página. Son cifras de partida, no medidas: la horquilla es ×0,75–×1,30. El
-  máximo del formulario capa el contenido y, si se queda corto, `sugerido` alimenta el botón
+  máximo del formulario es orientativo (la previsión lo usa de tope, el motor no recorta) y, si
+  es bajo para el PDF, `sugerido` alimenta el botón
   «Subir el máximo a N».
 - **Regenerar.** `Peticion.regenerar` hace que `_convertir` calcule la clave de la conversión
   y llame a `nucleo.olvidar_conversion(clave)` antes de `generar_guion`: no se lee nada

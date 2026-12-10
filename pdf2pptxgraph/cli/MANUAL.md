@@ -281,7 +281,7 @@ python pdf_a_pptx.py apunte.pdf \
 
 | Opción | Efecto |
 |---|---|
-| `--max-diapositivas` | Reparte un cupo entre los lotes y recorta al final si hace falta |
+| `--max-diapositivas` | Orientativo: reparte un cupo entre los lotes. No se recorta nada |
 | `--publico` | Cambia el nivel de detalle y el vocabulario |
 | `--tono` | Cambia cómo se redacta |
 | `--idioma` | Idioma de la presentación (el script sigue hablándote en español) |
@@ -294,10 +294,9 @@ python pdf_a_pptx.py apunte.pdf \
 `--publico` es más efectivo de lo que parece: «alumnado de máster» y «alumnos de primero, sin
 base previa» producen presentaciones distintas del mismo PDF.
 
-Dos avisos sobre `--max-diapositivas`: es un **máximo**, no un objetivo (si el PDF da para
-menos, saldrán menos), y se reparte entre los lotes. Si el modelo se pasa de su cupo, el
-recorte final quita las últimas diapositivas, que son las del final del documento. Si ves que
-pasa, sube `--paginas-por-lote` para que haya menos lotes y cada uno vea más contexto.
+Dos avisos sobre `--max-diapositivas`: es **orientativo**, y se reparte entre los lotes. Si el
+modelo se pasa de su cupo no se descarta nada, y las continuaciones de código y tablas y las
+figuras sin sitio se añaden aparte; al terminar se avisa de cuántas salen de más.
 
 ---
 
@@ -1279,7 +1278,7 @@ Si una página tiene más figuras que diapositivas, las que sobran reciben una d
 ## Máximo automático y revisión
 
 - **Máx. diapositivas → Automático** (o `--max-diapositivas 0`): el tope se ajusta a cada PDF
-  (tres por página, mínimo 12) y no recorta.
+  (tres por página, mínimo 12). Con cualquier valor, no se recorta nada.
 - Al terminar se avisa de **diapositivas que parecen repetidas** y de **accesibilidad**:
   diapositivas sin título o con el mismo, y colores de la plantilla con poco contraste.
   Solo avisa; no cambia nada.

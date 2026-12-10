@@ -282,7 +282,7 @@ def _opciones_de_lectura(parser: argparse.ArgumentParser) -> None:
 def _opciones_de_contenido(g: argparse._ArgumentGroup) -> None:
     """Qué lleva la presentación: idioma, público, tono, partes y figuras."""
     g.add_argument(
-        "--max-diapositivas", type=int, default=MAX_DIAPOSITIVAS, help=f"sin portada ni cierre; 0 = automático ({MAX_DIAPOSITIVAS})"
+        "--max-diapositivas", type=int, default=MAX_DIAPOSITIVAS, help=f"orientativo, sin portada ni cierre; 0 = automático ({MAX_DIAPOSITIVAS})"
     )
     g.add_argument("--idioma", default=IDIOMA, help=f"idioma de la presentación ({IDIOMA})")
     g.add_argument("--publico", default=PUBLICO, help=f"a quién va dirigida ({PUBLICO})")

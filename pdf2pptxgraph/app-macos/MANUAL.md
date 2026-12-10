@@ -231,7 +231,7 @@ Y cuatro casillas:
 | **Máx. tokens** | Tope de salida por llamada. Debajo se dice cuánto admite el modelo elegido y lo que cuesta; si te pasas, se ajusta solo. |
 | **Lectura** | `auto` (decide el programa), `documento` (el modelo ve las figuras y las explica) o `texto` (solo el texto, más barato). |
 | **Páginas por lote** | Cuántas van en cada llamada. Menos páginas = más detalle y más llamadas. |
-| **Máx. diapositivas** | Sin contar portada, índice ni cierre. «Automático» (0) lo ajusta a cada PDF. Si tenías guardado el 30 de versiones anteriores, la primera vez que abres esta versión pasa a Automático; si luego eliges un número, se respeta. |
+| **Máx. diapositivas** | Orientativo, sin contar portada, índice ni cierre: se le pide al modelo, pero no se descarta nada, y las continuaciones de código y tablas y las figuras sin sitio pueden superarlo (la app avisa de cuántas salen). «Automático» (0) lo ajusta a cada PDF. Si tenías guardado el 30 de versiones anteriores, la primera vez que abres esta versión pasa a Automático; si luego eliges un número, se respeta. |
 
 Los cinco modelos, de más capaz a más económico:
 
@@ -276,7 +276,7 @@ Previsión: 24 página(s) en 2 lote(s) · Modo «documento» · entre 0,12 y 0,2
 portada, índice y cierre. Se calcula con la mediana de diapositivas por página de tus
 últimas conversiones (historial); sin historial parte de la densidad de texto del PDF
 (un PDF que ya es una presentación da casi una por página; unos apuntes densos, menos de
-la mitad). Si el *Máximo de diapositivas* se queda corto, la previsión avisa y aparece
+la mitad). Si el *Máximo de diapositivas* es bajo para ese PDF, la previsión avisa y aparece
 **Subir el máximo a N** debajo, que lo ajusta con un clic.
 
 Es un cálculo local, sin llamar a la API, y se recalcula sola al cambiar de
@@ -733,7 +733,7 @@ Se hace solo, sin ninguna casilla:
   Los listados largos se reparten en varias diapositivas.
 - **Las tablas** salen como tablas de PowerPoint, editables.
 - Si el modelo se deja un listado o una tabla, se añade una diapositiva con ello, aunque
-  se pase del máximo de diapositivas.
+  se pase del máximo de diapositivas (que es orientativo).
 - **Para que no queden medio vacías**, las diapositivas con muy poco se unen, la letra
   crece cuando sobra sitio y la figura se coloca donde salga más grande.
 
@@ -940,7 +940,8 @@ Debería repescarlas solo. Si no, baja *Páginas por lote* o sube *Máx.
 diapositivas*: el modelo tenía demasiado que resumir en una llamada.
 
 **La presentación sale demasiado larga o demasiado corta.**
-*Máx. diapositivas* pone el techo; *Páginas por lote* reparte el detalle. Menos
+*Máx. diapositivas* orienta al modelo (no recorta: si salen de más, bórralas al repasar el
+guion); *Páginas por lote* reparte el detalle. Menos
 páginas por lote = más diapositivas por página.
 
 **Sale muy cara.**
@@ -1089,7 +1090,7 @@ Si una página tiene más figuras que diapositivas, las que sobran reciben una d
 ## Máximo automático y revisión
 
 - **Máx. diapositivas → Automático** (o `--max-diapositivas 0`): el tope se ajusta a cada PDF
-  (tres por página, mínimo 12) y no recorta.
+  (tres por página, mínimo 12). Con cualquier valor, no se recorta nada.
 - Al terminar se avisa de **diapositivas que parecen repetidas** y de **accesibilidad**:
   diapositivas sin título o con el mismo, y colores de la plantilla con poco contraste.
   Solo avisa; no cambia nada.

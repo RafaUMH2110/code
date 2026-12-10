@@ -115,8 +115,7 @@ def anadir_lo_que_falta(
     """
     Añade una diapositiva por cada listado o tabla detectados que no esté en ninguna.
 
-    Solo hasta la última página que el guion ha llegado a tratar: si se cortó por
-    el máximo de diapositivas, lo de detrás tampoco se pidió.
+    Solo hasta la última página que el guion ha llegado a tratar.
     """
     if cfg.pdf is None:
         return 0
