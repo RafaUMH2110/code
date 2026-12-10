@@ -73,6 +73,8 @@ class PrevisionMixin:
         if diapositivas.recortado:
             self.boton_ajustar_maximo.setText(f"Subir el máximo a {diapositivas.sugerido}")
             texto += f" · ⚠ el máximo de {cfg.max_diapositivas} es bajo: el modelo condensará más"
+        if peticion.ecuaciones_editables:
+            texto += " · aparte, la lectura de las ecuaciones"
         duracion = self._duracion_prevista(estimacion.paginas, cfg.modelo)
         if duracion:
             texto += f" · {duracion} según tu historial"

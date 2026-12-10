@@ -3328,6 +3328,71 @@ def prueba_ecuaciones_editables() -> None:
         app.llamar_modelo, app.crear_cliente, app._ruta_cache_ecuaciones = original
 
 
+def prueba_ecuaciones_en_conversion_normal() -> None:
+    """Sin «--desde-pptx», la fórmula que entra como figura sale como ecuación si se pide."""
+    print("\n37 bis) Ecuaciones editables en la conversión normal")
+    import zipfile
+
+    ruta = SALIDAS / "ecuaciones-editables.pdf"
+    if not ruta.is_file():
+        print("  (sin la fuente DejaVuMath: se omite)")
+        return
+    guion = app.Guion(titulo="Control", diapositivas=[
+        app.Diapositiva(titulo="Error", puntos=[app.Punto(texto="La señal de error.")], pagina=1),
+    ])
+    llamadas: list[int] = []
+    legible = [True]
+
+    def falso(cliente, cfg, *, sistema, contenido, esquema, etiqueta):  # noqa: ANN001
+        imagenes = sum(1 for b in contenido if b.get("type") == "image")
+        llamadas.append(imagenes)
+        return {"ecuaciones": [
+            {"id": i, "latex": "E(z)=R(z)+M(z)" if legible[0] else "", "legible": legible[0]}
+            for i in range(imagenes)
+        ]}
+
+    def montar(nombre: str, **opciones):  # noqa: ANN003
+        destino = SALIDAS / f"{nombre}.pptx"
+        destino.unlink(missing_ok=True)
+        constructor = app.ConstructorPptx(app.Config(pdf=ruta, salida=destino, cache=False, **opciones))
+        constructor.construir(guion)
+        salida = constructor.guardar(destino)
+        with zipfile.ZipFile(salida) as z:
+            xml = "".join(
+                z.read(n).decode("utf-8") for n in z.namelist() if n.startswith("ppt/slides/slide")
+                and n.endswith(".xml")
+            )
+        return constructor, xml
+
+    original = (app.llamar_modelo, app.crear_cliente)
+    app.llamar_modelo, app.crear_cliente = falso, lambda clave="": object()
+    try:
+        hecho, xml = montar("normal-sin", figuras=True)
+        comprobar(not llamadas and "oMath" not in xml and hecho.figuras_puestas == 1,
+                  "sin pedirlo, la fórmula entra como imagen y no se llama al modelo")
+        hecho, xml = montar("normal-con", figuras=True, ecuaciones_editables=True)
+        comprobar(llamadas == [1] and hecho.ecuaciones == 1 and "<m:oMath" in xml,
+                  f"pidiéndolo, sale como ecuación de PowerPoint ({llamadas}, {hecho.ecuaciones})")
+        comprobar("AlternateContent" in xml and "Fallback" in xml and "<p:pic>" in xml.split("Fallback", 1)[1],
+                  "y conserva su imagen para Keynote, Google Slides y LibreOffice")
+        legible[0] = False
+        hecho, xml = montar("normal-ilegible", figuras=True, ecuaciones_editables=True)
+        comprobar(hecho.ecuaciones == 0 and "oMath" not in xml and "<p:pic>" in xml,
+                  "la que no se lee se queda como imagen")
+        llamadas.clear()
+        montar("normal-hueco", figuras=True, figuras_hueco=True, ecuaciones_editables=True)
+        comprobar(not llamadas, "con «dejar un hueco» no se lee ninguna")
+
+        def sin_clave(*_a, **_k):  # noqa: ANN002, ANN003
+            raise app.ErrorDeUso("No hay ninguna clave de API.")
+
+        app.crear_cliente = sin_clave
+        hecho, xml = montar("normal-sin-clave", figuras=True, ecuaciones_editables=True)
+        comprobar(hecho.ecuaciones == 0 and "<p:pic>" in xml, "sin clave hay presentación, con la imagen")
+    finally:
+        app.llamar_modelo, app.crear_cliente = original
+
+
 def prueba_moodle_y_pdf() -> None:
     """Preguntas en GIFT, exportación a PDF y modelo por defecto."""
     print("\n36) Moodle, PDF y modelo por defecto")
@@ -3974,6 +4039,7 @@ if __name__ == "__main__":
     prueba_ecuaciones_en_linea()
     prueba_agrupar_ecuaciones()
     prueba_ecuaciones_editables()
+    prueba_ecuaciones_en_conversion_normal()
 
     print("\n" + "═" * 70)
     if FALLOS:

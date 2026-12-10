@@ -35,6 +35,7 @@ from .figuras_imagen import (
 )
 from .figuras_regiones import (
     Caja,
+    _ECUACION_DE_PNG,
     _ROTULO_DE_PNG,
     _SVG_DE_PNG,
     _documento,
@@ -211,6 +212,27 @@ def svg_de_region(ruta: Path, numero: int, caja: Caja, contrasena: str | None = 
     return svg.encode("utf-8") if "<svg" in svg else None
 
 
+def _cuerpo_de_letra(ruta: Path, pagina: int, caja: Caja, contrasena: str | None) -> float:
+    """El cuerpo de letra que más se repite dentro de una región (12 si no se sabe)."""
+    documento = _documento(ruta, contrasena)
+    cuenta: dict[float, int] = {}
+    try:
+        bloques = documento.load_page(pagina - 1).get_text("dict", clip=caja)["blocks"] if documento else []
+        for bloque in bloques:
+            for linea in bloque.get("lines", []):
+                for tramo in linea["spans"]:
+                    cuerpo = round(float(tramo["size"]), 1)
+                    cuenta[cuerpo] = cuenta.get(cuerpo, 0) + len(tramo["text"].strip())
+    except Exception as exc:  # noqa: BLE001 - sin el cuerpo se usa el habitual
+        log.debug("No he podido medir la letra de una ecuación: %s", exc, exc_info=True)
+    return max(cuenta, key=lambda c: (cuenta[c], c)) if cuenta else 12.0
+
+
+def ecuacion_de_figura(datos: bytes) -> tuple[float, float] | None:
+    """(ancho, cuerpo de letra) si esa imagen es una ecuación recortada del PDF."""
+    return _ECUACION_DE_PNG.get(_clave_png(datos))
+
+
 def imagen_de_pagina(
     ruta: Path,
     pagina: int,
@@ -286,5 +308,10 @@ def imagen_de_pagina(
         entregada = recortar_imagen(figura.datos, recorte) if recorte else figura.datos
         if figura.rotulo:
             _ROTULO_DE_PNG[_clave_png(entregada)] = figura.rotulo
+        if figura.tipo == "ecuación" and not recorte and figura.caja:
+            _ECUACION_DE_PNG[_clave_png(entregada)] = (
+                figura.caja[2] - figura.caja[0],
+                _cuerpo_de_letra(ruta, figura.pagina, figura.caja, contrasena),
+            )
         return entregada
     return None

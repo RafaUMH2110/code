@@ -44,6 +44,12 @@ from PySide6.QtWidgets import (
 LETRA_MINIMA = 9
 LETRA_MAXIMA = 24
 
+# Aire alrededor de los títulos del texto, por nivel: (encima, debajo), en píxeles.
+MARGENES_DE_TITULO = {2: (34, 16), 3: (24, 10), 4: (16, 8)}
+# Y en el índice: lo que se añade al alto de un apartado y de un subapartado.
+AIRE_APARTADO = 20
+AIRE_SUBAPARTADO = 8
+
 
 def ancla(titulo: str) -> str:
     """El nombre de un apartado como lo forma GitHub: «2.1 Qué hace» → «21-qué-hace»."""
@@ -70,10 +76,13 @@ class _TitulosEnVariasLineas(QStyledItemDelegate):
         while padre.isValid():
             sangrias, padre = sangrias + 1, padre.parent()
         ancho = max(80, self.arbol.viewport().width() - sangrias * self.arbol.indentation())
-        caja = option.fontMetrics.boundingRect(
+        propia = QStyleOptionViewItem(option)
+        self.initStyleOption(propia, index)  # con la negrita de los apartados
+        caja = propia.fontMetrics.boundingRect(
             0, 0, ancho - 12, 10_000, Qt.TextFlag.TextWordWrap, str(index.data())
         )
-        return QSize(ancho, caja.height() + 8)
+        aire = AIRE_SUBAPARTADO if index.parent().isValid() else AIRE_APARTADO
+        return QSize(ancho, caja.height() + aire)
 
 
 class VisorAyuda(QDialog):
@@ -175,6 +184,7 @@ class VisorAyuda(QDialog):
         )
         self._dar_forma_a_las_tablas(documento.rootFrame())
         self._partir_lineas_de_codigo(documento)
+        self._separar_titulos(documento)
         self._montar_indice()
         # Al cargar, el cursor queda al final: sin esto el manual se abre por abajo.
         self.texto.moveCursor(QTextCursor.MoveOperation.Start)
@@ -270,6 +280,9 @@ class VisorAyuda(QDialog):
                     if padres:
                         padres[-1][1].addChild(item)
                     else:
+                        negrita = QFont(self.indice.font())
+                        negrita.setBold(True)
+                        item.setFont(0, negrita)
                         self.indice.addTopLevelItem(item)
                     padres.append((nivel, item))
             bloque = bloque.next()
@@ -298,6 +311,19 @@ class VisorAyuda(QDialog):
             formato = bloque.blockFormat()
             if formato.nonBreakableLines():
                 formato.setNonBreakableLines(False)
+                QTextCursor(bloque).setBlockFormat(formato)
+            bloque = bloque.next()
+
+    @staticmethod
+    def _separar_titulos(documento: QTextDocument) -> None:
+        """Que se vea dónde acaba un apartado y empieza el siguiente o su subapartado."""
+        bloque = documento.begin()
+        while bloque.isValid():
+            formato = bloque.blockFormat()
+            margenes = MARGENES_DE_TITULO.get(formato.headingLevel())
+            if margenes:
+                formato.setTopMargin(margenes[0])
+                formato.setBottomMargin(margenes[1])
                 QTextCursor(bloque).setBlockFormat(formato)
             bloque = bloque.next()
 

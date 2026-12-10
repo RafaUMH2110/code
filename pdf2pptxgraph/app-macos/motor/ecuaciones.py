@@ -13,6 +13,9 @@ from typing import Final
 from typing import Sequence
 
 from .terceros import (  # noqa: F401
+    MSO_ANCHOR,
+    MSO_AUTO_SIZE,
+    PP_ALIGN,
     etree,
 )
 
@@ -22,8 +25,13 @@ from .configuracion import (
     log,
 )
 from .datos import (
+    Cancelado,
     Config,
     ErrorDeUso,
+)
+from .texto_pptx import (
+    NS_A14,
+    NS_MC,
 )
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
@@ -113,12 +121,15 @@ def _herramientas_de_ecuaciones() -> tuple[Any, Any] | None:
     return a_mathml, a_omml
 
 
-def latex_a_omml(latex: str, tamano: float, herramientas: tuple[Any, Any] | None = None) -> Any | None:
+def latex_a_omml(
+    latex: str, tamano: float, herramientas: tuple[Any, Any] | None = None, color: str = ""
+) -> Any | None:
     """
     Una ecuación de PowerPoint (elemento `m:oMath`) a partir de LaTeX, o None si no se puede.
 
     `tamano` es el cuerpo de letra en puntos. Cada tramo lleva su `a:rPr` con
-    Cambria Math, que es lo que PowerPoint escribe él mismo.
+    Cambria Math, que es lo que PowerPoint escribe él mismo. Sin `color`
+    (hexadecimal) la ecuación toma el del tema.
     """
     herramientas = herramientas or _herramientas_de_ecuaciones()
     if herramientas is None or not latex.strip():
@@ -141,6 +152,9 @@ def latex_a_omml(latex: str, tamano: float, herramientas: tuple[Any, Any] | None
         rpr = etree.Element(f"{{{NS_DML}}}rPr")
         rpr.set("lang", "es-ES")
         rpr.set("sz", str(max(100, int(round(tamano * 100)))))
+        if color:
+            relleno = etree.SubElement(rpr, f"{{{NS_DML}}}solidFill")
+            etree.SubElement(relleno, f"{{{NS_DML}}}srgbClr").set("val", color.lstrip("#").upper())
         letra = etree.SubElement(rpr, f"{{{NS_DML}}}latin")
         letra.set("typeface", "Cambria Math")
         letra.set("panose", "02040503050406030204")
@@ -206,6 +220,8 @@ def transcribir_ecuaciones(
                 cliente, cfg, sistema=PROMPT_ECUACIONES, contenido=contenido,
                 esquema=ESQUEMA_ECUACIONES, etiqueta=etiqueta,
             )
+        except Cancelado:
+            raise  # «Cancelar» y el tope de coste paran la conversión entera
         except ErrorDeUso as exc:
             log.warning("⚠ No he podido leer las ecuaciones (%s): se quedan como imagen.", exc)
             continue
@@ -221,3 +237,35 @@ def transcribir_ecuaciones(
     if cfg.cache and pendientes:
         _guardar_cache_ecuaciones(cache)
     return resultado
+
+
+def poner_ecuacion(forma: Any, ecuacion: Any, centrada: bool, reserva: Any | None = None) -> None:
+    """
+    Convierte un cuadro de texto en una ecuación de PowerPoint.
+
+    `ecuacion` es lo que devuelve `latex_a_omml`; `reserva`, la forma (la imagen
+    de la fórmula) que verán los programas que no entienden las ecuaciones.
+    """
+    marco = forma.text_frame
+    marco.word_wrap = False
+    marco.auto_size = MSO_AUTO_SIZE.NONE
+    marco.vertical_anchor = MSO_ANCHOR.MIDDLE
+    marco.margin_left = marco.margin_right = marco.margin_top = marco.margin_bottom = 0
+    parrafo = marco.paragraphs[0]
+    parrafo.alignment = PP_ALIGN.CENTER if centrada else PP_ALIGN.LEFT
+    caja_a14 = etree.SubElement(parrafo._p, f"{{{NS_A14}}}m", nsmap={"a14": NS_A14, "m": NS_MATE})
+    para = etree.SubElement(caja_a14, f"{{{NS_MATE}}}oMathPara")
+    propiedades = etree.SubElement(para, f"{{{NS_MATE}}}oMathParaPr")
+    etree.SubElement(propiedades, f"{{{NS_MATE}}}jc").set(f"{{{NS_MATE}}}val", "center" if centrada else "left")
+    para.append(ecuacion)
+
+    elemento = forma._element
+    alterno = etree.Element(f"{{{NS_MC}}}AlternateContent", nsmap={"mc": NS_MC})
+    eleccion = etree.SubElement(alterno, f"{{{NS_MC}}}Choice", nsmap={"a14": NS_A14})
+    eleccion.set("Requires", "a14")
+    elemento.addprevious(alterno)
+    eleccion.append(elemento)
+    if reserva is not None:
+        sustituta = reserva._element
+        sustituta.getparent().remove(sustituta)
+        etree.SubElement(alterno, f"{{{NS_MC}}}Fallback").append(sustituta)

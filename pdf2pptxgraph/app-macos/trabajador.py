@@ -66,7 +66,7 @@ class Peticion:
     planificar: bool = False  # una llamada previa que reparte el contenido
     verificar: bool = True  # contrastar cifras y siglas con el PDF y avisar de erratas
     lotes_paralelo: int = 0  # lotes a la vez; 0 = automático
-    ecuaciones_editables: bool = False  # al copiar un PowerPoint: ecuaciones como ecuaciones
+    ecuaciones_editables: bool = False  # las fórmulas, como ecuaciones de PowerPoint
     preguntas: int = 0  # preguntas de repaso por bloque
     preguntas_destino: str = "diapositivas"  # diapositivas | documento | ambos
     historial: bool = True
@@ -516,8 +516,9 @@ class Trabajador(QObject):
             "salida": salida,
             "diapositivas": self._cuenta,
             "plantilla": cfg.plantilla.nombre,
-            "uso": "sin llamadas a la API (guion ya generado)",
-            "coste": "",
+            # El guion ya estaba pagado: solo pueden quedar las ecuaciones.
+            "uso": cfg.contador.resumen() if cfg.contador.llamadas else "sin llamadas a la API (guion ya generado)",
+            "coste": cfg.contador.coste_escrito(cfg.modelo) if cfg.contador.llamadas else "",
         }
 
     def _desde_guion(self) -> dict[str, Any]:
@@ -535,7 +536,8 @@ class Trabajador(QObject):
             "salida": salida,
             "diapositivas": self._cuenta,
             "plantilla": cfg.plantilla.nombre,
-            "uso": "sin llamadas a la API",
+            "uso": cfg.contador.resumen() if cfg.contador.llamadas else "sin llamadas a la API",
+            "coste": cfg.contador.coste_escrito(cfg.modelo) if cfg.contador.llamadas else "",
         }
 
     def _traducir(self) -> dict[str, Any]:

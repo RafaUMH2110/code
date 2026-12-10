@@ -105,6 +105,8 @@ class ConstructorPptx(PortadaMixin, SeccionMixin, ContenidoMixin, ColumnasMixin,
         self.numero: int = 0  # número visible de diapositiva
         self.figuras_puestas: int = 0  # figuras que han acabado en una diapositiva
         self.figuras_svg: int = 0  # …y de ellas, las que llevan también su SVG
+        self.ecuaciones: int = 0  # fórmulas que han salido como ecuación editable
+        self.ecuaciones_pendientes = []
         self.titulo_presentacion: str = ""  # para el pie; se fija en construir()
         self.fuera: list[str] = []  # contenido del PDF que no ha entrado; ídem
 
@@ -181,6 +183,7 @@ class ConstructorPptx(PortadaMixin, SeccionMixin, ContenidoMixin, ColumnasMixin,
         if self.cfg.cierre:
             self.cierre(guion.cierre_titulo, guion.cierre_puntos)
 
+        self._convertir_ecuaciones()
         self._limpiar_marcadores(self.presentacion)
         self.fuera = informar_de_lo_que_falta(guion.diapositivas, self.cfg, usadas)
 

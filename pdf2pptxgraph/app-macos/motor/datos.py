@@ -325,7 +325,7 @@ class _ConfigFiguras(_ConfigRedaccion):
     figuras_elegidas: dict[int, int] = field(default_factory=dict)
     # Imagen propia que sustituye a la de una página: {página: ruta}.
     figuras_propias: dict[int, str] = field(default_factory=dict)
-    ecuaciones_editables: bool = False  # en la copia desde PowerPoint: las ecuaciones, como ecuaciones
+    ecuaciones_editables: bool = False  # las fórmulas, como ecuaciones de PowerPoint (usa la API)
 
 
 @dataclass(slots=True)

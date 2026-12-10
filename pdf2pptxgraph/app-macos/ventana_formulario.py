@@ -305,14 +305,12 @@ class FormularioMixin:
 
         self.casilla_ecuaciones = QCheckBox("Ecuaciones editables (usa el modelo)")
         self.casilla_ecuaciones.setToolTip(
-            "Las fórmulas pasan a ser ecuaciones de PowerPoint que se pueden editar, en vez\n"
-            "de imágenes. El modelo lee cada una y la escribe en LaTeX; si alguna no se lee\n"
-            "con seguridad, se queda como imagen. Usa la API (coste pequeño, por fórmula) y\n"
-            "necesita latex2mathml y mathml2omml. Solo con «El PDF viene de un PowerPoint»."
+            "Las fórmulas pasan a ser ecuaciones de PowerPoint editables, en vez de imágenes.\n"
+            "El modelo las lee con la API; la que no lea con seguridad se queda como imagen.\n"
+            "Sin «viene de un PowerPoint», marca antes «Llevar las figuras del PDF…»."
         )
         self.casilla_ecuaciones.setEnabled(False)
         formulario.addRow(self.casilla_ecuaciones)
-
         grupo.setLayout(formulario)
         return grupo
 
@@ -744,6 +742,8 @@ class FormularioMixin:
         self.casilla_svg.setEnabled(False)
         self.casilla_figuras.toggled.connect(self._actualizar_casilla_svg)
         self.casilla_hueco.toggled.connect(self._actualizar_casilla_svg)
+        for casilla in (self.casilla_figuras, self.casilla_hueco):
+            casilla.toggled.connect(self._actualizar_casilla_ecuaciones)
 
         fila_incluir = QHBoxLayout()
         fila_incluir.setContentsMargins(0, 0, 0, 0)
