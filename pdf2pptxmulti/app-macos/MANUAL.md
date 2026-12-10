@@ -129,6 +129,10 @@ La ventana tiene dos columnas:
 
 Puedes mover la división entre las dos arrastrándola.
 
+**La primera vez** la ventana se abre centrada y con el ancho necesario para ver
+el formulario en sus dos columnas (todo el que haya, si la pantalla es pequeña).
+Después se abre donde y como la dejaste.
+
 **Todo lo que pongas se guarda solo.** Al cerrar y volver a abrir, el formulario
 está como lo dejaste. *Edición → Restablecer los parámetros* lo devuelve a los
 valores de fábrica.
@@ -988,7 +992,7 @@ doble clic, hace falta cuenta de desarrollador; está en `MANUAL_VSCODE.md`,
 apartado 11 bis.
 
 **¿Qué versión estoy ejecutando?**
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.1.1`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.1.2`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

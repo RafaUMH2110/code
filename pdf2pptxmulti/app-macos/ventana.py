@@ -46,7 +46,7 @@ from trabajador import ComprobadorClave, Trabajador
 
 
 from ventana_acciones import AccionesMixin
-from ventana_ajuste import AjusteMixin
+from ventana_ajuste import AjusteMixin, geometria_inicial
 from ventana_cola import ColaMixin
 from ventana_comun import VERSION, SIN_PERFIL, SIN_PLANTILLA  # noqa: F401 - se reexportan
 from ventana_conversion import ConversionMixin
@@ -133,7 +133,7 @@ class Ventana(
 
     def _restaurar_geometria(self) -> None:
         """
-        Tamaño inicial: el que quepa todo, o el que el usuario dejó la última vez.
+        Tamaño inicial: el que quepa todo, centrado, o el que el usuario dejó la última vez.
 
         El mínimo se calcula a partir de lo que de verdad ocupa el formulario,
         así que la ventana nunca se abre cortando contenido.
@@ -147,11 +147,23 @@ class Ventana(
                 return  # cabe en la pantalla actual: se respeta
         ancho, alto = self._tamano_preferido()
         pantalla = QApplication.primaryScreen()
-        disponible = pantalla.availableGeometry() if pantalla is not None else None
-        if disponible is not None:  # la pantalla manda sobre lo que pida el formulario
-            ancho = min(ancho, disponible.width() - 60)
-            alto = min(alto, disponible.height() - 60)
+        if pantalla is not None:  # la pantalla manda sobre lo que pida el formulario
+            zona = geometria_inicial(pantalla.availableGeometry(), ancho, alto)
+            ancho, alto = zona.width(), zona.height()
+            self.move(zona.topLeft())
         self.resize(max(ancho, self.minimumWidth()), max(alto, self.minimumHeight()))
+        # El panel derecho, con lo justo: primero, sitio para las dos columnas del formulario.
+        self.division.setSizes([self.ANCHO_DOS_COLUMNAS + 30, self._ancho_del_panel()])
+
+    def _ancho_del_panel(self) -> int:
+        """
+        Ancho que necesita el panel de la derecha.
+
+        Depende del sistema: en macOS los cuatro botones de arriba piden bastante
+        más que en Linux, y dar por hechos 390 px dejaba el formulario sin sitio.
+        """
+        return max(390, self.division.widget(1).minimumSizeHint().width(),
+                   self.division.widget(1).minimumWidth())
 
     def _tamano_preferido(self) -> tuple[int, int]:
         """
@@ -170,7 +182,7 @@ class Ventana(
         # El margen extra no es decorativo: a la anchura real algunas etiquetas
         # envuelven en dos líneas y el formulario crece un poco respecto a lo
         # que pide en frío. Sin ese aire aparecería una barra por doce píxeles.
-        panel = max(390, self.division.sizes()[1])
+        panel = max(self._ancho_del_panel(), self.division.sizes()[1])
         ancho = formulario.width() + 40 + panel
         # Debe sobrar para las dos columnas del formulario: si el área queda
         # por debajo de ANCHO_DOS_COLUMNAS se apilan en una y todo se alarga.
