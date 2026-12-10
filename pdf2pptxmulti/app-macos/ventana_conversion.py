@@ -6,6 +6,7 @@ Se mezcla en `Ventana` (ventana.py); todos los métodos usan `self` de la ventan
 
 from __future__ import annotations
 
+import copy
 import html
 import re
 from datetime import datetime
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QInputDialog,
-    QMessageBox,
+    QMessageBox, QPushButton,
 )
 
 import ajustes as aj
@@ -418,6 +419,7 @@ class ConversionMixin:
             peticion.segundos_previos = 0.0
             self._avisos_conversion = []
             self.tarjeta.setVisible(False)
+            self._olvidar_guion_por_repasar()
         self.ultima_salida = None
         self._t_inicio = time.monotonic()
         self._reloj.start()
@@ -599,7 +601,8 @@ class ConversionMixin:
             if guion:
                 self._al_registrar("")
                 self._al_registrar(f"✓ Guion listo: {guion}")
-                self._al_registrar("  Revísalo y usa Archivo → Construir desde un guion…")
+                self._al_registrar("  Pulsa «Repasar el guion» para corregirlo y montar la presentación.")
+            self._ofrecer_repaso(resultado)
             return
 
         salida = resultado.get("salida")
@@ -640,6 +643,36 @@ class ConversionMixin:
             )
             if self.ajustes.obtener("abrir_al_terminar"):
                 self.abrir_resultado()
+
+    # ── Repasar después un guion pedido con «Solo el guion» ─────────────────
+
+    def _crear_boton_repasar(self) -> QPushButton:
+        self._guion_por_repasar: dict[str, Any] | None = None
+        self.boton_repasar = QPushButton("Repasar el guion")
+        self.boton_repasar.setAutoDefault(False)
+        self.boton_repasar.setToolTip(
+            "Abre este guion para borrar, ordenar o corregir diapositivas y montar la\n"
+            "presentación. No vuelve a llamar al modelo."
+        )
+        self.boton_repasar.clicked.connect(lambda _marcado=False: self.repasar_guion_pendiente())
+        self.boton_repasar.setVisible(False)
+        return self.boton_repasar
+
+    def _ofrecer_repaso(self, resultado: dict[str, Any]) -> None:
+        if resultado.get("guion_objeto") is not None:
+            self._guion_por_repasar = {**resultado, "pdf": self.campo_pdf.text().strip()}
+            self.boton_repasar.setVisible(True)
+
+    def _olvidar_guion_por_repasar(self) -> None:
+        self._guion_por_repasar = None
+        self.boton_repasar.setVisible(False)
+
+    def repasar_guion_pendiente(self) -> None:
+        """Abre el repaso del último «Solo el guion»; cancelar no estropea el guion."""
+        pendiente = self._guion_por_repasar
+        if pendiente is None or self._ocupado():
+            return
+        self._repasar_guion({**pendiente, "guion_objeto": copy.deepcopy(pendiente["guion_objeto"])})
 
     # ── Tarjeta de resultado y avisos ────────────────────────────────────────
 

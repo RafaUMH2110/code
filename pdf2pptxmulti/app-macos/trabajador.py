@@ -462,6 +462,7 @@ class Trabajador(QObject):
             return {
                 "tarea": "guion",
                 "guion": ruta_guion,
+                "guion_objeto": guion,  # para repasarlo después sin volver a pedirlo
                 "diapositivas": len(guion.diapositivas),
                 "uso": cfg.contador.resumen(),
                 "coste": cfg.contador.coste_escrito(cfg.modelo),

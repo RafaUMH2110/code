@@ -95,6 +95,7 @@ class AccionesMixin:
             self.bloques.clear()
             self._actualizar_resumen_bloques()
             self._pdf_anterior = texto
+            self._olvidar_guion_por_repasar()  # era de aquel documento
         if not texto:
             self._info_pdf = None
             self._pintar_info_pdf("Ningún PDF elegido todavía.", "atenuado")

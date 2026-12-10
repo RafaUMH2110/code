@@ -481,7 +481,7 @@ def _repartir_contenido(cfg: Config, guion: Guion, lotes: Sequence[tuple[int, in
     if 0 < cfg.max_diapositivas < len(guion.diapositivas):
         log.warning(
             "⚠ Salen %d diapositivas, %d más que el máximo de %d. Es orientativo: "
-            "no se descarta nada. Borra las que sobren con «Repasar el guion».",
+            "no se descarta nada. Si sobran, bórralas al repasar el guion antes de montarlo.",
             len(guion.diapositivas),
             len(guion.diapositivas) - cfg.max_diapositivas,
             cfg.max_diapositivas,

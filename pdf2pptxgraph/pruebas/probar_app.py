@@ -2891,6 +2891,39 @@ def _revisar_requisitos_y_errores() -> None:
     ventana.close()
 
 
+def _revisar_boton_repasar() -> None:
+    """Tras «Solo el guion» se puede repasar ese guion sin volver a pedirlo."""
+    print("\n37 bis) Botón «Repasar el guion»")
+    import ajustes as aj_
+    import tempfile
+    from PySide6.QtWidgets import QApplication
+    from ventana import Ventana
+    import motor as nucleo_
+
+    QApplication.instance() or QApplication([])
+    v = Ventana(aj_.Ajustes(), APP)
+    abiertos: list[dict] = []
+    v._repasar_guion = abiertos.append  # no abrir el panel de verdad
+    try:
+        comprobar(v.boton_repasar.isHidden(), "al abrir la app no está")
+        guion = nucleo_.Guion(titulo="T", diapositivas=[
+            nucleo_.Diapositiva(titulo="Una", notas="lo que cuento")])
+        v._al_terminar({"tarea": "guion", "guion": Path(tempfile.mkdtemp()) / "g.json",
+                        "guion_objeto": guion, "diapositivas": 1})
+        comprobar(not v.boton_repasar.isHidden(), "aparece al terminar «Solo el guion»")
+        comprobar("«Repasar el guion»" in v.registro.toPlainText(), "y el registro lo dice")
+        v.boton_repasar.click()
+        comprobar(len(abiertos) == 1 and abiertos[0]["guion_objeto"].diapositivas[0].notas == "lo que cuento",
+                  "al pulsarlo se abre el guion, con sus notas")
+        abiertos[0]["guion_objeto"].diapositivas.clear()
+        comprobar(len(guion.diapositivas) == 1, "sobre una copia: cancelar no lo estropea")
+        v.campo_pdf.setText("/otro/documento.pdf")
+        v._al_cambiar_pdf()
+        comprobar(v.boton_repasar.isHidden(), "al cambiar de PDF desaparece")
+    finally:
+        v.deleteLater()
+
+
 def _revisar_casilla_ecuaciones() -> None:
     print("\n37) Casilla «Ecuaciones editables»")
     import ajustes as aj_
@@ -3311,14 +3344,14 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.4.0", "1.4.0")
+    dialogo = construir_acerca_de(v, "1.5.0", "1.5.0")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXGraph 1.4.0" in textos, "el título del diálogo es PDF2PPTXGraph")
+    comprobar("PDF2PPTXGraph 1.5.0" in textos, "el título del diálogo es PDF2PPTXGraph")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
-    comprobar("motor 1.4.0" in textos and "Python" in textos, "y de qué copia se trata")
+    comprobar("motor 1.5.0" in textos and "Python" in textos, "y de qué copia se trata")
     comprobar(dialogo.width() >= 640, f"y es más ancho que antes ({dialogo.width()} px)")
     comprobar(dialogo.windowTitle() == "Acerca de PDF2PPTXGraph", "con título propio en la barra")
     comprobar(all(not e.wordWrap() for e in dialogo.findChildren(QLabel) if e.text() and "<" not in e.text()),
@@ -3405,6 +3438,7 @@ _revisar_prevision_diapositivas()
 _revisar_desde_pptx()
 _revisar_asistente()
 _revisar_casilla_ecuaciones()
+_revisar_boton_repasar()
 _revisar_requisitos_y_errores()
 _revisar_nombre_de_salida()
 _revisar_sello_de_modificacion()

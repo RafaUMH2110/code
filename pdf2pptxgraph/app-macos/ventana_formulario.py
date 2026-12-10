@@ -406,7 +406,7 @@ class FormularioMixin:
         self.tarjeta_resumen.setWordWrap(True)
         self._ajustar_alto(self.tarjeta_resumen)
         caja.addWidget(self.tarjeta_resumen)
-
+        caja.addWidget(self._crear_boton_repasar())
         self.boton_avisos = QPushButton()
         self.boton_avisos.setCheckable(True)
         self.boton_avisos.setAutoDefault(False)
