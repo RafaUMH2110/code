@@ -385,6 +385,15 @@ def _revisar_pantallas_pequenas() -> None:
     poner(1512, 830)
     comprobar(ventana._nivel_compacto == 0 and sobra() > 0, "con el ajuste desactivado se deja como estaba y se desplaza")
     ajustes.fijar("ajustar_letra", True)
+
+    # La lista de un desplegable no es parte del formulario: compactar no debe tocarla.
+    cajas = [c.view().parentWidget() for c in (ventana.combo_modo, ventana.combo_effort)]
+    for nivel in range(len(ventana.NIVELES_COMPACTOS)):
+        ventana._aplicar_nivel_compacto(nivel, 10.0)
+    comprobar(
+        all(c.layout().spacing() <= 0 and c.layout().contentsMargins().top() == 0 for c in cajas),
+        "al compactar, las listas desplegables conservan su alto",
+    )
     ventana.close()
 
 
@@ -3075,11 +3084,11 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.1.1", "1.2.0")
+    dialogo = construir_acerca_de(v, "1.1.2", "1.2.0")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXGraph 1.1.1" in textos, "el título del diálogo es PDF2PPTXGraph")
+    comprobar("PDF2PPTXGraph 1.1.2" in textos, "el título del diálogo es PDF2PPTXGraph")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
     comprobar("motor 1.2.0" in textos and "Python" in textos, "y de qué copia se trata")
