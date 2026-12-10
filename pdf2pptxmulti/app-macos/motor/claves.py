@@ -150,6 +150,18 @@ def claves_disponibles(proveedor: str | None = None) -> list[ClaveApi]:
     return unicas
 
 
+def parece_clave(texto: str) -> bool:
+    """¿Es esto una clave (de quien sea) y no el nombre de una? Para no repetirla en un mensaje."""
+    if texto.startswith(("sk-", "AIza", "AQ.")):
+        return True
+    return (
+        len(texto) >= 24
+        and " " not in texto
+        and any(c.islower() for c in texto)
+        and any(c.isdigit() for c in texto)
+    )
+
+
 def elegir_clave(nombre: str = "", proveedor: str = ANTHROPIC) -> ClaveApi:
     """
     Busca una clave de ese proveedor por nombre; sin nombre, devuelve la preferida.
@@ -191,9 +203,8 @@ def elegir_clave(nombre: str = "", proveedor: str = ANTHROPIC) -> ClaveApi:
             return elegida
 
     lista = "\n".join(f"   · {c.nombre}  ({c.origen})" for c in disponibles)
-    raise ErrorDeUso(
-        f"No encuentro ninguna clave de {ficha.nombre} que se llame «{nombre}».\nDisponibles:\n{lista}"
-    )
+    buscada = "como la indicada" if parece_clave(nombre) else f"que se llame «{nombre}»"
+    raise ErrorDeUso(f"No encuentro ninguna clave de {ficha.nombre} {buscada}.\nDisponibles:\n{lista}")
 
 
 _limites: dict[str, int] = {}

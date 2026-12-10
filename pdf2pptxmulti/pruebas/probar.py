@@ -3509,6 +3509,20 @@ def prueba_marcadores_reales() -> None:
               "sin diseños con título, cae a cuadros de texto sin fallar")
 
 
+def prueba_claves_en_los_errores() -> None:
+    """Un texto con pinta de clave no se repite en el mensaje de error."""
+    print("\n38 bis 6) Las claves no salen en los errores")
+    os.environ.setdefault("ANTHROPIC_API_KEY", "sk-ant-de-prueba")
+    for pasada, se_repite in (("abc123def456ghi789jkl012mno", False), ("DEPARTAMENTO", True)):
+        try:
+            app.elegir_clave(pasada)
+            texto = ""
+        except app.ErrorDeUso as exc:
+            texto = str(exc)
+        comprobar(bool(texto) and (pasada in texto) is se_repite,
+                  f"{'un nombre mal escrito sí' if se_repite else 'una clave desconocida no'} se repite")
+
+
 def prueba_erratas_del_original() -> None:
     """Valores imposibles en el PDF (IP, máscara, fecha, puerto): se avisa, sin corregir."""
     import logging
@@ -3873,6 +3887,7 @@ if __name__ == "__main__":
     prueba_varias_figuras()
     prueba_marcadores_reales()
     prueba_lotes_en_paralelo()
+    prueba_claves_en_los_errores()
     prueba_erratas_del_original()
     prueba_maximo_y_revision()
     prueba_unir_traducir_comparar()
