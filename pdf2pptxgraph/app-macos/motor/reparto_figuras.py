@@ -134,12 +134,14 @@ def colocar_huerfanas(
                 pendientes = pendientes[len(libres):]
             for figura in pendientes:
                 suyas = [d.titulo for d in diapositivas if d.pagina == pagina and d.titulo]
+                # La última de la página puede ser otra figura: sin esto, «(figura) (figura)».
+                ultima = re.sub(r"(\s*\(figura\)(\s+\d+)?)+$", "", suyas[-1]) if suyas else ""
                 titulo = " ".join(figura.rotulo.split()) or (
-                    f"{suyas[-1][:58]} (figura)" if suyas else f"Figura de la página {pagina}"
+                    f"{ultima[:58]} (figura)" if ultima else f"Figura de la página {pagina}"
                 )
                 # Dos diapositivas con el mismo título se confunden en el índice y al navegar.
                 usados = {" ".join(d.titulo.lower().split()) for d in diapositivas}
-                base, numero = titulo[:62], 1
+                base, numero = titulo[:67], 1
                 while " ".join(titulo.lower().split()) in usados:
                     numero += 1
                     titulo = f"{base} {numero}"
