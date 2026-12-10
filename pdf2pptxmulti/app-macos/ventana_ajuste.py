@@ -84,6 +84,11 @@ class AjusteMixin:
         if not hasattr(self, "_medidas_originales"):
             self._medidas_originales = {}
         for distribucion in [contenido.layout(), *contenido.findChildren(QLayout)]:
+            # La lista de cada desplegable cuelga de él pero es una ventana aparte: con
+            # márgenes o huecos añadidos se queda sin alto y no enseña sus opciones.
+            duenio = distribucion.parentWidget()
+            if duenio is not None and duenio.window() is not contenido.window():
+                continue
             clave = id(distribucion)
             if clave not in self._medidas_originales:
                 m = distribucion.contentsMargins()

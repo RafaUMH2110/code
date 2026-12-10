@@ -3075,11 +3075,11 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.1.0", "1.2.0")
+    dialogo = construir_acerca_de(v, "1.1.1", "1.2.0")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXMulti 1.1.0" in textos, "el título del diálogo es PDF2PPTXMulti")
+    comprobar("PDF2PPTXMulti 1.1.1" in textos, "el título del diálogo es PDF2PPTXMulti")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
     comprobar("motor 1.2.0" in textos and "Python" in textos, "y de qué copia se trata")
@@ -3252,6 +3252,15 @@ def prueba_proveedores_en_la_ventana() -> None:
         comprobar(v._grupo_de_salida in izquierda, "con «Avanzado» abierto, la salida va a la izquierda")
         v.boton_avanzado.setChecked(False)
         comprobar(v._grupo_de_salida in derecha, "y plegado vuelve a la derecha")
+
+        # La lista de un desplegable no es parte del formulario: compactar no debe tocarla.
+        cajas = [c.view().parentWidget() for c in (v.combo_proveedor, v.combo_modo, v.combo_effort)]
+        for nivel in range(len(v.NIVELES_COMPACTOS)):
+            v._aplicar_nivel_compacto(nivel, 10.0)
+        comprobar(
+            all(c.layout().spacing() <= 0 and c.layout().contentsMargins().top() == 0 for c in cajas),
+            "al compactar, las listas desplegables conservan su alto",
+        )
 
         # El selector de proveedor: filtra la lista, recuerda el modelo y avisa si falta la clave.
         avisos: list[str] = []
