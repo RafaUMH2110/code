@@ -434,7 +434,88 @@ def _cajas_de_ecuacion(pagina: Any) -> list[Caja]:
                 x0, y0, x1, y1 = (float(v) for v in linea["bbox"])
                 lineas.append((x0, y0, x1, y1))
     lineas.extend(_cajas_de_ecuacion_fragmentada(bloques))
+    lineas.extend(_cajas_de_fraccion(pagina))
     return _fusionar(lineas, holgura=ECUACION_HUECO_LINEAS / 2)
+
+
+def _cajas_de_fraccion(pagina: Any) -> list[Caja]:
+    """
+    Igualdades cortas con una fracción, como «G(s) = 1/(s(s−1))».
+
+    Tienen tan pocos trozos, o tan pocas letras de fuente matemática, que no las
+    reconoce ningún otro método. Se buscan por su forma: una raya corta con algo
+    justo encima y justo debajo, y un «=» a su altura.
+    """
+    try:
+        rayas = [d["rect"] for d in pagina.get_drawings()]
+        palabras = [
+            (cast(Caja, tuple(float(v) for v in p[:4])), str(p[4])) for p in pagina.get_text("words")
+        ]
+    except Exception as exc:  # noqa: BLE001 - página sin texto o sin dibujos
+        log.debug("No he podido buscar fracciones: %s", exc, exc_info=True)
+        return []
+
+    def prosa(texto: str) -> bool:
+        return re.search(r"[^\W\d_]{4,}", texto) is not None
+
+    resultado: list[Caja] = []
+    for raya in rayas:
+        if raya.height > 1.5 or not 8.0 <= raya.width <= 250.0:
+            continue
+        x0, x1, y = float(raya.x0), float(raya.x1), float(raya.y0 + raya.y1) / 2
+        encima: list[Caja] = []
+        debajo: list[Caja] = []
+        for caja, texto in palabras:
+            centro = (caja[1] + caja[3]) / 2
+            if caja[0] >= x0 - 4 and caja[2] <= x1 + 4 and 2 < abs(centro - y) <= 14 and not prosa(texto):
+                (encima if centro < y else debajo).append(caja)
+        iguales = [
+            caja for caja, texto in palabras
+            if "=" in texto and abs((caja[1] + caja[3]) / 2 - y) <= 6
+            and (0 <= x0 - caja[2] <= 30 or 0 <= caja[0] - x1 <= 30)
+        ]
+        if not (encima and debajo and iguales):
+            continue
+        region: Caja = (x0, y - 1, x1, y + 1)
+        for caja in (*encima, *debajo, *iguales):
+            region = _union(region, caja)
+        # El resto del miembro: lo que va seguido a su misma altura («G_p(z)»).
+        crece = True
+        while crece:
+            crece = False
+            for caja, texto in palabras:
+                alto_comun = min(region[3], caja[3]) - max(region[1], caja[1])
+                hueco = max(region[0] - caja[2], caja[0] - region[2])
+                if not prosa(texto) and alto_comun > (caja[3] - caja[1]) * 0.5 and 0 <= hueco <= 12:
+                    region = _union(region, caja)
+                    crece = True
+        resultado.append(region)
+    return resultado
+
+
+def _es_banda_de_rotulo(region: Caja, dentro: Sequence[tuple[Caja, str]], palabras: Sequence[Caja]) -> bool:
+    """
+    El fondo de color de un título: franjas y rayas de lado a lado con dos o tres renglones.
+
+    Con tantos rectángulos parece una tabla; lo que la distingue es que no hay
+    columnas: ningún renglón tiene dos textos separados.
+    """
+    ancho = region[2] - region[0]
+    if not dentro or any(tipo != "vectorial" or c[2] - c[0] < ancho * 0.95 for c, tipo in dentro):
+        return False
+    renglones: list[list[Caja]] = []
+    for caja in sorted((c for c in palabras if _solapan(region, c) > 0), key=lambda c: c[1] + c[3]):
+        if renglones and (caja[1] + caja[3]) / 2 < renglones[-1][-1][3]:
+            renglones[-1].append(caja)
+        else:
+            renglones.append([caja])
+    if not 1 <= len(renglones) <= 3:
+        return False
+    for renglon in renglones:
+        seguidas = sorted(renglon)
+        if any(b[0] - a[2] > 2.5 * (a[3] - a[1]) for a, b in zip(seguidas, seguidas[1:], strict=False)):
+            return False
+    return True
 
 
 def _es_simbolo_de_formula(span: dict[str, Any]) -> bool:
@@ -616,6 +697,11 @@ def _candidatas(pagina: Any, con_ecuaciones: bool = True) -> list[tuple[Caja, st
     bloques = _bloques_de_texto(pagina)
 
     candidatas: list[tuple[Caja, str, str]] = []
+    try:
+        palabras = [cast(Caja, tuple(float(v) for v in p[:4])) for p in pagina.get_text("words")]
+    except Exception as exc:  # noqa: BLE001 - página sin texto extraíble
+        log.debug("Sin palabras en una página: %s", exc, exc_info=True)
+        palabras = []
     for region in _fusionar([caja for caja, _ in trozos], holgura=12.0):
         area = _area(region)
         ancho, alto = region[2] - region[0], region[3] - region[1]
@@ -628,6 +714,14 @@ def _candidatas(pagina: Any, con_ecuaciones: bool = True) -> list[tuple[Caja, st
             continue
         # Lo que vive casi entero en la cabecera o en el pie es membrete.
         if (_solapan(region, cabecera) + _solapan(region, pie)) > area * 0.7:
+            continue
+        # Una raya no tiene área, así que se mira por su centro y no por el solape.
+        dentro = [
+            (caja, tipo) for caja, tipo in trozos
+            if region[0] - 1 <= (caja[0] + caja[2]) / 2 <= region[2] + 1
+            and region[1] - 1 <= (caja[1] + caja[3]) / 2 <= region[3] + 1
+        ]
+        if _es_banda_de_rotulo(region, dentro, palabras):
             continue
         dentro = [(caja, tipo) for caja, tipo in trozos if _solapan(region, caja) > 0]
         vectoriales = sum(1 for _, tipo in dentro if tipo == "vectorial")

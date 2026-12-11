@@ -142,6 +142,10 @@ if "ok" in res:
     comprobar(res["ok"]["diapositivas"] > 0, "cuenta diapositivas > 0")
     comprobar(res["ok"]["guion"] is not None and Path(res["ok"]["guion"]).is_file(), "guarda también el guion en JSON")
 
+base.ClienteFalso.libreto_global = []
+res = ejecutar_sincrono(Trabajador(peticion_base(tarea="convertir", regenerar=True)))
+comprobar("ok" in res, f"«Regenerar» también termina sin fallo ({res.get('fallo')})")
+
 # ── 2. Con una plantilla concreta (umh-azul) y color de override ───────────
 print("\n2) Conversión con --plantilla umh-azul y color de override")
 peticion = peticion_base(tarea="convertir", plantilla="umh-azul", color="2E7D32")
@@ -3474,14 +3478,14 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.8.1", "1.8.1")
+    dialogo = construir_acerca_de(v, "1.9.0", "1.9.0")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXMulti 1.8.1" in textos, "el título del diálogo es PDF2PPTXMulti")
+    comprobar("PDF2PPTXMulti 1.9.0" in textos, "el título del diálogo es PDF2PPTXMulti")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
-    comprobar("motor 1.8.1" in textos and "Python" in textos, "y de qué copia se trata")
+    comprobar("motor 1.9.0" in textos and "Python" in textos, "y de qué copia se trata")
     comprobar(dialogo.width() >= 640, f"y es más ancho que antes ({dialogo.width()} px)")
     comprobar(dialogo.windowTitle() == "Acerca de PDF2PPTXMulti", "con título propio en la barra")
     comprobar(all(not e.wordWrap() for e in dialogo.findChildren(QLabel) if e.text() and "<" not in e.text()),

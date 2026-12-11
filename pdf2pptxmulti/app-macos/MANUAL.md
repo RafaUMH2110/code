@@ -519,6 +519,10 @@ nada mejor: un esquema o una imagen de esa página siempre pasan por delante. Va
 Con esa casilla marcada, una figura que sea una fórmula **ya escrita en el texto de una
 diapositiva de la misma página** no se repite: el texto ocupa su sitio y el registro dice cuántas se han omitido.
 
+También se reconocen las igualdades cortas con una fracción, como `G(s) = 1/(s(s−1))`, aunque no
+estén en una fuente matemática. Las bandas de color de un título (franjas de lado a lado sin
+columnas) no se toman como figura.
+
 **Qué hace esa casilla en la conversión normal:**
 
 - **En el texto:** se pide al modelo que escriba cada expresión en LaTeX entre signos de dólar, y al
@@ -528,7 +532,9 @@ diapositiva de la misma página** no se repite: el texto ocupa su sitio y el reg
   ecuación en el mismo sitio. Las que no lea con seguridad, las que formen parte de un esquema y las
   recortadas o sustituidas a mano se quedan como imagen.
 - Keynote, Google Slides y LibreOffice enseñan la fórmula en texto o como imagen.
-- Al marcarla o desmarcarla, el guion se vuelve a pedir al modelo (no sirve el de la caché).
+- Al marcarla o desmarcarla con un guion ya guardado en la caché, no se vuelve a pedir entero: al
+  marcarla solo se envían los textos con fórmulas para escribirlas en LaTeX (sin el PDF); al
+  desmarcarla no se llama al modelo. «Regenerar» sí lo pide todo de nuevo.
 
 Si una página tiene varias, la galería las
 enseña todas y se elige cuál usar. Los rectángulos invisibles que PowerPoint añade al exportar a
@@ -1138,7 +1144,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 
 ### 16.12 ¿Qué versión estoy ejecutando?
 
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.8.1`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.9.0`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

@@ -487,6 +487,9 @@ from .cache import (
     vaciar_cache,
     vaciar_cache_ecuaciones,
 )
+from .formulas_guion import (
+    aprovechar_la_otra_forma,
+)
 from .guion import (
     _anunciar_conversion,
     _poner_marco,
@@ -555,6 +558,7 @@ from .ecuaciones import (
     transcribir_ecuaciones,
     PATRON_FORMULA,
     ecuaciones_en_el_texto,
+    cuerpo_que_cabe,
     formula_ya_escrita,
     latex_a_texto,
     partes_de_formula,

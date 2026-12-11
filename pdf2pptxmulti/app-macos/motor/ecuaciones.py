@@ -331,6 +331,29 @@ def latex_a_texto(latex: str) -> str:
     return latex if raiz is None else _en_linea(raiz)
 
 
+def _letras_de_ancho(nodo: Any) -> float:
+    """Lo que ocupa a lo ancho, en letras: una fracción, lo que su parte más larga."""
+    etiqueta = str(nodo.tag).replace(_NS_MATHML, "")
+    hijos = [_letras_de_ancho(h) for h in nodo]
+    if etiqueta == "mfrac" and hijos:
+        return max(hijos)
+    if etiqueta in ("msup", "msub", "msubsup", "mover", "munder", "munderover") and hijos:
+        resto = max(hijos[1:], default=0.0) * 0.7
+        return max(hijos[0], resto) if etiqueta.startswith(("mover", "munder")) else hijos[0] + resto
+    if etiqueta == "mspace":
+        ancho = str(nodo.get("width") or "")
+        return float(ancho[:-2] or 0) * 2 if ancho.endswith("em") else 0.0
+    return len((nodo.text or "").strip()) + sum(hijos)
+
+
+def cuerpo_que_cabe(latex: str, cuerpo: float, ancho_pt: float) -> float:
+    """El cuerpo de letra, reducido si hace falta para que la fórmula no se salga."""
+    raiz = _mathml(latex)
+    letras = _letras_de_ancho(raiz) if raiz is not None else 0.0
+    # Cambria Math ocupa de media algo más de medio cuadratín por signo.
+    return min(cuerpo, max(8.0, ancho_pt / (letras * 0.58))) if letras else cuerpo
+
+
 def _separa_formulas(nodo: Any) -> bool:
     """Una flecha (con o sin rótulo) o un espacio ancho entre dos igualdades."""
     etiqueta = str(nodo.tag).replace(_NS_MATHML, "")
