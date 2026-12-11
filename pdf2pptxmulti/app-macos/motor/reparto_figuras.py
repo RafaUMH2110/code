@@ -26,6 +26,7 @@ from .figuras_imagen import (
     _parecidas,
 )
 from .figuras_regiones import (
+    titulo_de_rotulo,
     Figura,
     _solapan,
 )
@@ -136,7 +137,7 @@ def colocar_huerfanas(
                 suyas = [d.titulo for d in diapositivas if d.pagina == pagina and d.titulo]
                 # La última de la página puede ser otra figura: sin esto, «(figura) (figura)».
                 ultima = re.sub(r"(\s*\(figura\)(\s+\d+)?)+$", "", suyas[-1]) if suyas else ""
-                titulo = " ".join(figura.rotulo.split()) or (
+                titulo = titulo_de_rotulo(figura.rotulo) or (
                     f"{ultima[:58]} (figura)" if ultima else f"Figura de la página {pagina}"
                 )
                 # Dos diapositivas con el mismo título se confunden en el índice y al navegar.
