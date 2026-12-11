@@ -139,6 +139,7 @@ temáticos (agrupando las diapositivas anteriores, no copiando sus títulos uno 
 y la diapositiva de cierre con las ideas que deben recordarse.
 
 El título de la portada es el que el propio documento trae en su primera página o en
-sus metadatos, tal cual (sin la cabecera de página ni el número de versión). Solo si no
+sus metadatos, tal cual (sin la cabecera de página ni el número de versión). La línea
+marcada «letra más grande» suele ser ese título, y la marca no forma parte de él. Solo si no
 trae ninguno lo redactas tú, a partir de los títulos de arriba y sin añadir ideas que no
 estén en ellos. El subtítulo, igual: el del documento si lo hay."""

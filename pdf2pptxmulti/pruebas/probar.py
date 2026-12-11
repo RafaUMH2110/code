@@ -3487,6 +3487,36 @@ def prueba_figuras_por_afinidad() -> None:
     comprobar(ligas[0].figura == catalogo["F3.1"].huella, "sin palabras en común, manda el orden de siempre")
 
 
+def prueba_figura_tras_la_que_la_comenta() -> None:
+    """Si la diapositiva que habla de una figura es de columnas, la figura va detrás, no a otra que habla de otra cosa."""
+    print("\n37 decies) Figura cuya diapositiva no admite figura")
+    pdf = RAIZ / "referencia" / "Referencia_pruebas_tecnologia.pdf"
+    if not pdf.exists():
+        print("  (sin el PDF de referencia, se omite)")
+        return
+    cfg = app.Config(pdf=pdf, figuras=True, plantilla=app.cargar_plantilla(""))
+    catalogo = app.figuras_numeradas(pdf, 3, 3)
+    diapositivas = app.convertir_diapositivas([
+        {"titulo": "La integral impropia de la delta vale 1", "pagina": 3, "puntos": ["La transformada de Laplace vale 1"]},
+        {
+            "titulo": "La misma respuesta al escalón puede guardarse en dos formatos", "pagina": 3, "tipo": "dos_columnas",
+            "subtitulo": "Ráster PNG | Vectorial PDF",
+            "puntos": [
+                {"texto": "La gráfica de la respuesta al escalón unitario en formato ráster PNG", "columna": 1},
+                {"texto": "La misma gráfica del regulador PID y el lazo abierto en formato vectorial PDF", "columna": 2},
+            ],
+        },
+        {"titulo": "Una placa con encapsulados", "pagina": 3, "puntos": ["La placa de la fotografía"]},
+    ])
+    nuevas = app.colocar_huerfanas(diapositivas, cfg, [(3, 3)])
+    titulos = [d.titulo for d in diapositivas]
+    comprobar(nuevas == 1, f"la gráfica tiene diapositiva propia ({nuevas})")
+    comprobar(diapositivas[0].figura == 0, "la de la integral no se queda con una gráfica que no es suya")
+    comprobar(diapositivas[1].tipo == "dos_columnas" and diapositivas[1].figura == 0, "la de columnas sigue sin figura")
+    comprobar(diapositivas[2].figura == catalogo["F3.1"].huella, f"la gráfica va justo detrás de la que la comenta ({titulos})")
+    comprobar(diapositivas[3].figura == catalogo["F3.2"].huella, "y la foto sigue con la suya")
+
+
 def prueba_recortes_de_ecuaciones() -> None:
     """Un recorte de ecuación lleva la ecuación entera y nada de las frases de al lado."""
     print("\n37 octies) Recortes de ecuaciones del PDF de referencia")
@@ -3537,11 +3567,19 @@ def prueba_titulo_propio_y_figuras_sin_inventar() -> None:
         info = app.analizar_pdf(pdf)
         comprobar("Sistemas electrónicos de control" in info.encabezado, f"el encabezado trae el título del documento ({info.encabezado!r})")
         comprobar(len(info.encabezado) <= 300, "y no es largo")
+        primera = info.encabezado.split(" / ")[0]
+        comprobar(primera.startswith("Sistemas electrónicos de control"), f"y el título va primero, sin la cabecera corrida ({info.encabezado!r})")
+        comprobar("Tecnologías de control · documento" not in info.encabezado, "la cabecera que se repite en cada página no cuenta")
+        comprobar("letra más grande" in info.encabezado, "se señala la línea de letra mayor como título")
         cfg = app.Config(pdf=pdf, plantilla=app.cargar_plantilla(""))
         peticion = app.prompt_marco(cfg, app.Guion(titulo="t", diapositivas=[app.Diapositiva(titulo="Un título")]), info)
         comprobar("Sistemas electrónicos de control" in peticion and "tal cual" in peticion, "el prompt del marco le pasa el título y le pide usarlo")
     comprobar(app.encabezado_de_pagina("\n\n  Título   uno \n\nSubtítulo\n" + "x\n" * 20, lineas=3) == "Título uno / Subtítulo / x", "el encabezado son las primeras líneas, sin huecos")
     comprobar(app.encabezado_de_pagina("") == "", "una página sin texto no da encabezado")
+    comprobar(
+        app.encabezado_de_pagina("Cabecera corrida\nTítulo real\nTexto", repetidas=["  cabecera   CORRIDA "]) == "Título real / Texto",
+        "sin PyMuPDF se descarta igualmente lo que se repite en otras páginas",
+    )
     for figuras in (True, False):
         sistema = app.prompt_sistema(app.Config(figuras=figuras, plantilla=app.cargar_plantilla("")))
         comprobar("no interpretes detalles de la imagen" in sistema, f"la regla de no interpretar la imagen está ({'con' if figuras else 'sin'} figuras)")
@@ -4412,6 +4450,7 @@ if __name__ == "__main__":
     prueba_figuras_de_formulas_y_rotulos()
     prueba_pares_banda_y_recortes()
     prueba_figuras_por_afinidad()
+    prueba_figura_tras_la_que_la_comenta()
     prueba_recortes_de_ecuaciones()
     prueba_titulo_propio_y_figuras_sin_inventar()
     prueba_cambiar_ecuaciones_sin_repetir()
