@@ -21,6 +21,7 @@ from .datos import (
 from .ecuaciones import (
     _herramientas_de_ecuaciones,
     formula_ya_escrita,
+    cuerpo_que_cabe,
     latex_a_omml,
     poner_ecuacion,
     transcribir_ecuaciones,
@@ -117,6 +118,7 @@ class FigurasMixin(Lienzo):
 
     ecuaciones: int
     ecuaciones_pendientes: list[_EcuacionPendiente]
+    margen: float
     formulas_leidas: dict[bytes, str | None]  # LaTeX de cada imagen ya transcrita
 
     def _insertar_figuras(
@@ -210,6 +212,7 @@ class FigurasMixin(Lienzo):
             return
         self._leer_formulas([_aplanar(f) for f in candidatas])
         quitadas = 0
+        vacias: list[int] = []
         for i, (d, figura, extras) in enumerate(planes):
             quedan = []
             for datos in (f for f in (figura, *extras) if f):
@@ -219,6 +222,12 @@ class FigurasMixin(Lienzo):
                 else:
                     quedan.append(datos)
             planes[i] = (d, quedan[0] if quedan else None, quedan[1:])
+            # Era una diapositiva solo para esa fórmula: sin ella queda vacía.
+            if (figura and not quedan and d.tipo == "contenido"
+                    and not (d.subtitulo or d.remate or d.puntos or d.codigo or d.tabla)):
+                vacias.append(i)
+        for i in reversed(vacias):
+            del planes[i]
         if quitadas:
             log.info("∑ %d fórmula(s) del PDF ya escritas en el texto: no se repiten como figura", quitadas)
 
@@ -254,18 +263,26 @@ class FigurasMixin(Lienzo):
         self._leer_formulas(imagenes)
         for pendiente, leida in zip(pendientes, imagenes, strict=True):
             latex = self.formulas_leidas.get(leida)
+            imagen = pendiente.imagen
+            # Algo de holgura a los lados (Cambria Math es más ancha que otras letras),
+            # sin pasar de los márgenes de la diapositiva.
+            margen = int(Inches(self.margen))
+            holgura = max(0, min(
+                int(imagen.width * 0.08),
+                imagen.left - margen,
+                int(self.presentacion.slide_width) - margen - imagen.left - imagen.width,
+            ))
+            ancho = imagen.width + 2 * holgura
             ecuacion = (
-                latex_a_omml(latex, pendiente.cuerpo, herramientas, self.p.color("texto"))
+                latex_a_omml(
+                    latex, cuerpo_que_cabe(latex, pendiente.cuerpo, ancho / 12700),
+                    herramientas, self.p.color("texto"),
+                )
                 if latex else None
             )
             if ecuacion is None:
                 continue
-            imagen = pendiente.imagen
-            # Algo de holgura a los lados: Cambria Math es más ancha que otras letras.
-            holgura = min(int(imagen.width * 0.08), imagen.left)
-            forma = pendiente.slide.shapes.add_textbox(
-                imagen.left - holgura, imagen.top, imagen.width + 2 * holgura, imagen.height
-            )
+            forma = pendiente.slide.shapes.add_textbox(imagen.left - holgura, imagen.top, ancho, imagen.height)
             forma._element.nvSpPr.cNvPr.set("descr", pendiente.alternativo)
             poner_ecuacion(forma, ecuacion, True, imagen)
             self.ecuaciones += 1

@@ -3387,6 +3387,76 @@ def prueba_formulas_repetidas_y_separadores() -> None:
         app.llamar_modelo, app.crear_cliente = original
 
 
+def prueba_figuras_de_formulas_y_rotulos() -> None:
+    """Una banda de título no es una figura; una igualdad corta con fracción sí es una ecuación."""
+    print("\n37 quinquies) Bandas de título y fórmulas cortas")
+    import pymupdf
+
+    documento = pymupdf.open()
+    pagina = documento.new_page()
+    for y in (100, 122, 144):
+        pagina.draw_rect(pymupdf.Rect(80, y, 510, y + 22), color=None, fill=(0.9, 0.9, 0.9))
+    pagina.draw_line((80, 167), (510, 167))
+    pagina.insert_text((85, 116), "SISTEMAS DE CONTROL", fontsize=14)
+    pagina.insert_text((85, 160), "PRACTICA 5: Reguladores", fontsize=14)
+    pagina.insert_text((240, 305), "G(s) =", fontsize=12)
+    pagina.insert_text((298, 295), "1", fontsize=12)
+    pagina.draw_line((280, 300), (322, 300))
+    pagina.insert_text((283, 313), "s(s-1)", fontsize=12)
+    ruta = SALIDAS / "banda-y-fraccion.pdf"
+    documento.save(str(ruta))
+    documento.close()
+    halladas = app.figuras_de_pagina(ruta, 1, "")
+    comprobar([f.tipo for f in halladas] == ["ecuación"], f"solo la fórmula ({[(f.tipo, f.caja) for f in halladas]})")
+    comprobar(app.cuerpo_que_cabe(r"y=x", 20, 400) == 20, "una fórmula corta no se encoge")
+    comprobar(app.cuerpo_que_cabe("+".join(["a"] * 60), 20, 400) < 12, "una muy larga se encoge para caber")
+
+
+def prueba_cambiar_ecuaciones_sin_repetir() -> None:
+    """Marcar o desmarcar la casilla reaprovecha el guion guardado y solo toca las fórmulas."""
+    print("\n37 sexies) «Ecuaciones editables» sin volver a pedir el guion")
+    pdf = ENTRADAS / "apunte.pdf"
+    info = app.analizar_pdf(pdf)
+    modulo = sys.modules[app.aprovechar_la_otra_forma.__module__]
+    base = dict(pdf=pdf, modo="texto", historial=False)
+    sin, con = app.Config(**base), app.Config(**base, ecuaciones_editables=True)
+    lotes = {"1-2": {"diapositivas": [{"titulo": "T = 1", "codigo": "x = 2", "remate": "Fin",
+                                       "puntos": [{"texto": "El periodo es T=0.5 segundos"}]}]}}
+    app.vaciar_cache()
+    app.escribir_cache(app.clave_de_conversion(sin, info, "texto"), {"lotes": lotes, "marco": {"titulo": "M"}})
+    pedidos: list[list[str]] = []
+    respuesta = ["El periodo es $T=0.5$ segundos"]
+
+    def falso(cliente, cfg, *, sistema, contenido, esquema, etiqueta):  # noqa: ANN001
+        pedidos.append(json.loads(contenido[0]["text"]))
+        return {"textos": list(respuesta)}
+
+    original = app.llamar_modelo
+    app.llamar_modelo = falso
+    try:
+        datos = modulo.aprovechar_la_otra_forma(object(), con, info, "texto")
+        diapositiva = datos["lotes"]["1-2"]["diapositivas"][0]
+        comprobar(pedidos == [["El periodo es T=0.5 segundos"]], f"solo se envía el texto con fórmula ({pedidos})")
+        comprobar(diapositiva["puntos"][0]["texto"] == respuesta[0] and diapositiva["codigo"] == "x = 2"
+                  and datos["marco"] == {"titulo": "M"}, "y el resto queda como estaba")
+        respuesta[0] = "El periodo es $T=0.9$ segundos"
+        datos = modulo.aprovechar_la_otra_forma(object(), con, info, "texto")
+        comprobar(datos["lotes"]["1-2"]["diapositivas"][0]["puntos"][0]["texto"] == "El periodo es T=0.5 segundos",
+                  "una respuesta que cambia una cifra no se acepta")
+        app.vaciar_cache()
+        lotes["1-2"]["diapositivas"][0]["puntos"][0]["texto"] = r"Ganancia $\frac{1}{s}$ del proceso"
+        app.escribir_cache(app.clave_de_conversion(con, info, "texto"), {"lotes": lotes})
+        pedidos.clear()
+        datos = modulo.aprovechar_la_otra_forma(object(), sin, info, "texto")
+        comprobar(not pedidos and datos["lotes"]["1-2"]["diapositivas"][0]["puntos"][0]["texto"]
+                  == "Ganancia 1/s del proceso", "al desmarcarla pasa a texto sin llamar")
+        app.vaciar_cache()
+        comprobar(modulo.aprovechar_la_otra_forma(object(), sin, info, "texto") == {}, "sin nada guardado, nada")
+    finally:
+        app.llamar_modelo = original
+        app.vaciar_cache()
+
+
 def prueba_formulas_en_el_texto() -> None:
     """Las fórmulas «$…$» del guion salen como ecuaciones dentro de la frase."""
     print("\n37 ter) Fórmulas dentro del texto y editor de ecuaciones antiguo")
@@ -4131,6 +4201,8 @@ if __name__ == "__main__":
     prueba_ecuaciones_en_conversion_normal()
     prueba_formulas_en_el_texto()
     prueba_formulas_repetidas_y_separadores()
+    prueba_figuras_de_formulas_y_rotulos()
+    prueba_cambiar_ecuaciones_sin_repetir()
 
     print("\n" + "═" * 70)
     if FALLOS:

@@ -53,6 +53,7 @@ from .datos import (
 from .extractos import (
     tabla_a_markdown,
 )
+from .formulas_guion import aprovechar_la_otra_forma
 from .guion_json import (
     convertir_preguntas,
     guion_a_json,
@@ -298,6 +299,10 @@ def generar_guion(cliente: Any, cfg: Config, info: InfoPdf, modo: str) -> Guion:
     # medias, o la misma repetida con otra plantilla.
     clave = clave_de_conversion(cfg, info, modo) if cfg.cache else ""
     guardado = leer_cache(clave) if clave else {}
+    if clave and not guardado:
+        guardado = aprovechar_la_otra_forma(cliente, cfg, info, modo)
+        if guardado:
+            escribir_cache(clave, guardado)
     hechos: dict[str, Any] = dict(guardado.get("lotes") or {})
     _anunciar_conversion(cfg, info, modo, lotes, hechos)
 

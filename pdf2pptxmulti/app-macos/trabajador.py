@@ -16,7 +16,7 @@ import re
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -423,8 +423,14 @@ class Trabajador(QObject):
         if p.regenerar:
             # Regeneración limpia: se borra lo guardado de esta misma conversión
             # (con estas opciones) y se pide todo a la API. Lo nuevo sí se guarda.
-            clave = nucleo.clave_de_conversion(cfg, info, modo)
-            borrado = nucleo.olvidar_conversion(clave) if cfg.cache else False
+            # También lo guardado con «Ecuaciones editables» al revés: si no, se reaprovecharía.
+            borrados = [
+                nucleo.olvidar_conversion(
+                    nucleo.clave_de_conversion(replace(cfg, ecuaciones_editables=marcada), info, modo)
+                )
+                for marcada in (False, True) if cfg.cache
+            ]
+            borrado = any(borrados)
             self.registro.emit(
                 "↻ Regenerar: " + ("caché de esta conversión descartada; " if borrado else "")
                 + "no se reutiliza nada de lo anterior."
