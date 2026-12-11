@@ -793,6 +793,16 @@ que admite `--perfil` en la línea de órdenes; las tildes se reducen a su letra
 base, así que «Año Técnico» se guarda en `ano-tecnico.json`. Volver a guardar con
 el mismo nombre actualiza ese perfil, no crea otro.
 
+**Llevarlos a otro equipo o guardar una copia.** Debajo de la fila *Perfil*:
+
+- *Exportar* → *El perfil «…»* o *Todos los perfiles*: crea un fichero `.json` con
+  público, tono, idioma, instrucciones adicionales y, si el perfil las guarda, las
+  opciones. De la plantilla va solo el nombre, no el fichero.
+- *Importar…*: añade los perfiles de ese fichero (vale entre PDF2PPTXGraph y
+  PDF2PPTXMulti). Si alguno ya existe con otro contenido, pregunta si **sustituirlo**
+  o **conservar ambos** (entra como «Nombre (2)»); los idénticos no se duplican.
+  Después elígelo en *Perfil* para aplicarlo.
+
 ---
 
 ## 9. Las plantillas
@@ -1107,7 +1117,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 `MANUAL_VSCODE.md`, apartado 8.
 
 **¿Qué versión estoy ejecutando?**
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.7.1`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.8.0`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

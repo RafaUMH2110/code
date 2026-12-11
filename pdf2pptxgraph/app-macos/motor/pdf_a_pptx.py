@@ -195,6 +195,10 @@ from .perfiles import (
     borrar_perfil,
     cargar_perfil,
     carpeta_perfiles,
+    exportar_perfiles,
+    importar_perfiles,
+    leer_perfiles,
+    perfiles_repetidos,
     guardar_perfil,
     perfiles_disponibles,
 )

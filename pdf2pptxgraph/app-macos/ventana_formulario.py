@@ -633,21 +633,7 @@ class FormularioMixin:
         textos.addRow("Instrucciones adicionales:", self.campo_instrucciones)
         formulario.addRow(textos)
 
-        # Perfiles: público, tono e instrucciones guardados juntos para reutilizarlos.
-        self.combo_perfil = QComboBox()
-        self.combo_perfil.setMinimumWidth(ANCHO_CORTO)
-        self.combo_perfil.setToolTip(
-            "Público, tono, instrucciones adicionales y opciones de la presentación guardados juntos,\npara no reescribirlos en cada clase"
-        )
-        self.combo_perfil.currentIndexChanged.connect(self._al_elegir_perfil)
-        boton_guardar_perfil = QPushButton("Guardar…")
-        boton_guardar_perfil.setToolTip("Guarda como perfil el público, el tono, las instrucciones y las opciones actuales\n(plantilla, figuras, repaso y extras)")
-        boton_guardar_perfil.clicked.connect(self.guardar_perfil)
-        boton_borrar_perfil = QPushButton("Borrar")
-        boton_borrar_perfil.clicked.connect(self.borrar_perfil)
-        formulario.addRow(
-            "Perfil:", self._con_boton(self.combo_perfil, boton_guardar_perfil, boton_borrar_perfil)
-        )
+        self._filas_de_perfil(formulario)
 
         grupo.setLayout(formulario)
         grupo_estructura = QGroupBox("Estructura y extras")
