@@ -128,10 +128,18 @@ def prompt_marco(cfg: Config, guion: Guion, info: InfoPdf) -> str:
     """Pide portada, índice y cierre a partir de los títulos ya generados."""
     titulos = "\n".join(f"  {i}. {d.titulo}" for i, d in enumerate(guion.diapositivas, 1) if d.titulo)
     pista = f"Título que figura en los metadatos del PDF: «{info.titulo_metadatos}».\n" if info.titulo_metadatos else ""
+    if info.encabezado:
+        pista += f"Comienzo de la primera página del PDF: «{info.encabezado}».\n"
     return f"""Esta es la presentación ya montada a partir del documento «{info.ruta.name}»:
 
 {titulos}
 
 {pista}Redacta ahora el marco: título y subtítulo de la portada, el índice de bloques
 temáticos (agrupando las diapositivas anteriores, no copiando sus títulos uno a uno)
-y la diapositiva de cierre con las ideas que deben recordarse."""
+y la diapositiva de cierre con las ideas que deben recordarse.
+
+El título de la portada es el que el propio documento trae en su primera página o en
+sus metadatos, tal cual (sin la cabecera de página ni el número de versión). La línea
+marcada «letra más grande» suele ser ese título, y la marca no forma parte de él. Solo si no
+trae ninguno lo redactas tú, a partir de los títulos de arriba y sin añadir ideas que no
+estén en ellos. El subtítulo, igual: el del documento si lo hay."""

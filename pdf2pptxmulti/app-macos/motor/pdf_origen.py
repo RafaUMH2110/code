@@ -23,6 +23,7 @@ from .configuracion import (
 from .datos import (
     ErrorDeUso,
 )
+from . import utiles as _utiles
 from .utiles import (
     normalizar_texto,
 )
@@ -41,6 +42,7 @@ class InfoPdf:
     megabytes: float
     caracteres: int
     titulo_metadatos: str = ""
+    encabezado: str = ""  # las primeras líneas de la primera página: el título propio del documento
 
     @property
     def caracteres_por_pagina(self) -> float:
@@ -104,6 +106,69 @@ def texto_de_pagina(lector: PdfReader, indice: int) -> str:
         return ""
 
 
+def _clave_de_linea(linea: str) -> str:
+    return " ".join(linea.split()).casefold()
+
+
+def encabezado_de_pagina(texto: str, lineas: int = 6, caracteres: int = 300, repetidas: Sequence[str] = ()) -> str:
+    """Las primeras líneas con texto de una página, para que el modelo vea el título del documento.
+
+    `repetidas` son líneas que también salen en otras páginas (la cabecera corrida): no cuentan.
+    """
+    ignorar = {_clave_de_linea(r) for r in repetidas}
+    utiles = [" ".join(linea.split()) for linea in texto.splitlines() if linea.strip()]
+    utiles = [linea for linea in utiles if _clave_de_linea(linea) not in ignorar]
+    return " / ".join(utiles[:lineas])[:caracteres]
+
+
+def _lineas_con_tamano(pagina: object) -> list[tuple[str, float]]:
+    """Líneas de una página de PyMuPDF con el tamaño de letra mayor de cada una."""
+    lineas: list[tuple[str, float]] = []
+    for bloque in pagina.get_text("dict").get("blocks", []):  # type: ignore[attr-defined]
+        for linea in bloque.get("lines", []):
+            tramos = linea.get("spans", [])
+            texto = " ".join("".join(t["text"] for t in tramos).split())
+            if texto and tramos:
+                lineas.append((texto, max(float(t["size"]) for t in tramos)))
+    return lineas
+
+
+def encabezado_del_pdf(ruta: Path, lector: PdfReader, contrasena: str | None = None, lineas: int = 6, caracteres: int = 300) -> str:
+    """El comienzo de la primera página sin la cabecera corrida y con el título señalado.
+
+    El título del documento suele ser la línea de letra más grande de la portada. Lo que se
+    repite en las páginas siguientes (cabecera o pie corridos) no es título: se descarta.
+    Sin PyMuPDF solo se puede descartar lo repetido, sin saber qué línea es la mayor.
+    """
+    total = len(lector.pages)
+    siguientes = range(1, min(total, 4))
+    modulo = _utiles._pymupdf()
+    if modulo is not None:
+        doc = None
+        try:
+            doc = modulo.open(str(ruta))
+            if doc.needs_pass and not doc.authenticate(contrasena or ""):
+                raise ValueError("sin contraseña")
+            primeras = _lineas_con_tamano(doc.load_page(0))
+            vistas = {_clave_de_linea(t) for i in siguientes for t, _ in _lineas_con_tamano(doc.load_page(i))}
+            propias = [(t, tam) for t, tam in primeras if _clave_de_linea(t) not in vistas][:lineas]
+            if propias:
+                mayor = max(tam for _, tam in propias)
+                otros = [tam for _, tam in propias if tam < mayor - 0.5]
+                textos = [t for t, _ in propias]
+                if otros:  # si todas miden lo mismo, ninguna destaca
+                    quien = next(i for i, (_, tam) in enumerate(propias) if tam >= mayor - 0.5)
+                    textos[quien] += " (letra más grande: el título)"
+                return " / ".join(textos)[:caracteres]
+        except Exception as exc:  # noqa: BLE001 - PyMuPDF lanza excepciones variadas
+            log.debug("Encabezado sin PyMuPDF: %s", exc, exc_info=True)
+        finally:
+            if doc is not None:
+                doc.close()
+    vistas_texto = [linea for i in siguientes for linea in texto_de_pagina(lector, i).splitlines()]
+    return encabezado_de_pagina(texto_de_pagina(lector, 0), lineas, caracteres, repetidas=vistas_texto)
+
+
 def analizar_pdf(ruta: Path, contrasena: str | None = None) -> InfoPdf:
     """Recoge número de páginas, tamaño y cantidad de texto extraíble."""
     lector = abrir_pdf(ruta, contrasena)
@@ -125,6 +190,7 @@ def analizar_pdf(ruta: Path, contrasena: str | None = None) -> InfoPdf:
         megabytes=ruta.stat().st_size / 1_048_576,
         caracteres=caracteres,
         titulo_metadatos=titulo,
+        encabezado=encabezado_del_pdf(ruta, lector, contrasena),
     )
 
 

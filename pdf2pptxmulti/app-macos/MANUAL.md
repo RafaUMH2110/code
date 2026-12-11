@@ -291,6 +291,16 @@ Y cuatro casillas:
   diapositiva (por ejemplo «antes y después»), llevan hasta **tres** figuras,
   colocadas en fila o en columna según la forma del hueco, sin pisarse; en el
   JSON del guion van en `figuras_extra`.
+- **Título de la portada y figuras sin inventar.** Al redactar la portada, el modelo ve el comienzo
+  de la primera página del PDF y usa el título que el documento trae, en vez de inventarse uno. Y de
+  una figura cuenta solo lo que dice el texto (su pie, el párrafo que la explica): no interpreta
+  colores, marcas ni objetos de la imagen que el texto no explique. Como cambian las
+  instrucciones al modelo, lo que tenías en la caché no se reutiliza: se vuelve a redactar.
+  La cabecera que se repite en todas las páginas («Tecnologías de control · …») no se toma por
+  título: se descarta, y se señala la línea de letra más grande de la portada.
+- **Figura de una diapositiva de columnas.** Una diapositiva de columnas o de tabla no lleva figura.
+  Si la figura trata de una de ellas, va a una diapositiva propia justo detrás, en vez de a otra de
+  la misma página que habla de otra cosa.
 - **Marcadores de PowerPoint de verdad.** Los títulos (y el texto principal de las
   diapositivas de contenido) son marcadores del diseño de la plantilla, no cuadros
   sueltos: aparecen en la vista Esquema, los lectores de pantalla los leen como
@@ -1161,7 +1171,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 
 ### 16.12 ¿Qué versión estoy ejecutando?
 
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.4`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.6`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

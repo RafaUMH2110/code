@@ -152,6 +152,7 @@ def colocar_huerfanas(
     if not (cfg.figuras and cfg.pdf):
         return 0
     puestas = [h for d in diapositivas for h in (d.figura, *d.figuras_extra) if h]
+    detras: dict[int, Diapositiva] = {}  # figura -> diapositiva que habla de ella pero no puede llevarla
     anadidas = 0
     for desde, hasta in lotes:
         por_pagina: dict[int, list[Figura]] = {}
@@ -168,6 +169,21 @@ def colocar_huerfanas(
                 # Cada figura a la diapositiva libre con la que más palabras comparte; a igualdad,
                 # por orden. Sin esto, la primera libre se quedaba la primera figura, fuese de lo que fuese.
                 claves = [_claves(_texto_de_figura(fig, cfg.pdf, cfg.contrasena)) for fig in pendientes]
+                # Una diapositiva de columnas o de tabla no lleva figura. Si de la que trata una figura es
+                # una de esas, ponerla en una libre que habla de otra cosa la deja fuera de sitio: mejor una
+                # propia justo detrás de la que la comenta.
+                ajenas = [
+                    d for d in diapositivas
+                    if d.pagina == pagina and all(d is not libre for libre in libres) and not (d.figura or d.figura_propia)
+                ]
+                for i, fig in enumerate(pendientes):
+                    en_libres = max((_afinidad(claves[i], d) for d in libres), default=0)
+                    comentada = max(ajenas, key=lambda d: _afinidad(claves[i], d), default=None)
+                    if comentada is not None and (mas := _afinidad(claves[i], comentada)) >= 2 and mas >= en_libres + 2:
+                        detras[id(fig)] = comentada
+                claves = [c for fig, c in zip(pendientes, claves, strict=True) if id(fig) not in detras]
+                reclamadas = [fig for fig in pendientes if id(fig) in detras]
+                pendientes = [fig for fig in pendientes if id(fig) not in detras]
                 pares = sorted(
                     ((_afinidad(claves[i], d), i, j) for i in range(len(pendientes)) for j, d in enumerate(libres)),
                     key=lambda p: (-p[0], p[1], p[2]),
@@ -182,6 +198,7 @@ def colocar_huerfanas(
                     figuras_dadas.add(i)
                     diapositivas_dadas.add(j)
                 pendientes = [fig for i, fig in enumerate(pendientes) if i not in figuras_dadas]
+                pendientes += reclamadas
             for figura in pendientes:
                 suyas = [d.titulo for d in diapositivas if d.pagina == pagina and d.titulo]
                 # La última de la página puede ser otra figura: sin esto, «(figura) (figura)».
@@ -195,8 +212,11 @@ def colocar_huerfanas(
                 while " ".join(titulo.lower().split()) in usados:
                     numero += 1
                     titulo = f"{base} {numero}"
-                donde = next(
-                    (i for i, d in enumerate(diapositivas) if d.pagina > pagina), len(diapositivas)
+                tras = detras.get(id(figura))
+                donde = (
+                    next(i for i, d in enumerate(diapositivas) if d is tras) + 1
+                    if tras is not None
+                    else next((i for i, d in enumerate(diapositivas) if d.pagina > pagina), len(diapositivas))
                 )
                 diapositivas.insert(
                     donde, Diapositiva(titulo=titulo[:70], pagina=pagina, figura=figura.huella)
