@@ -298,6 +298,9 @@ Y cuatro casillas:
   instrucciones al modelo, lo que tenías en la caché no se reutiliza: se vuelve a redactar.
   La cabecera que se repite en todas las páginas («Tecnologías de control · …») no se toma por
   título: se descarta, y se señala la línea de letra más grande de la portada.
+- **Preferencias sin recortes.** Los botones, los desplegables y las etiquetas de la ventana de
+  Preferencias miden lo que pide su letra, así que en macOS ya no salen cortados («Guardar en el
+  llavero», «Borrar del llavero», «Presentaciones generadas:»).
 - **Figuras completas.** El SVG que lleva cada figura vectorial (el que enseñan Keynote y
   PowerPoint en lugar del PNG) cubre ahora lo mismo que el PNG: antes perdía el borde de arriba, el
   título de la gráfica y la mitad ráster de una figura doble. Y un esquema pequeño con su «Figura N»
@@ -1176,7 +1179,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 
 ### 16.12 ¿Qué versión estoy ejecutando?
 
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.7`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.8`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

@@ -1979,6 +1979,33 @@ def _revisar_interfaz() -> None:
         d.guardar()
         comprobar(ajustes.obtener("aviso_coste") == 4.25, "y los guarda con decimales")
 
+        # e bis) En macOS los botones y las etiquetas de Preferencias salían cortados: con una
+        # letra grande, cada control debe medir lo que pide su texto y cada etiqueta, su ancho.
+        import estilo
+        from PySide6.QtWidgets import QComboBox, QLabel, QPushButton, QWidget
+
+        grande = d.font()
+        grande.setPointSize(grande.pointSize() + 4)
+        d2 = DialogoPreferencias(v, ajustes, APP)
+        d2.setFont(grande)
+        for hijo in d2.findChildren(QWidget):
+            hijo.setFont(grande)
+        d2.show()
+        estilo.sin_recortes(d2)
+        QApplication.processEvents()
+        cortados = [
+            c.text() if isinstance(c, QPushButton) else "desplegable"
+            for c in [*d2.findChildren(QPushButton), *d2.findChildren(QComboBox)]
+            if c.minimumHeight() < c.fontMetrics().height() + 8
+        ]
+        comprobar(not cortados, f"botones y desplegables miden lo que pide su letra ({cortados[:3]})")
+        estrechas = [
+            e.text() for e in d2.findChildren(QLabel)
+            if e.text() and not e.wordWrap() and len(e.text()) < 48 and e.minimumWidth() < e.sizeHint().width()
+        ]
+        comprobar(not estrechas, f"y las etiquetas no ceden su ancho ({estrechas[:3]})")
+        d2.close()
+
         # f) Accesibilidad y atajos.
         for nombre in ("campo_pdf", "campo_carpeta", "spin_preguntas", "registro", "barra"):
             comprobar(bool(getattr(v, nombre).accessibleName()), f"{nombre} tiene nombre accesible")
@@ -3478,14 +3505,14 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.10.7", "1.10.7")
+    dialogo = construir_acerca_de(v, "1.10.8", "1.10.8")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXMulti 1.10.7" in textos, "el título del diálogo es PDF2PPTXMulti")
+    comprobar("PDF2PPTXMulti 1.10.8" in textos, "el título del diálogo es PDF2PPTXMulti")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
-    comprobar("motor 1.10.7" in textos and "Python" in textos, "y de qué copia se trata")
+    comprobar("motor 1.10.8" in textos and "Python" in textos, "y de qué copia se trata")
     comprobar(dialogo.width() >= 640, f"y es más ancho que antes ({dialogo.width()} px)")
     comprobar(dialogo.windowTitle() == "Acerca de PDF2PPTXMulti", "con título propio en la barra")
     comprobar(all(not e.wordWrap() for e in dialogo.findChildren(QLabel) if e.text() and "<" not in e.text()),

@@ -52,7 +52,7 @@ class CampoCarpeta(QWidget):
         caja = QHBoxLayout(self)
         caja.setContentsMargins(0, 0, 0, 0)
         self.campo = QLineEdit(valor)
-        self.campo.setMinimumWidth(360)
+        self.campo.setMinimumWidth(240)
         boton = QPushButton("Elegir…")
         boton.clicked.connect(self._elegir)
         abrir = QPushButton("Abrir")
@@ -86,7 +86,7 @@ class DialogoPreferencias(QDialog):
         self.ajustes = ajustes
         self.carpeta_app = carpeta_app
         self.setWindowTitle("Preferencias")
-        self.setMinimumWidth(620)
+        self.setMinimumWidth(700)
 
         pestanas = QTabWidget()
         pestanas.addTab(self._pestana_clave(), "Clave de API")
@@ -111,7 +111,8 @@ class DialogoPreferencias(QDialog):
         caja.addWidget(botones)
         # La pestaña de claves tiene mucho texto con ajuste de línea, cuyo alto Qt
         # no calcula bien: sin esto, el formulario sale aplastado.
-        self.resize(660, 660)
+        self.resize(720, 680)
+        estilo.sin_recortes(self)
 
     # ── Pestañas ────────────────────────────────────────────────────────────
 

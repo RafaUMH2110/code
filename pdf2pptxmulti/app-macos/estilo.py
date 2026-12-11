@@ -15,7 +15,17 @@ from typing import cast
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QFormLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSpinBox,
+    QWidget,
+)
 
 # Color de marca para cada tema: (claro, oscuro). El de modo claro es el acento
 # de la plantilla «umh-azul»; el de modo oscuro es el mismo tono aclarado hasta
@@ -39,6 +49,24 @@ def acortar(*widgets: QWidget) -> None:
     """Impide que estos campos se estiren con el resto del formulario."""
     for widget in widgets:
         widget.setMaximumWidth(ANCHO_CORTO)
+
+
+def sin_recortes(raiz: QWidget) -> None:
+    """
+    Da a los controles de `raiz` el alto que pide su letra y a las etiquetas su ancho.
+
+    En macOS el estilo nativo calcula el alto de un botón o de un desplegable para la
+    letra por defecto: con otro cuerpo de letra, o dentro de formularios apretados, el
+    texto sale cortado por abajo, y una etiqueta corta («Presentaciones generadas:»)
+    cede ancho a los campos y sale con puntos suspensivos.
+    """
+    for tipo, extra in ((QPushButton, 12), (QComboBox, 10), (QLineEdit, 10), (QSpinBox, 10), (QDoubleSpinBox, 10)):
+        for control in raiz.findChildren(tipo):
+            alto = control.fontMetrics().height() + extra
+            control.setMinimumHeight(max(control.sizeHint().height(), alto))
+    for etiqueta in raiz.findChildren(QLabel):
+        if not etiqueta.wordWrap() and len(etiqueta.text()) < 48:
+            etiqueta.setMinimumWidth(etiqueta.sizeHint().width())
 
 
 def formulario() -> QFormLayout:
