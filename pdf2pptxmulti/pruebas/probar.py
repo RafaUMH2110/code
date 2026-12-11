@@ -3416,6 +3416,49 @@ def prueba_figuras_de_formulas_y_rotulos() -> None:
     comprobar(app.cuerpo_que_cabe("+".join(["a"] * 60), 20, 400) < 12, "una muy larga se encoge para caber")
 
 
+def prueba_pares_banda_y_recortes() -> None:
+    """Banda con logotipo no es figura; un par de gráficas es una sola; el pie queda fuera; el título sale del pie."""
+    print("\n37 sexies) Banda con logotipo, par de gráficas y título del pie")
+    import pymupdf
+
+    from motor import figuras_regiones as fr
+
+    comprobar(fr.titulo_de_rotulo("Figura 2. La misma gráfica en dos formatos, lado a lado.") == "La misma gráfica en dos formatos, lado a lado", "el título del pie sin prefijo ni frase sobrante")
+    comprobar(fr.titulo_de_rotulo("Tabla 1: Valores") == "Valores", "el título de una tabla sin «Tabla 1:»")
+    comprobar(fr.titulo_de_rotulo("") == "", "sin pie no hay título")
+    comprobar(len(fr.titulo_de_rotulo("Figura 9. " + "palabra " * 30)) <= 70, "un título largo se acorta")
+
+    documento = pymupdf.open()
+    pagina = documento.new_page()
+    pagina.draw_rect(pymupdf.Rect(80, 77, 522, 145), color=None, fill=(0.85, 0.9, 0.95))
+    pagina.insert_text((95, 103), "Sistemas electrónicos de control", fontsize=14)
+    pagina.insert_text((95, 125), "Tecnologías de medida", fontsize=10)
+    pagina.draw_circle((488, 111), 20, color=(0.1, 0.3, 0.5), width=4)
+    ruta = SALIDAS / "banda-con-logo.pdf"
+    documento.save(str(ruta))
+    documento.close()
+    halladas = app.figuras_de_pagina(ruta, 1, "")
+    comprobar(not halladas, f"la banda con logotipo no es figura ({[(f.tipo, f.caja) for f in halladas]})")
+
+    documento = pymupdf.open()
+    pagina = documento.new_page()
+    for x0 in (80, 310):
+        pagina.draw_rect(pymupdf.Rect(x0, 250, x0 + 220, 370), color=(0, 0, 0), width=0.8)
+        for k in range(1, 5):
+            pagina.draw_line((x0 + 10, 250 + 24 * k), (x0 + 210, 250 + 24 * k - 12), color=(0.1, 0.3, 0.6), width=1.5)
+    pagina.insert_text((80, 395), "Figura 2. La misma gráfica en dos formatos, lado a lado.", fontsize=9)
+    ruta = SALIDAS / "par-de-graficas.pdf"
+    documento.save(str(ruta))
+    documento.close()
+    halladas = app.figuras_de_pagina(ruta, 1, "")
+    pares = [f for f in halladas if f.caja[2] - f.caja[0] > 400]
+    comprobar(len(pares) == 1, f"el par es una sola figura ({[(f.tipo, f.caja) for f in halladas]})")
+    if pares:
+        comprobar(pares[0].caja[3] < 390, "el recorte no incluye el pie")
+    comprobar(fr._son_mitades_de_par((65, 248, 329, 375), (307, 248, 530, 375), "Figura 2.", "Figura 2."), "dos mitades del mismo pie son un par")
+    comprobar(not fr._son_mitades_de_par((65, 248, 329, 375), (307, 248, 530, 375), "Figura 2.", "Figura 3."), "pies distintos no son un par")
+
+
 def prueba_cambiar_ecuaciones_sin_repetir() -> None:
     """Marcar o desmarcar la casilla reaprovecha el guion guardado y solo toca las fórmulas."""
     print("\n37 sexies) «Ecuaciones editables» sin volver a pedir el guion")
@@ -4256,6 +4299,7 @@ if __name__ == "__main__":
     prueba_formulas_en_el_texto()
     prueba_formulas_repetidas_y_separadores()
     prueba_figuras_de_formulas_y_rotulos()
+    prueba_pares_banda_y_recortes()
     prueba_cambiar_ecuaciones_sin_repetir()
     prueba_notas_que_faltan()
 

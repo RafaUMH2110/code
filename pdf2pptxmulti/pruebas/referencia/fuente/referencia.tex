@@ -1,0 +1,316 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.3cm,top=2.7cm,bottom=2.7cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage[font=small,labelfont=bf,labelsep=period]{caption}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{hyperref}
+
+\renewcommand{\figurename}{Figura}
+\renewcommand{\tablename}{Tabla}
+\renewcommand{\lstlistingname}{Listado}
+\renewcommand{\contentsname}{Índice}
+\hypersetup{colorlinks=true,linkcolor=black,urlcolor=blue!60!black}
+
+\lstset{
+  basicstyle=\ttfamily\small, keywordstyle=\bfseries\color{blue!60!black},
+  commentstyle=\itshape\color{green!40!black}, stringstyle=\color{red!60!black},
+  numbers=left, numberstyle=\tiny\color{gray}, frame=single, rulecolor=\color{gray!60},
+  breaklines=true, showstringspaces=false, tabsize=4, xleftmargin=1.2em
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Tecnologías de control · documento de referencia para pruebas}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newtcolorbox{aviso}{colback=gray!6,colframe=gray!70,fonttitle=\bfseries,title={Importante}}
+\newtcolorbox{bandatitulo}{colback=gray!12,colframe=gray!12,boxrule=0pt,left=10pt,right=10pt,top=10pt,bottom=10pt}
+
+\begin{document}
+
+\begin{minipage}[c]{0.78\textwidth}
+\begin{bandatitulo}
+{\LARGE\bfseries Sistemas electrónicos de control}\\[6pt]
+{\large Tecnologías de medida, cálculo y automatización}
+\end{bandatitulo}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.18\textwidth}\centering
+\includegraphics[height=2.4cm]{fig/logo_ctrl.png}
+\end{minipage}
+
+\vspace{0.6cm}
+\noindent Documento de referencia con todos los casos que deben comprobarse al convertir un PDF
+a presentación: figuras vectoriales y ráster, ecuaciones, tablas, código, cuadros de aviso y texto corrido.
+
+\tableofcontents
+\clearpage
+
+%==============================================================
+\section{Introducción}
+
+Un sistema de control compara la salida de un proceso con una referencia y actúa sobre él para
+reducir el error. Un proceso continuo con la función de transferencia $G(s)=\frac{1}{s(s-1)}$ se
+discretiza con un periodo $T=0.5\,\text{s}$, y su versión discreta es
+$G_p(z)=\frac{0.149(z+1.181)}{(z-1)(z-1.649)}$. Esta práctica estudia ambas representaciones.\footnote{Nota
+al pie de prueba: las notas al pie también deben conservarse en el texto de la diapositiva.}
+
+Objetivos de este documento:
+\begin{itemize}[leftmargin=1.5em]
+  \item Comprobar la conversión de figuras vectoriales y ráster.
+  \item Comprobar las ecuaciones en línea y en bloque, y su tamaño.
+  \item Comprobar tablas, código y cuadros de aviso.
+\end{itemize}
+
+La misma expresión aparece en bloque, como ecuación numerada:
+\begin{equation}\label{eq:tf}
+  G_p(z)=\frac{0.149(z+1.181)}{(z-1)(z-1.649)}
+\end{equation}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, auto, every node/.style={font=\small},
+    bloque/.style={draw, rectangle, minimum height=0.9cm, minimum width=1.5cm},
+    suma/.style={draw, circle, minimum size=0.5cm, inner sep=0pt}]
+    \node (r) {$r(t)$};
+    \node[suma, right=1.1cm of r] (s) {$+$};
+    \node[bloque, right=1.2cm of s] (c) {$C(z)$};
+    \node[bloque, right=1.4cm of c] (g) {$G_p(z)$};
+    \node[right=1.1cm of g] (y) {$y(k)$};
+    \draw[->] (r) -- node[above]{$e$} (s);
+    \draw[->] (s) -- (c);
+    \draw[->] (c) -- node[above]{$u$} (g);
+    \draw[->] (g) -- (y);
+    \coordinate (p) at ($(g.east)!0.5!(y.west)$);
+    \draw (p) |- ($(s.south)+(0,-1.0)$) -| (s.south);
+    \draw[->] ($(s.south)+(0,-1.0)$) -- (s.south);
+    \node[below=0.1cm of s.south, font=\footnotesize] {$-$};
+  \end{tikzpicture}
+  \caption{Lazo de realimentación de un sistema discreto (dibujo vectorial).}
+\end{figure}
+
+%==============================================================
+\section{Ecuaciones}
+
+Ejemplo de fracción dentro de la frase: $\dfrac{a^2+b^2}{c_{i}}$, y de exponente con subíndice: $x_{k+1}=\alpha x_k^{2}$.
+
+Suma con límites:
+\begin{equation}
+  X(e^{j\omega})=\sum_{k=0}^{N-1} x_k\, e^{-j k \omega T}
+\end{equation}
+
+Raíces y cociente:
+\begin{equation}
+  \omega_n=\sqrt{\frac{k}{J}}, \qquad \zeta=\frac{c}{2\sqrt{kJ}}
+\end{equation}
+
+Matriz:
+\begin{equation}
+  \mathbf{A}=\begin{pmatrix} 0 & 1 \\ -2 & -3 \end{pmatrix},\qquad
+  \mathbf{B}=\begin{pmatrix} 0 \\ 1 \end{pmatrix}
+\end{equation}
+
+Igualdad con flecha y rótulo, como en un apunte de práctica:
+\begin{equation}
+  G(s)=\frac{4}{(s-5)}e^{-0.2s}\ \xrightarrow{T=0.2\ \text{seg.}}\ G_P(z)=\frac{1.375}{z(z-2.718)}
+\end{equation}
+
+Igualdad con \texttt{overset}:
+\begin{equation}
+  x(k+1)=A\,x(k)+B\,u(k)\ \overset{\text{def}}{=}\ \Phi\, x(k)+\Gamma\, u(k)
+\end{equation}
+
+Sistema de dos ecuaciones alineadas:
+\begin{align}
+  y(k) &= C\,x(k) \\
+  u(k) &= -K\,x(k) + r(k)
+\end{align}
+
+Integral impropia y transformada:
+\begin{equation}
+  \int_0^{\infty} e^{-st}\,dt=\frac{1}{s}, \qquad \mathcal{L}\{\delta(t)\}=1
+\end{equation}
+
+Expresión larga que debe reducir su letra o caber en la línea:
+\begin{equation}
+  E_{\text{total}}=\sum_{i=1}^{n}\left(\frac{\alpha_i}{\beta_i}+\gamma_i\,\cos\!\left(\omega_i t+\varphi_i\right)\right)
+  +\prod_{j=1}^{m}\left(1-e^{-\lambda_j T}\right)+\sqrt{\sum_{l=1}^{p}\frac{\sigma_l^{2}}{N_l}}
+\end{equation}
+
+%==============================================================
+\section{Figuras, tablas e imágenes}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{fig/respuesta_escalon.png}
+    \caption{Ráster (PNG).}
+  \end{subfigure}\hfill
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{fig/respuesta_escalon_vectorial.pdf}
+    \caption{Vectorial (PDF).}
+  \end{subfigure}
+  \caption{La misma gráfica en dos formatos, lado a lado.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{fig/placa_foto.jpg}
+  \caption{Imagen tipo fotografía (JPEG) de una placa de prueba.}
+\end{figure}
+
+Según la tabla~\ref{tab:escalon}, la salida se acerca a la referencia a partir de $k=4$.
+
+\begin{table}[H]
+  \centering
+  \caption{Respuesta al escalón en los primeros instantes.}\label{tab:escalon}
+  \begin{tabular}{rrr}
+    \toprule
+    $k$ & $y(k)$ & $u(k)$ \\
+    \midrule
+    0 & 0.000 & 1.000 \\
+    1 & 0.632 & 0.368 \\
+    2 & 0.865 & 0.135 \\
+    3 & 0.950 & 0.050 \\
+    4 & 0.982 & 0.018 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Tabla con cuadrícula y texto.}
+  \begin{tabular}{|l|l|l|}
+    \hline
+    Tecnología & Uso habitual & Ejemplo \\
+    \hline
+    Microcontrolador & Control local & Placa de desarrollo \\
+    \hline
+    PLC & Automatización industrial & Línea de embotellado \\
+    \hline
+    Sensor de temperatura & Medida del proceso & Termopar tipo K \\
+    \hline
+  \end{tabular}
+\end{table}
+
+%==============================================================
+\section{Código y procedimientos}
+
+Un controlador PID discreto puede implementarse con una ecuación en diferencias:
+
+\begin{lstlisting}[language=Python, caption={Controlador PID discreto.}, label={lst:pid}]
+def pid(e, e_ant, integral, kp=1.2, ki=0.5, kd=0.1, T=0.5):
+    # accion integral y derivativa sobre el error
+    integral += e * T
+    derivada = (e - e_ant) / T
+    u = kp * e + ki * integral + kd * derivada
+    return u, integral
+\end{lstlisting}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, node distance=0.9cm, every node/.style={font=\small},
+    paso/.style={draw, rectangle, rounded corners, minimum width=4.2cm, minimum height=0.7cm, align=center}]
+    \node[paso] (e1) {Etapa 1: reposo};
+    \node[paso, below=of e1] (e2) {Etapa 2: arranque};
+    \node[paso, below=of e2] (e3) {Etapa 3: marcha};
+    \node[paso, below=of e3] (e4) {Etapa 4: parada};
+    \draw[->] (e1) -- node[right, xshift=0.2cm]{$\text{pulsador}=1$} (e2);
+    \draw[->] (e2) -- node[right, xshift=0.2cm]{$t > 2\,\text{s}$} (e3);
+    \draw[->] (e3) -- node[right, xshift=0.2cm]{$\text{emergencia}$} (e4);
+    \draw[->] (e4.east) -- ++(1.2,0) |- node[near end, above]{reinicio} (e1.east);
+  \end{tikzpicture}
+  \caption{Diagrama de etapas de un procedimiento secuencial (dibujo vectorial con rótulos).}
+\end{figure}
+
+\begin{aviso}
+Antes de medir, compruebe la tensión de alimentación y que el lazo está abierto. Un error de
+conexión puede dañar el actuador.
+\end{aviso}
+
+\begin{minipage}{\textwidth}
+\textbf{Ejercicio 1.} Dado $G(s)=\dfrac{1}{s(s-1)}$, calcule la respuesta al escalón del sistema
+realimentado.\hfill\textit{(3 puntos)}
+\end{minipage}
+
+\vspace{0.4cm}
+\textbf{Ejercicio 2.} Explique qué ocurre si el controlador cancela un polo inestable del proceso.
+\hfill\textit{(2 puntos)}
+
+%==============================================================
+\section{Texto extenso y listas}
+
+La automatización industrial combina sensores, actuadores, controladores y redes de comunicación.
+Cada elemento tiene una función concreta: los sensores miden magnitudes físicas como la temperatura,
+la presión o la posición; los actuadores transforman una señal eléctrica en un movimiento o en
+energía; los controladores calculan la acción correctiva a partir del error. Las redes industriales
+conectan estos elementos y permiten supervisar el proceso desde una estación central.
+
+En un diseño real conviene distinguir al menos tres niveles de decisión. El primero es la elección de
+los componentes físicos, que condiciona el rango de medida y la precisión. El segundo es el diseño del
+algoritmo de control, que fija la respuesta dinámica del sistema. El tercero es la validación, en la
+que se comprueba el comportamiento con el proceso real y no solo con el modelo. Un fallo habitual es
+confiar demasiado en el modelo matemático, que siempre tiene errores de identificación.
+
+Puntos clave del diseño:
+\begin{enumerate}[leftmargin=1.5em]
+  \item Especificaciones de la respuesta:
+  \begin{itemize}
+    \item Tiempo de establecimiento.
+    \item Sobreoscilación máxima.
+    \item Error en régimen permanente.
+  \end{itemize}
+  \item Elección del periodo de muestreo.
+  \item Validación con el proceso real.
+\end{enumerate}
+
+Y, para terminar, una figura de página completa sin texto de cuerpo, que sirve de prueba de
+figuras grandes:
+
+\clearpage
+\begin{figure}[p]
+  \centering
+  \begin{tikzpicture}[>=Stealth, every node/.style={font=\small},
+    bloque/.style={draw, rounded corners, minimum width=2.6cm, minimum height=1.0cm, align=center, fill=gray!8}]
+    \node[bloque] (sen) {Sensor\\de posición};
+    \node[bloque, right=1.6cm of sen] (adc) {Conversor\\A/D};
+    \node[bloque, right=1.6cm of adc] (mcu) {Controlador\\digital};
+    \node[bloque, right=1.6cm of mcu] (dac) {Conversor\\D/A};
+    \node[bloque, below=2.6cm of dac] (act) {Actuador};
+    \node[bloque, left=1.6cm of act] (pro) {Proceso};
+    \draw[->] (sen) -- node[above]{$x$} (adc);
+    \draw[->] (adc) -- node[above]{$x_k$} (mcu);
+    \draw[->] (mcu) -- node[above]{$u_k$} (dac);
+    \draw[->] (dac) -- node[right]{$v$} (act);
+    \draw[->] (act) -- node[below]{$F$} (pro);
+    \draw[->] (pro) |- ($(sen.south)+(0,-1.6)$) -| (sen.south);
+    \node[below=0.2cm of pro, font=\footnotesize] {};
+  \end{tikzpicture}
+  \caption{Arquitectura de un lazo de control digital (figura a página completa).}
+\end{figure}
+
+\clearpage
+\section{Referencias}
+\begin{itemize}[leftmargin=1.5em]
+  \item Documentación oficial de Python: \url{https://docs.python.org/3/}.
+  \item Guía de referencia de LaTeX: \href{https://www.latex-project.org/help/documentation/}{documentación del proyecto LaTeX}.
+\end{itemize}
+
+\end{document}

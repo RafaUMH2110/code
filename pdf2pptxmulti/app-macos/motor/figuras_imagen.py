@@ -51,7 +51,14 @@ def _pillow() -> Any:
 def _rasterizar(pagina: Any, region: Caja, dpi: int) -> bytes | None:
     """Dibuja la región tal como se ve (vectorial incluido) y la devuelve en PNG."""
     try:
-        mapa = pagina.get_pixmap(clip=region, dpi=dpi, alpha=False)
+        # Un margen de 4 puntos: el recorte exacto corta los bordes de las flechas y las etiquetas pegadas.
+        margen = 4.0
+        pagina_caja = tuple(pagina.rect)
+        recorte = (
+            max(pagina_caja[0], region[0] - margen), max(pagina_caja[1], region[1] - margen),
+            min(pagina_caja[2], region[2] + margen), min(pagina_caja[3], region[3] + margen),
+        )
+        mapa = pagina.get_pixmap(clip=recorte, dpi=dpi, alpha=False)
         return bytes(mapa.tobytes("png"))
     except Exception as exc:  # noqa: BLE001 - alguna página no se deja rasterizar
         log.debug("No he podido rasterizar una región: %s", exc, exc_info=True)
@@ -370,6 +377,10 @@ def _repetidas(ruta: Path, contrasena: str | None) -> tuple[list[int], list[Caja
             cabecera = (caja_pagina[0], caja_pagina[1], caja_pagina[2], caja_pagina[1] + banda * 1.8)
             pie = (caja_pagina[0], caja_pagina[3] - banda * 1.8, caja_pagina[2], caja_pagina[3])
             for region, _tipo, _rotulo in _candidatas(pagina, con_ecuaciones=False):
+                # Con pie propio es una figura, aunque se repita en cada página (una plantilla con
+                # su caja vacía): el mobiliario no lleva pie.
+                if _rotulo:
+                    continue
                 datos = _rasterizar(pagina, region, dpi=50)
                 limpia = _limpiar(datos, ancho_maximo=180) if datos else None
                 if limpia is None:
