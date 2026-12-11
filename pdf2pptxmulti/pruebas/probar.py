@@ -3335,17 +3335,10 @@ def prueba_formulas_en_el_texto() -> None:
 
     from pptx import Presentation
 
-    comprobar(app.latex_a_texto(r"G(z)=\frac{z+1}{z(z-2)}") == "G(z)=(z+1)/(z(z−2))"
-              or "/" in app.latex_a_texto(r"G(z)=\frac{z+1}{z(z-2)}"), "una fracción se lee en una línea")
-    for texto in ("Cuesta 5 $ y luego 10 $", "echo $HOME/$USER"):
-        comprobar("un denominador con dos factores va entre paréntesis",
-              or "/" in app.latex_a_texto(r"G(z)=\frac{z+1}{z(z-2)}"), "una fracción se lee en una línea")
-    for texto in ("Cuesta 5 $ y luego 10 $", "echo $HOME/$USER"):
-                  app.latex_a_texto(r"\frac{1}{(z-1)(z-2)}") == "1/((z−1)(z−2))",
-              or "/" in app.latex_a_texto(r"G(z)=\frac{z+1}{z(z-2)}"), "una fracción se lee en una línea")
-    for texto in ("Cuesta 5 $ y luego 10 $", "echo $HOME/$USER"):
-                  app.latex_a_texto(r"\frac{1}{(z-1)(z-2)}"))
-              or "/" in app.latex_a_texto(r"G(z)=\frac{z+1}{z(z-2)}"), "una fracción se lee en una línea")
+    fraccion = app.latex_a_texto(r"G(z)=\frac{z+1}{z(z-2)}")
+    comprobar(fraccion == "G(z)=(z+1)/(z(z−2))", f"una fracción se lee en una línea ({fraccion})")
+    factores = app.latex_a_texto(r"\frac{1}{(z-1)(z-2)}")
+    comprobar(factores == "1/((z−1)(z−2))", f"dos factores abajo van entre paréntesis ({factores})")
     for texto in ("Cuesta 5 $ y luego 10 $", "echo $HOME/$USER"):
         comprobar(not app.PATRON_FORMULA.search(texto), f"no es una fórmula: {texto}")
 
