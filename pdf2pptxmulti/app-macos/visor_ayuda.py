@@ -48,6 +48,8 @@ LETRA_MAXIMA = 24
 MARGENES_DE_TITULO = {2: (34, 16), 3: (24, 10), 4: (16, 8)}
 # Y en el índice: lo que se añade al alto de un apartado y de un subapartado.
 AIRE_APARTADO = 20
+# Entre una tabla y lo que la rodea: Qt no aplica el margen de debajo del título anterior.
+AIRE_TABLA = 14
 AIRE_SUBAPARTADO = 8
 
 
@@ -300,6 +302,8 @@ class VisorAyuda(QDialog):
                 formato.setCellSpacing(0)
                 formato.setBorder(1)
                 formato.setBorderCollapse(True)
+                formato.setTopMargin(AIRE_TABLA)
+                formato.setBottomMargin(AIRE_TABLA)
                 hijo.setFormat(formato)
             self._dar_forma_a_las_tablas(hijo)
 

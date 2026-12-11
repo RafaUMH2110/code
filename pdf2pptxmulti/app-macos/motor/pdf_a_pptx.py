@@ -247,6 +247,7 @@ from .figuras_regiones import (
     _bloques_de_texto,
     _cajas_de_ecuacion,
     _cajas_de_ecuacion_fragmentada,
+    _es_simbolo_de_formula,
     _candidatas,
     _candidatas_de_ecuacion,
     _cerrar_documento,
@@ -546,6 +547,9 @@ from .ecuaciones import (
     _leer_cache_ecuaciones,
     latex_a_omml,
     transcribir_ecuaciones,
+    PATRON_FORMULA,
+    ecuaciones_en_el_texto,
+    latex_a_texto,
 )
 from .copia_pptx import (
     _Copia,

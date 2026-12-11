@@ -308,7 +308,7 @@ def carpeta_de_datos() -> Path:
 # empezar cada conversión: así, en una captura de pantalla se ve de un vistazo
 # qué versión se está ejecutando, que no es poco cuando hay una copia instalada
 # y otra recién construida.
-VERSION: Final[str] = "1.5.1"
+VERSION: Final[str] = "1.6.1"
 
 
 DIR_PLANTILLAS_LOCAL: Final[Path] = Path(__file__).resolve().parent / "plantillas"

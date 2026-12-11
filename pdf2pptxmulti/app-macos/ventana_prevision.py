@@ -24,13 +24,13 @@ class PrevisionMixin:
         if self.casilla_desde_pptx.isChecked():
             self._avisos_coste = []
             self.boton_ajustar_maximo.setVisible(False)
-            paginas = f"{self._info_pdf.paginas} página(s) · " if self._info_pdf else ""
+            paginas = f"{self._info_pdf.paginas} página(s) · una" if self._info_pdf else "Una"
             if self.casilla_ecuaciones.isChecked():
                 self.prevision.setText(
-                    f"{paginas}una diapositiva por página · la API solo se usa para leer las ecuaciones"
+                    f"{paginas} diapositiva por página · la API solo se usa para leer las ecuaciones"
                 )
             else:
-                self.prevision.setText(f"{paginas}una diapositiva por página · sin API, sin coste")
+                self.prevision.setText(f"{paginas} diapositiva por página · sin API, sin coste")
             return
         if self._info_pdf is None:
             self.prevision.setText("")
@@ -76,7 +76,7 @@ class PrevisionMixin:
             self.boton_ajustar_maximo.setText(f"Subir el máximo a {diapositivas.sugerido}")
             texto += f" · ⚠ el máximo de {cfg.max_diapositivas} es bajo: el modelo condensará más"
         if peticion.ecuaciones_editables:
-            texto += " · aparte, la lectura de las ecuaciones"
+            texto += " · con ecuaciones editables"
         duracion = self._duracion_prevista(estimacion.paginas, cfg.modelo)
         if duracion:
             texto += f" · {duracion} según tu historial"

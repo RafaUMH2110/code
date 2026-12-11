@@ -479,7 +479,7 @@ def _opciones_de_diseno_y_salida(parser: argparse.ArgumentParser) -> None:
     g.add_argument(
         "--ecuaciones-editables",
         action="store_true",
-        help="las ecuaciones salen como ecuaciones de PowerPoint, no como imagen (sin --desde-pptx, junto con --figuras) "
+        help="las ecuaciones salen como ecuaciones de PowerPoint, no como imagen "
         "(el modelo las lee y las escribe en LaTeX; usa la API y necesita latex2mathml y mathml2omml)",
     )
     g.add_argument(

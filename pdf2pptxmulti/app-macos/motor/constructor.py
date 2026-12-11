@@ -15,7 +15,11 @@ from typing import Any
 from .cobertura import (
     informar_de_lo_que_falta,
 )
+from .ecuaciones import (
+    ecuaciones_en_el_texto,
+)
 from .configuracion import (
+    FUENTE_CODIGO,
     MAX_FIGURAS_POR_DIAPOSITIVA,
     log,
 )
@@ -185,6 +189,12 @@ class ConstructorPptx(PortadaMixin, SeccionMixin, ContenidoMixin, ColumnasMixin,
 
         self._convertir_ecuaciones()
         self._limpiar_marcadores(self.presentacion)
+        if self.cfg.ecuaciones_editables:
+            letra_codigo = str(self.p.datos.get("tipografia", {}).get("codigo") or FUENTE_CODIGO)
+            en_texto = ecuaciones_en_el_texto(self.presentacion, letra_codigo)
+            if en_texto:
+                self.ecuaciones += en_texto
+                log.info("∑ Ecuaciones editables dentro del texto: %d", en_texto)
         self.fuera = informar_de_lo_que_falta(guion.diapositivas, self.cfg, usadas)
 
         if self.cfg.figuras:

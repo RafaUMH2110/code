@@ -135,6 +135,12 @@ def _leer_pptx(ruta: Path) -> list[tuple[str, set[str], str]]:
         if hoja._element.get("show") == "0":  # LibreOffice no exporta las ocultas
             continue
         textos = [f.text_frame.text for f in hoja.shapes if f.has_text_frame and f.text_frame.text.strip()]
+        # Los cuadros con ecuaciones tienen dos versiones y python-pptx no ve ninguna.
+        for reserva in hoja._element.iter("{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"):
+            parrafos = reserva.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}p")
+            texto = "\n".join("".join(t or "" for t in p.itertext()) for p in parrafos).strip()
+            if texto:
+                textos.append(texto)
         notas = ""
         if hoja.has_notes_slide and hoja.notes_slide.notes_text_frame is not None:
             notas = hoja.notes_slide.notes_text_frame.text

@@ -395,6 +395,9 @@ ECUACION_HUECO_LINEAS: Final[float] = 16.0  # separación máxima entre líneas 
 FUENTES_SIMBOLO: Final[tuple[str, ...]] = ("symbolmt", "mt-extra", "mtextra", "mt extra")
 
 
+VINETAS_SYMBOL: Final[frozenset[str]] = frozenset("•·▪◦‣\uf0b7\uf0a7\uf0d8\uf0a8")
+
+
 ECUACION_FRAGMENTO_MAXIMO: Final[int] = 6  # letras de un fragmento que es parte de una fórmula
 
 
@@ -434,6 +437,19 @@ def _cajas_de_ecuacion(pagina: Any) -> list[Caja]:
     return _fusionar(lineas, holgura=ECUACION_HUECO_LINEAS / 2)
 
 
+def _es_simbolo_de_formula(span: dict[str, Any]) -> bool:
+    """
+    ¿Es un signo de una fórmula escrita con MathType o el editor de ecuaciones?
+
+    «Symbol» a secas la usa también Word para las viñetas, que no cuentan.
+    """
+    fuente = str(span["font"]).lower()
+    if any(f in fuente for f in FUENTES_SIMBOLO):
+        return True
+    texto = str(span["text"]).strip()
+    return "symbol" in fuente and bool(texto) and not set(texto) <= VINETAS_SYMBOL
+
+
 def _cajas_de_ecuacion_fragmentada(bloques: Sequence[Any]) -> list[Caja]:
     """
     Ecuaciones escritas símbolo a símbolo (Word con MathType o con el editor
@@ -456,7 +472,7 @@ def _cajas_de_ecuacion_fragmentada(bloques: Sequence[Any]) -> list[Caja]:
             if len(texto.replace(" ", "")) > ECUACION_FRAGMENTO_MAXIMO and (es_prosa or len(texto) > 40):
                 largas.append(caja)
                 continue
-            simbolo = any(any(f in s["font"].lower() for f in FUENTES_SIMBOLO) for s in spans)
+            simbolo = any(_es_simbolo_de_formula(s) for s in spans)
             fragmentos.append((caja, simbolo))
     if sum(1 for _c, simbolo in fragmentos if simbolo) < 2:
         return []

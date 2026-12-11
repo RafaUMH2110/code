@@ -5,8 +5,10 @@ Módulo `ecuaciones` del motor de PDF2PPTXGraph.
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 from typing import Final
@@ -269,3 +271,138 @@ def poner_ecuacion(forma: Any, ecuacion: Any, centrada: bool, reserva: Any | Non
         sustituta = reserva._element
         sustituta.getparent().remove(sustituta)
         etree.SubElement(alterno, f"{{{NS_MC}}}Fallback").append(sustituta)
+
+
+# ── Fórmulas escritas dentro del texto ($…$) ───────────────────────────────
+
+# Un «$…$» pegado por dentro a su contenido: «5 $ y 10 $» o «$HOME/$USER» no lo son.
+PATRON_FORMULA: Final = re.compile(r"(?<![\\$\w])\$(?![\s$])([^$\n]{1,240}?)(?<![\s\\])\$(?![\w$])")
+
+
+_NS_MATHML: Final[str] = "{http://www.w3.org/1998/Math/MathML}"
+
+
+def latex_a_texto(latex: str) -> str:
+    """La fórmula escrita en una línea, para los programas sin ecuaciones y como último recurso."""
+    herramientas = _herramientas_de_ecuaciones()
+    if herramientas is None:
+        return latex
+    try:
+        raiz = etree.fromstring(herramientas[0].convert(latex))
+    except Exception as exc:  # noqa: BLE001 - se deja el LaTeX tal cual
+        log.debug("LaTeX que no se pasa a texto (%s): %r", exc, latex, exc_info=True)
+        return latex
+
+    def agrupado(texto: str) -> str:
+        simple = len(texto) <= 1 or texto.replace(".", "").isalnum()
+        return texto if simple or entre_parentesis(texto) else f"({texto})"
+
+    def entre_parentesis(texto: str) -> bool:
+        """Un único paréntesis lo abarca todo: «(a)(b)» no cuenta."""
+        hondo = 0
+        for i, letra in enumerate(texto):
+            hondo += {"(": 1, ")": -1}.get(letra, 0)
+            if hondo == 0:
+                return i > 0 and i == len(texto) - 1
+        return False
+
+    def leer(nodo: Any) -> str:
+        hijos = [leer(h) for h in nodo]
+        etiqueta = str(nodo.tag).replace(_NS_MATHML, "")
+        if etiqueta == "mfrac" and len(hijos) == 2:
+            return f"{agrupado(hijos[0])}/{agrupado(hijos[1])}"
+        if etiqueta == "msup" and len(hijos) == 2:
+            return f"{hijos[0]}^{agrupado(hijos[1])}"
+        if etiqueta == "msub" and len(hijos) == 2:
+            return f"{hijos[0]}_{agrupado(hijos[1])}"
+        if etiqueta == "msubsup" and len(hijos) == 3:
+            return f"{hijos[0]}_{agrupado(hijos[1])}^{agrupado(hijos[2])}"
+        if etiqueta == "msqrt":
+            return f"√({''.join(hijos)})"
+        return (nodo.text or "").strip() + "".join(hijos)
+
+    return str(leer(raiz))
+
+
+def _sin_dolares(texto: str) -> str:
+    return PATRON_FORMULA.sub(lambda h: latex_a_texto(h[1]), texto)
+
+
+def _partir_tramo(tramo: Any, herramientas: tuple[Any, Any]) -> int:
+    """Cambia en un `a:r` cada «$…$» por una ecuación en línea. Devuelve cuántas."""
+    texto = tramo.findtext(f"{{{NS_DML}}}t") or ""
+    propiedades = tramo.find(f"{{{NS_DML}}}rPr")
+    cuerpo, color = 18.0, ""
+    if propiedades is not None:
+        cuerpo = int(propiedades.get("sz") or 1800) / 100
+        relleno = propiedades.find(f"{{{NS_DML}}}solidFill/{{{NS_DML}}}srgbClr")
+        color = relleno.get("val", "") if relleno is not None else ""
+
+    def poner_texto(trozo: str) -> None:
+        if trozo:
+            nuevo = copy.deepcopy(tramo)
+            nuevo.find(f"{{{NS_DML}}}t").text = trozo
+            tramo.addprevious(nuevo)
+
+    hechas, desde = 0, 0
+    for hallada in PATRON_FORMULA.finditer(texto):
+        poner_texto(texto[desde : hallada.start()])
+        ecuacion = latex_a_omml(hallada[1], cuerpo, herramientas, color)
+        if ecuacion is None:
+            poner_texto(latex_a_texto(hallada[1]))
+        else:
+            caja = etree.Element(f"{{{NS_A14}}}m", nsmap={"a14": NS_A14, "m": NS_MATE})
+            caja.append(ecuacion)
+            tramo.addprevious(caja)
+            hechas += 1
+        desde = hallada.end()
+    poner_texto(texto[desde:])
+    tramo.getparent().remove(tramo)
+    return hechas
+
+
+def ecuaciones_en_el_texto(presentacion: Any, fuente_codigo: str = "") -> int:
+    """
+    Convierte en ecuaciones las fórmulas «$…$» del texto de las diapositivas.
+
+    Cada cuadro con fórmulas queda en dos versiones: la de PowerPoint, con las
+    ecuaciones editables dentro de la frase, y otra de reserva con la fórmula en
+    texto corriente. En las tablas van como texto. El código no se toca.
+    Devuelve cuántas ecuaciones ha puesto.
+    """
+    herramientas = _herramientas_de_ecuaciones()
+    if herramientas is None:
+        return 0
+
+    def con_formulas(elemento: Any) -> list[Any]:
+        tramos = []
+        for tramo in elemento.iter(f"{{{NS_DML}}}r"):
+            letra = tramo.find(f"{{{NS_DML}}}rPr/{{{NS_DML}}}latin")
+            if fuente_codigo and letra is not None and letra.get("typeface") == fuente_codigo:
+                continue
+            if PATRON_FORMULA.search(tramo.findtext(f"{{{NS_DML}}}t") or ""):
+                tramos.append(tramo)
+        return tramos
+
+    hechas = 0
+    for hoja in presentacion.slides:
+        for forma in list(hoja.shapes._spTree):
+            tramos = con_formulas(forma)
+            if not tramos:
+                continue
+            if not str(forma.tag).endswith("}sp"):  # tablas y grupos: en texto
+                for tramo in tramos:
+                    nodo = tramo.find(f"{{{NS_DML}}}t")
+                    nodo.text = _sin_dolares(nodo.text)
+                continue
+            reserva = copy.deepcopy(forma)
+            for nodo in reserva.iter(f"{{{NS_DML}}}t"):
+                nodo.text = _sin_dolares(nodo.text or "")
+            hechas += sum(_partir_tramo(tramo, herramientas) for tramo in tramos)
+            alterno = etree.Element(f"{{{NS_MC}}}AlternateContent", nsmap={"mc": NS_MC})
+            eleccion = etree.SubElement(alterno, f"{{{NS_MC}}}Choice", nsmap={"a14": NS_A14})
+            eleccion.set("Requires", "a14")
+            forma.addprevious(alterno)
+            eleccion.append(forma)
+            etree.SubElement(alterno, f"{{{NS_MC}}}Fallback").append(reserva)
+    return hechas

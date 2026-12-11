@@ -285,11 +285,6 @@ class FormularioMixin:
             self._programar_ajuste()
         return super().eventFilter(objeto, evento)
 
-    def _ver_ecuaciones(self, formulario: QFormLayout, marcada: bool) -> None:
-        formulario.setRowVisible(self.casilla_ecuaciones, marcada)
-        self._nivel_compacto = None
-        self._programar_ajuste()
-
     def _grupo_entrada(self) -> QGroupBox:
         grupo = QGroupBox("PDF de entrada")
         formulario = self._formulario()
@@ -340,17 +335,11 @@ class FormularioMixin:
 
         self.casilla_ecuaciones = QCheckBox("Ecuaciones editables (usa el modelo)")
         self.casilla_ecuaciones.setToolTip(
-            "Las fórmulas pasan a ser ecuaciones de PowerPoint editables, en vez de imágenes.\n"
-            "El modelo las lee con la API; la que no lea con seguridad se queda como imagen.\n"
-            "Sin «viene de un PowerPoint», marca antes «Llevar las figuras del PDF…»."
+            "Las fórmulas salen como ecuaciones de PowerPoint editables: las del texto y,\n"
+            "si llevas las figuras, las que entran como figura (el modelo las lee; la que no\n"
+            "lea con seguridad se queda como imagen)."
         )
-        self.casilla_ecuaciones.setEnabled(False)
         formulario.addRow(self.casilla_ecuaciones)
-        # Solo tiene sentido al copiar un PowerPoint: fuera de ahí ni se enseña.
-        formulario.setRowVisible(self.casilla_ecuaciones, False)
-        self.casilla_desde_pptx.toggled.connect(
-            lambda marcada: self._ver_ecuaciones(formulario, marcada)
-        )
         self._seccion(formulario, "entrada", "Páginas y contraseña",
                       (self.campo_paginas, self.campo_contrasena), self._resumen_paginas)
 
@@ -651,8 +640,6 @@ class FormularioMixin:
         self.casilla_svg.setEnabled(False)
         self.casilla_figuras.toggled.connect(self._actualizar_casilla_svg)
         self.casilla_hueco.toggled.connect(self._actualizar_casilla_svg)
-        for casilla in (self.casilla_figuras, self.casilla_hueco):
-            casilla.toggled.connect(self._actualizar_casilla_ecuaciones)
 
         fila_incluir = QHBoxLayout()
         fila_incluir.setContentsMargins(0, 0, 0, 0)

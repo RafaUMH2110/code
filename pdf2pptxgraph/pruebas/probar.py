@@ -3328,6 +3328,55 @@ def prueba_ecuaciones_editables() -> None:
         app.llamar_modelo, app.crear_cliente, app._ruta_cache_ecuaciones = original
 
 
+def prueba_formulas_en_el_texto() -> None:
+    """Las fórmulas «$…$» del guion salen como ecuaciones dentro de la frase."""
+    print("\n37 ter) Fórmulas dentro del texto y editor de ecuaciones antiguo")
+    import zipfile
+
+    from pptx import Presentation
+
+    fraccion = app.latex_a_texto(r"G(z)=\frac{z+1}{z(z-2)}")
+    comprobar(fraccion == "G(z)=(z+1)/(z(z−2))", f"una fracción se lee en una línea ({fraccion})")
+    factores = app.latex_a_texto(r"\frac{1}{(z-1)(z-2)}")
+    comprobar(factores == "1/((z−1)(z−2))", f"dos factores abajo van entre paréntesis ({factores})")
+    for texto in ("Cuesta 5 $ y luego 10 $", "echo $HOME/$USER"):
+        comprobar(not app.PATRON_FORMULA.search(texto), f"no es una fórmula: {texto}")
+
+    def montar(nombre: str, editables: bool):
+        guion = app.Guion(titulo="Control", diapositivas=[app.Diapositiva(
+            titulo="Modelo",
+            puntos=[app.Punto(texto=r"El proceso es $G(s)=\frac{1}{s(s-1)}$ en continuo"),
+                    app.Punto(texto="Se muestrea con $T=0.5$ segundos")])])
+        destino = SALIDAS / f"{nombre}.pptx"
+        destino.unlink(missing_ok=True)
+        c = app.ConstructorPptx(app.Config(salida=destino, ecuaciones_editables=editables, indice=False,
+                                           cierre=False))
+        c.construir(guion)
+        salida = c.guardar(destino)
+        with zipfile.ZipFile(salida) as z:
+            xml = z.read("ppt/slides/slide2.xml").decode("utf-8")
+        return c, salida, xml
+
+    c, salida, xml = montar("formulas-texto", True)
+    comprobar(c.ecuaciones == 2 and xml.count("<m:oMath") == 2 and "m:f>" in xml,
+              f"dos ecuaciones, la fracción de verdad ({c.ecuaciones})")
+    antes, _, reserva = xml.partition("<mc:Fallback>")
+    comprobar("El proceso es " in antes and " en continuo" in antes, "dentro de su frase")
+    comprobar("$" not in xml and "1/(s(s" in reserva, "con la fórmula en texto para los demás programas")
+    comprobar(len(Presentation(str(salida)).slides) == 2, "y el fichero se vuelve a abrir")
+    c, _, xml = montar("formulas-sin-pedirlo", False)
+    comprobar(c.ecuaciones == 0 and "oMath" not in xml, "sin la opción no se toca el texto")
+
+    comprobar("signos de dólar" in app.prompt_sistema(app.Config(ecuaciones_editables=True))
+              and "signos de dólar" not in app.prompt_sistema(app.Config()),
+              "al modelo solo se le piden con la opción")
+    comprobar(app.normalizar_texto("$\x0crac{1}{2}$") == r"$\frac{1}{2}$", "se arregla un \\frac mal escapado")
+
+    simbolo = {"font": "Symbol", "text": "="}
+    comprobar(app._es_simbolo_de_formula(simbolo), "el «=» en Symbol es de una fórmula")
+    comprobar(not app._es_simbolo_de_formula({"font": "Symbol", "text": ""}), "una viñeta no")
+
+
 def prueba_ecuaciones_en_conversion_normal() -> None:
     """Sin «--desde-pptx», la fórmula que entra como figura sale como ecuación si se pide."""
     print("\n37 bis) Ecuaciones editables en la conversión normal")
@@ -4040,6 +4089,7 @@ if __name__ == "__main__":
     prueba_agrupar_ecuaciones()
     prueba_ecuaciones_editables()
     prueba_ecuaciones_en_conversion_normal()
+    prueba_formulas_en_el_texto()
 
     print("\n" + "═" * 70)
     if FALLOS:
