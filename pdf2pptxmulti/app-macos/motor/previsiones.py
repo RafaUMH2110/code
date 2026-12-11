@@ -10,8 +10,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 from typing import Final
-from typing import Iterable
-from typing import Sequence
+from collections.abc import Iterable
+from collections.abc import Sequence
 
 from .catalogo import (
     modelos_de,

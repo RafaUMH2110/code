@@ -8,7 +8,7 @@ import contextlib
 import io
 from pathlib import Path
 from typing import Any
-from typing import Sequence
+from collections.abc import Sequence
 
 from .terceros import (  # noqa: F401
     MSO_ANCHOR,

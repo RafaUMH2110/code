@@ -12,9 +12,9 @@ from dataclasses import field
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
-from typing import Callable
+from collections.abc import Callable
 from typing import Final
-from typing import Sequence
+from collections.abc import Sequence
 
 from . import redaccion as _redaccion
 from .cache import (

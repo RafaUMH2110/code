@@ -12,7 +12,8 @@ cada vez. Es prudente a propósito: prefiere callar a dar falsas alarmas.
 from __future__ import annotations
 
 import re
-from typing import Mapping, NamedTuple
+from typing import NamedTuple
+from collections.abc import Mapping
 
 # Una dirección IPv4 (con grupos de hasta 4 cifras, para pillar `2555`).
 _IPV4 = re.compile(r"(?<![\d.])(\d{1,4})\.(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:/(\d{1,3}))?(?![\d.]*\d)")

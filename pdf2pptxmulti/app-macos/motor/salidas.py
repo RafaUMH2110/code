@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from typing import Final
-from typing import Sequence
+from collections.abc import Sequence
 
 from .configuracion import (
     AUTORIA,

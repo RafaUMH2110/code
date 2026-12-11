@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 from datetime import date
-from typing import Sequence
+from collections.abc import Sequence
 
 from .configuracion import (
     AUTORIA,

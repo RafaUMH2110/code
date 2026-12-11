@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 from typing import Final
-from typing import Sequence
+from collections.abc import Sequence
 
 from . import cliente as _cliente
 from .cobertura import (

@@ -8,8 +8,8 @@ import argparse
 import sys
 import time
 from pathlib import Path
-from typing import Callable
-from typing import Sequence
+from collections.abc import Callable
+from collections.abc import Sequence
 
 from . import cache as _cache
 from . import carpeta as _carpeta

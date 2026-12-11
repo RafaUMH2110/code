@@ -5,7 +5,7 @@ Módulo `repesca` del motor de PDF2PPTXMulti.
 from __future__ import annotations
 
 from typing import Any
-from typing import Sequence
+from collections.abc import Sequence
 
 from . import cliente as _cliente
 from . import redaccion as _redaccion

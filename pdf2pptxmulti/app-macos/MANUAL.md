@@ -298,6 +298,9 @@ Y cuatro casillas:
   instrucciones al modelo, lo que tenías en la caché no se reutiliza: se vuelve a redactar.
   La cabecera que se repite en todas las páginas («Tecnologías de control · …») no se toma por
   título: se descarta, y se señala la línea de letra más grande de la portada.
+- **Detección de figuras más rápida.** El texto de las ecuaciones se examina una sola vez por palabra
+  y los PNG se guardan con compresión normal en vez de «optimizada»: mismo resultado y mismo tamaño,
+  un 20 % menos de tiempo en la detección de figuras de un PDF de siete páginas.
 - **Preferencias sin recortes.** Los botones, los desplegables y las etiquetas de la ventana de
   Preferencias miden lo que pide su letra, así que en macOS ya no salen cortados («Guardar en el
   llavero», «Borrar del llavero», «Presentaciones generadas:»).
@@ -1179,7 +1182,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 
 ### 16.12 ¿Qué versión estoy ejecutando?
 
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.8`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.9`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

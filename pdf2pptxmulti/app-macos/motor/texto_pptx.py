@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from typing import Final
-from typing import Sequence
+from collections.abc import Sequence
 
 from .terceros import (  # noqa: F401
     Pt,

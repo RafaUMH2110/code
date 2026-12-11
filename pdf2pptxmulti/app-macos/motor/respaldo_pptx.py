@@ -28,7 +28,6 @@ def _carpetas_con_plantillas_pptx() -> list[Path]:
         candidatas.append(Path(pptx.__file__).resolve().parent / "templates")
     except Exception:  # noqa: BLE001 - sin python-pptx no hay nada que montar
         log.debug("Se ignora un fallo (sin python-pptx no hay nada que montar)", exc_info=True)
-        pass
 
     # Nuestra copia, que viaja junto al motor por el mismo camino que
     # `plantillas/`: es el único sitio que no depende de dónde decida poner

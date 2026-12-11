@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from typing import Final
-from typing import Sequence
+from collections.abc import Sequence
 
 from . import utiles as _utiles
 from .configuracion import (

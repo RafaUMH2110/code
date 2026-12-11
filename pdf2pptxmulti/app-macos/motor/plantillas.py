@@ -163,14 +163,12 @@ def _rasgos_de_presentacion(presentacion: Any) -> RasgosPptx:  # Any: `Presentat
                 r.fondos[str(slide.background.fill.fore_color.rgb)] += 1
         except Exception:  # noqa: BLE001 - el fondo puede heredarse del patrón
             log.debug("Se ignora un fallo (el fondo puede heredarse del patrón)", exc_info=True)
-            pass
         for forma in slide.shapes:
             try:
                 if forma.fill.type == 1:
                     r.relleno[str(forma.fill.fore_color.rgb)] += 1
             except Exception:  # noqa: BLE001 - degradados, imágenes, herencia
                 log.debug("Se ignora un fallo (degradados, imágenes, herencia)", exc_info=True)
-                pass
             if not forma.has_text_frame:
                 continue
             entero = normalizar_texto(forma.text_frame.text)

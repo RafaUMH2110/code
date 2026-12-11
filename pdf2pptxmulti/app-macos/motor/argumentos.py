@@ -8,7 +8,7 @@ import argparse
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Sequence
+from collections.abc import Sequence
 
 from . import cliente as _cliente
 from . import configuracion as _configuracion

@@ -714,7 +714,7 @@ class ConversionMixin:
     def _mostrar_avisos(self, ver: bool) -> None:
         n = len(self._avisos_conversion)
         self.lista_avisos.setVisible(ver)
-        self.boton_avisos.setText(("Ocultar los avisos" if ver else f"Ver {n} aviso{'s' if n != 1 else ''}"))
+        self.boton_avisos.setText("Ocultar los avisos" if ver else f"Ver {n} aviso{'s' if n != 1 else ''}")
 
     def copiar_avisos(self) -> None:
         """Deja los avisos en el portapapeles, para pegarlos donde haga falta."""

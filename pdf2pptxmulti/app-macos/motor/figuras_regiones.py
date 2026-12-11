@@ -10,7 +10,7 @@ from dataclasses import field
 from pathlib import Path
 from typing import Any
 from typing import Final
-from typing import Sequence
+from collections.abc import Sequence
 from typing import cast
 
 from . import utiles as _utiles
@@ -637,6 +637,30 @@ def _unir_a_la_misma_altura(cajas: list[Caja], hueco: float) -> list[Caja]:
     return cajas
 
 
+_PROSA = re.compile(r"[^\W\d_]{4,}")
+_SOLO_LETRAS = re.compile(r"[^\W\d_]+[.,;:]?")
+
+
+def _es_prosa(texto: str) -> bool:
+    """¿Lleva una palabra de cuatro letras o más? Entonces es texto de una frase, no de una fórmula."""
+    return _PROSA.search(texto) is not None
+
+
+def _de_una_frase(caja: Caja, texto: str, con_prosa: Sequence[Caja]) -> bool:
+    """¿Es una palabra suelta pegada a una frase, y no un símbolo de la fórmula?"""
+    # «G(s)», «N−1» o «0.149(z+1)» llevan signos o cifras: son de la fórmula aunque haya texto al lado.
+    if _SOLO_LETRAS.fullmatch(texto) is None:
+        return False
+    for otra in con_prosa:
+        if otra == caja:
+            continue
+        alto_comun = min(caja[3], otra[3]) - max(caja[1], otra[1])
+        hueco = max(caja[0] - otra[2], otra[0] - caja[2])
+        if alto_comun > (caja[3] - caja[1]) * 0.5 and 0 <= hueco <= 12:
+            return True
+    return False
+
+
 def _ajustar_a_palabras(region: Caja, base: Caja, palabras: Sequence[tuple[Caja, str]]) -> Caja:
     """
     Que el recorte de una ecuación no corte ninguna palabra por la mitad.
@@ -647,21 +671,15 @@ def _ajustar_a_palabras(region: Caja, base: Caja, palabras: Sequence[tuple[Caja,
     moviendo el borde, sin pasar de la caja de la propia ecuación.
     """
 
-    def prosa(texto: str) -> bool:
-        return re.search(r"[^\W\d_]{4,}", texto) is not None
+    # Se miran una sola vez: antes cada palabra se comparaba con todas las demás en cada vuelta.
+    con_prosa = [otra for otra, otro_texto in palabras if _es_prosa(otro_texto)]
+    frases: dict[tuple[Caja, str], bool] = {}
 
     def de_una_frase(caja: Caja, texto: str) -> bool:
-        # «G(s)», «N−1» o «0.149(z+1)» llevan signos o cifras: son de la fórmula aunque haya texto al lado.
-        if re.fullmatch(r"[^\W\d_]+[.,;:]?", texto) is None:
-            return False
-        for otra, otro_texto in palabras:
-            if otra == caja or not prosa(otro_texto):
-                continue
-            alto_comun = min(caja[3], otra[3]) - max(caja[1], otra[1])
-            hueco = max(caja[0] - otra[2], otra[0] - caja[2])
-            if alto_comun > (caja[3] - caja[1]) * 0.5 and 0 <= hueco <= 12:
-                return True
-        return False
+        clave = (caja, texto)
+        if clave not in frases:
+            frases[clave] = _de_una_frase(caja, texto, con_prosa)
+        return frases[clave]
 
     for _ in range(4):
         cambio = False
@@ -682,7 +700,7 @@ def _ajustar_a_palabras(region: Caja, base: Caja, palabras: Sequence[tuple[Caja,
                     nueva = (max(region[0], min(caja[2], base[0])), region[1], region[2], region[3])
                 else:
                     continue
-            elif base[1] <= centro_y <= base[3] or not prosa(texto):
+            elif base[1] <= centro_y <= base[3] or not _es_prosa(texto):
                 nueva = _union(region, caja)
             else:
                 continue

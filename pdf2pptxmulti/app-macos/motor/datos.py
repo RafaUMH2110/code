@@ -11,7 +11,7 @@ from dataclasses import field
 from datetime import date
 from pathlib import Path
 from typing import Any
-from typing import Callable
+from collections.abc import Callable
 
 from .configuracion import (
     AUTORIA,

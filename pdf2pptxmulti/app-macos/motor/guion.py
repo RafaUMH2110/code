@@ -9,7 +9,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
-from typing import Sequence
+from collections.abc import Sequence
 
 from . import cache as _cache
 from . import cliente as _cliente
