@@ -458,6 +458,16 @@ def _cajas_de_fraccion(pagina: Any) -> list[Caja]:
     def prosa(texto: str) -> bool:
         return re.search(r"[^\W\d_]{4,}", texto) is not None
 
+    def pegada_a_prosa(caja: Caja) -> bool:
+        """Una palabra suelta («a», «se») pegada a una palabra de la frase es de la frase."""
+        for otra, texto in palabras:
+            if otra != caja and prosa(texto):
+                alto_comun = min(caja[3], otra[3]) - max(caja[1], otra[1])
+                hueco = max(caja[0] - otra[2], otra[0] - caja[2])
+                if alto_comun > (caja[3] - caja[1]) * 0.5 and 0 <= hueco <= 12:
+                    return True
+        return False
+
     resultado: list[Caja] = []
     for raya in rayas:
         if raya.height > 1.5 or not 8.0 <= raya.width <= 250.0:
@@ -467,7 +477,10 @@ def _cajas_de_fraccion(pagina: Any) -> list[Caja]:
         debajo: list[Caja] = []
         for caja, texto in palabras:
             centro = (caja[1] + caja[3]) / 2
-            if caja[0] >= x0 - 4 and caja[2] <= x1 + 4 and 2 < abs(centro - y) <= 14 and not prosa(texto):
+            if (
+                caja[0] >= x0 - 4 and caja[2] <= x1 + 4 and 2 < abs(centro - y) <= 14
+                and not prosa(texto) and not pegada_a_prosa(caja)
+            ):
                 (encima if centro < y else debajo).append(caja)
         iguales = [
             caja for caja, texto in palabras
@@ -486,7 +499,12 @@ def _cajas_de_fraccion(pagina: Any) -> list[Caja]:
             for caja, texto in palabras:
                 alto_comun = min(region[3], caja[3]) - max(region[1], caja[1])
                 hueco = max(region[0] - caja[2], caja[0] - region[2])
-                if not prosa(texto) and alto_comun > (caja[3] - caja[1]) * 0.5 and 0 <= hueco <= 12:
+                if (
+                    not prosa(texto)
+                    and alto_comun > (caja[3] - caja[1]) * 0.5
+                    and 0 <= hueco <= 12
+                    and not pegada_a_prosa(caja)
+                ):
                     region = _union(region, caja)
                     crece = True
         resultado.append(region)
@@ -617,6 +635,73 @@ def _unir_a_la_misma_altura(cajas: list[Caja], hueco: float) -> list[Caja]:
     return cajas
 
 
+def _ajustar_a_palabras(region: Caja, base: Caja, palabras: Sequence[tuple[Caja, str]]) -> Caja:
+    """
+    Que el recorte de una ecuación no corte ninguna palabra por la mitad.
+
+    Una palabra cortada se mete entera si es de la ecuación: está en su línea o
+    es un símbolo corto (los límites «N−1» y «k=0» de un sumatorio, su propio
+    signo). Si es de una frase (tiene al lado una palabra larga), se deja fuera
+    moviendo el borde, sin pasar de la caja de la propia ecuación.
+    """
+
+    def prosa(texto: str) -> bool:
+        return re.search(r"[^\W\d_]{4,}", texto) is not None
+
+    def de_una_frase(caja: Caja, texto: str) -> bool:
+        # «G(s)», «N−1» o «0.149(z+1)» llevan signos o cifras: son de la fórmula aunque haya texto al lado.
+        if re.fullmatch(r"[^\W\d_]+[.,;:]?", texto) is None:
+            return False
+        for otra, otro_texto in palabras:
+            if otra == caja or not prosa(otro_texto):
+                continue
+            alto_comun = min(caja[3], otra[3]) - max(caja[1], otra[1])
+            hueco = max(caja[0] - otra[2], otra[0] - caja[2])
+            if alto_comun > (caja[3] - caja[1]) * 0.5 and 0 <= hueco <= 12:
+                return True
+        return False
+
+    for _ in range(4):
+        cambio = False
+        for caja, texto in palabras:
+            area = _area(caja)
+            visto = _solapan(region, caja)
+            if area <= 0 or visto <= 0 or visto >= 0.98 * area:
+                continue
+            centro_y, centro_x = (caja[1] + caja[3]) / 2, (caja[0] + caja[2]) / 2
+            if de_una_frase(caja, texto):
+                if centro_y < base[1]:
+                    nueva = (region[0], max(region[1], min(caja[3], base[1])), region[2], region[3])
+                elif centro_y > base[3]:
+                    nueva = (region[0], region[1], region[2], min(region[3], max(caja[1], base[3])))
+                elif centro_x > base[2]:
+                    nueva = (region[0], region[1], min(region[2], max(caja[0], base[2])), region[3])
+                elif centro_x < base[0]:
+                    nueva = (max(region[0], min(caja[2], base[0])), region[1], region[2], region[3])
+                else:
+                    continue
+            elif base[1] <= centro_y <= base[3] or not prosa(texto):
+                nueva = _union(region, caja)
+            else:
+                continue
+            cambio = cambio or nueva != region
+            region = nueva
+        # Los signos grandes (∫, Σ, Π) y sus límites son símbolos sueltos pegados al borde
+        # que no llegan a tocarlo: se meten si no son de una frase.
+        for caja, texto in palabras:
+            if len(texto) > 2 or de_una_frase(caja, texto) or _solapan(region, caja) >= _area(caja) * 0.98:
+                continue
+            alto_comun = min(region[3], caja[3]) - max(region[1], caja[1])
+            hueco = max(region[0] - caja[2], caja[0] - region[2])
+            if alto_comun > (caja[3] - caja[1]) * 0.5 and 0 <= hueco <= 6 and base[1] - 14 <= caja[1] and caja[3] <= base[3] + 14:
+                nueva = _union(region, caja)
+                cambio = cambio or nueva != region
+                region = nueva
+        if not cambio:
+            break
+    return region
+
+
 def _candidatas_de_ecuacion(
     pagina: Any, trozos: Sequence[tuple[Caja, str]], cabecera: Caja, pie: Caja
 ) -> list[tuple[Caja, str, str]]:
@@ -624,6 +709,11 @@ def _candidatas_de_ecuacion(
     caja_pagina: Caja = tuple(float(v) for v in pagina.rect)  # type: ignore[assignment]
     area_pagina = _area(caja_pagina)
     resultado: list[tuple[Caja, str, str]] = []
+    try:
+        palabras = [(cast(Caja, tuple(float(v) for v in p[:4])), str(p[4])) for p in pagina.get_text("words")]
+    except Exception as exc:  # noqa: BLE001 - página sin texto extraíble
+        log.debug("Sin palabras para ajustar las ecuaciones: %s", exc, exc_info=True)
+        palabras = []
     for base in _cajas_de_ecuacion(pagina):
         region = (base[0] - 6.0, base[1] - 4.0, base[2] + 6.0, base[3] + 4.0)
         # Barras de fracción, radicales, corchetes y el recuadro que la rodea.
@@ -635,6 +725,7 @@ def _candidatas_de_ecuacion(
                     nueva = _union(region, caja)
                     cambio = cambio or nueva != region
                     region = nueva
+        region = _ajustar_a_palabras(region, base, palabras)
         ancho, alto = region[2] - region[0], region[3] - region[1]
         if ancho < 40.0 or alto < 12.0 or _area(region) > area_pagina * 0.4:
             continue

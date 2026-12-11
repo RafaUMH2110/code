@@ -3487,6 +3487,48 @@ def prueba_figuras_por_afinidad() -> None:
     comprobar(ligas[0].figura == catalogo["F3.1"].huella, "sin palabras en común, manda el orden de siempre")
 
 
+def prueba_recortes_de_ecuaciones() -> None:
+    """Un recorte de ecuación lleva la ecuación entera y nada de las frases de al lado."""
+    print("\n37 octies) Recortes de ecuaciones del PDF de referencia")
+    import pymupdf
+
+    from motor import figuras_regiones as fr
+
+    pdf = RAIZ / "referencia" / "Referencia_pruebas_tecnologia.pdf"
+    if not pdf.exists():
+        print("  (sin el PDF de referencia, se omite)")
+        return
+    documento = pymupdf.open(str(pdf))
+    por_pagina = {}
+    for n in (2, 3, 4):
+        pagina = documento[n - 1]
+        palabras = [(tuple(float(v) for v in w[:4]), str(w[4])) for w in pagina.get_text("words")]
+        por_pagina[n] = [(c, palabras) for c, t, _r in fr._candidatas(pagina) if t == "ecuación"]
+    cortadas = []
+    for n, items in por_pagina.items():
+        for caja, palabras in items:
+            for b, texto in palabras:
+                visto = fr._solapan(caja, b)
+                if 0 < visto < 0.98 * fr._area(b):
+                    cortadas.append((n, texto, [round(v) for v in caja]))
+    comprobar(not cortadas, f"ningún recorte de ecuación corta una palabra por la mitad ({cortadas[:3]})")
+
+    def dentro(n: int, texto: str) -> list[str]:
+        return [
+            t for c, palabras in por_pagina[n] for b, t in palabras
+            if t == texto and fr._solapan(c, b) >= 0.98 * fr._area(b) and texto
+        ]
+
+    suma = [c for c, palabras in por_pagina[2] if any(t == "k=0" and fr._solapan(c, b) > 0 for b, t in palabras)]
+    comprobar(len(suma) == 1 and any(t.startswith("X(e") for b, t in por_pagina[2][0][1] if fr._solapan(suma[0], b) > 0), "el sumatorio con sus límites es un solo recorte")
+    comprobar(bool(dentro(3, "Z")), "la integral lleva su signo")
+    frases = [
+        t for c, palabras in por_pagina[2] for b, t in palabras
+        if fr._solapan(c, b) > 0 and t in ("referencia", "actúa", "discretiza", "transferencia")
+    ]
+    comprobar(not frases, f"las fracciones dentro de una frase no llevan palabras de la frase ({frases})")
+
+
 def prueba_cambiar_ecuaciones_sin_repetir() -> None:
     """Marcar o desmarcar la casilla reaprovecha el guion guardado y solo toca las fórmulas."""
     print("\n37 sexies) «Ecuaciones editables» sin volver a pedir el guion")
@@ -4249,6 +4291,19 @@ def prueba_fase_uno() -> None:
     ]))
     comprobar(not any(x.startswith("Figuras") for x in todo.fuera), f"y si se colocan, no ({todo.fuera})")
 
+    comprobar(app.es_un_indice([["1", "Introducción", "2"], ["2", "Ecuaciones", "2"], ["3", "Figuras", "3"]]), "un índice con páginas no es una tabla de datos")
+    comprobar(not app.es_un_indice([["k", "y(k)", "u(k)"], ["0", "0.000", "1.000"], ["1", "0.632", "0.368"]]), "una tabla de datos no es un índice")
+    comprobar(not app.es_un_indice([["Ciudad", "Pais", "Año"], ["1", "Madrid", "9"], ["2", "Roma", "3"]]), "pasar de página hacia atrás no es un índice")
+    referencia = RAIZ / "referencia" / "Referencia_pruebas_tecnologia.pdf"
+    if referencia.exists():
+        sola = cambiar(cfg, pdf=referencia, figuras=True)
+        fuera = app.lo_que_queda_fuera([app.Diapositiva(titulo=str(p), pagina=p) for p in range(1, 8)], sola, set())
+        figuras_fuera = next((x for x in fuera if x.startswith("Figuras")), "")
+        comprobar(figuras_fuera.startswith("Figuras: 4 "), f"las ecuaciones no cuentan como figuras perdidas ({figuras_fuera!r})")
+        tablas_fuera = next((x for x in fuera if x.startswith("Tablas")), "")
+        # El número de tablas de la p. 4 depende de la versión de PyMuPDF; lo que importa es la p. 1.
+        comprobar("pág. 4" in tablas_fuera and not re.search(r"pág\. (?:\d+, )*1\b", tablas_fuera), f"ni el índice como tabla perdida ({tablas_fuera!r})")
+
     import referencia
 
     hallado = referencia.resumen(referencia.SINTETICO)
@@ -4329,6 +4384,7 @@ if __name__ == "__main__":
     prueba_figuras_de_formulas_y_rotulos()
     prueba_pares_banda_y_recortes()
     prueba_figuras_por_afinidad()
+    prueba_recortes_de_ecuaciones()
     prueba_cambiar_ecuaciones_sin_repetir()
     prueba_notas_que_faltan()
 

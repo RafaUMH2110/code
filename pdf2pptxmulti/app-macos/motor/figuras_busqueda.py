@@ -73,7 +73,7 @@ def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Fi
             png, ancho, alto, caja_figura = original
         else:
             dpi = _dpi_para(region)
-            datos = _rasterizar(pagina, region, dpi=dpi)
+            datos = _rasterizar(pagina, region, dpi=dpi, margen=0.0 if tipo == "ecuación" else 4.0)
             limpia = _limpiar_con_marco(datos) if datos else None
             if limpia is None:
                 continue
