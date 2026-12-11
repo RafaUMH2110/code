@@ -4,7 +4,9 @@ Módulo `reparto_figuras` del motor de PDF2PPTXMulti.
 
 from __future__ import annotations
 
+import logging
 import re
+import unicodedata
 from pathlib import Path
 from typing import Sequence
 
@@ -28,8 +30,42 @@ from .figuras_imagen import (
 from .figuras_regiones import (
     titulo_de_rotulo,
     Figura,
+    _documento,
     _solapan,
 )
+
+log = logging.getLogger(__name__)
+
+_SIN_PESO = frozenset(
+    "para como entre donde sobre desde cuando tiene tienen esta este estos estas esto misma mismo "
+    "figura tabla pero porque cada solo mas muy tambien puede pueden segun otra otro".split()
+)
+
+
+def _claves(texto: str) -> set[str]:
+    """Las palabras con contenido de un texto, sin tildes y recortadas a la raíz (5 letras)."""
+    sin_tildes = unicodedata.normalize("NFD", texto.lower())
+    sin_tildes = "".join(c for c in sin_tildes if unicodedata.category(c) != "Mn")
+    return {p[:5] for p in re.findall(r"[a-zñ]{4,}", sin_tildes) if p not in _SIN_PESO}
+
+
+def _texto_de_figura(figura: Figura, ruta: Path, contrasena: str | None) -> str:
+    """El pie de la figura y el texto que lleva dentro (títulos de ejes, leyendas, etiquetas)."""
+    dentro = ""
+    if figura.caja:
+        try:
+            doc = _documento(ruta, contrasena)
+            pagina = doc.load_page(figura.pagina - 1) if doc is not None else None
+            if pagina is not None:
+                dentro = str(pagina.get_text("text", clip=figura.caja))
+        except Exception as exc:  # noqa: BLE001 - sin texto extraíble, solo cuenta el pie
+            log.debug("Sin texto en la figura de la página %d: %s", figura.pagina, exc, exc_info=True)
+    return f"{figura.rotulo} {dentro}"
+
+
+def _afinidad(claves_figura: set[str], diapositiva: Diapositiva) -> int:
+    """Cuántas palabras con contenido comparten la figura y el texto de la diapositiva."""
+    return len(claves_figura & _claves(diapositiva.texto_completo()))
 
 def figuras_numeradas(
     ruta: Path, desde: int, hasta: int, contrasena: str | None = None
@@ -129,10 +165,23 @@ def colocar_huerfanas(
                 if libres:
                     continue
             else:
-                for diapositiva, figura in zip(libres, pendientes, strict=False):
-                    diapositiva.figura = figura.huella
-                    puestas.append(figura.huella)
-                pendientes = pendientes[len(libres):]
+                # Cada figura a la diapositiva libre con la que más palabras comparte; a igualdad,
+                # por orden. Sin esto, la primera libre se quedaba la primera figura, fuese de lo que fuese.
+                claves = [_claves(_texto_de_figura(fig, cfg.pdf, cfg.contrasena)) for fig in pendientes]
+                pares = sorted(
+                    ((_afinidad(claves[i], d), i, j) for i in range(len(pendientes)) for j, d in enumerate(libres)),
+                    key=lambda p: (-p[0], p[1], p[2]),
+                )
+                figuras_dadas: set[int] = set()
+                diapositivas_dadas: set[int] = set()
+                for _, i, j in pares:
+                    if i in figuras_dadas or j in diapositivas_dadas:
+                        continue
+                    libres[j].figura = pendientes[i].huella
+                    puestas.append(pendientes[i].huella)
+                    figuras_dadas.add(i)
+                    diapositivas_dadas.add(j)
+                pendientes = [fig for i, fig in enumerate(pendientes) if i not in figuras_dadas]
             for figura in pendientes:
                 suyas = [d.titulo for d in diapositivas if d.pagina == pagina and d.titulo]
                 # La última de la página puede ser otra figura: sin esto, «(figura) (figura)».

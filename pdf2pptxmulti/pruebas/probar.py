@@ -3459,6 +3459,34 @@ def prueba_pares_banda_y_recortes() -> None:
     comprobar(not fr._son_mitades_de_par((65, 248, 329, 375), (307, 248, 530, 375), "Figura 2.", "Figura 3."), "pies distintos no son un par")
 
 
+def prueba_figuras_por_afinidad() -> None:
+    """Una figura sin dueña va a la diapositiva libre de la que trata, no a la primera de la página."""
+    print("\n37 septies) Figuras sin dueña: a la diapositiva que habla de ellas")
+    pdf = RAIZ / "referencia" / "Referencia_pruebas_tecnologia.pdf"
+    if not pdf.exists():
+        print("  (sin el PDF de referencia, se omite)")
+        return
+    cfg = app.Config(pdf=pdf, figuras=True, plantilla=app.cargar_plantilla(""))
+    diapositivas = app.convertir_diapositivas([
+        {"titulo": "La transformada de Laplace de la delta de Dirac vale 1", "pagina": 3, "puntos": ["La transformada vale 1"]},
+        {"titulo": "El PID sobrepasa 1.2 y el lazo abierto tarda más", "pagina": 3, "puntos": ["Regulador PID y lazo abierto frente al escalón"]},
+        {"titulo": "Una placa con encapsulados", "pagina": 3, "puntos": ["La placa de la fotografía"]},
+    ])
+    nuevas = app.colocar_huerfanas(diapositivas, cfg, [(3, 3)])
+    laplace, pid, placa = diapositivas[:3]
+    catalogo = app.figuras_numeradas(pdf, 3, 3)
+    comprobar(nuevas == 0, f"las dos figuras caben en las diapositivas libres ({nuevas})")
+    comprobar(pid.figura == catalogo["F3.1"].huella, "la gráfica va con la diapositiva del PID")
+    comprobar(placa.figura == catalogo["F3.2"].huella, "la foto va con la de la placa")
+    comprobar(laplace.figura == 0, "la de Laplace no se queda con una figura que no es suya")
+    ligas = app.convertir_diapositivas([
+        {"titulo": "Una", "pagina": 3, "puntos": ["x"]},
+        {"titulo": "Otra", "pagina": 3, "puntos": ["y"]},
+    ])
+    app.colocar_huerfanas(ligas, cfg, [(3, 3)])
+    comprobar(ligas[0].figura == catalogo["F3.1"].huella, "sin palabras en común, manda el orden de siempre")
+
+
 def prueba_cambiar_ecuaciones_sin_repetir() -> None:
     """Marcar o desmarcar la casilla reaprovecha el guion guardado y solo toca las fórmulas."""
     print("\n37 sexies) «Ecuaciones editables» sin volver a pedir el guion")
@@ -4300,6 +4328,7 @@ if __name__ == "__main__":
     prueba_formulas_repetidas_y_separadores()
     prueba_figuras_de_formulas_y_rotulos()
     prueba_pares_banda_y_recortes()
+    prueba_figuras_por_afinidad()
     prueba_cambiar_ecuaciones_sin_repetir()
     prueba_notas_que_faltan()
 
