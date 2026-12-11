@@ -58,6 +58,7 @@ from .guion_json import (
     convertir_preguntas,
     guion_a_json,
 )
+from .notas import completar_notas
 from .pdf_origen import (
     InfoPdf,
     bloques_del_pdf,
@@ -394,7 +395,11 @@ def generar_guion(cliente: Any, cfg: Config, info: InfoPdf, modo: str) -> Guion:
         )
 
     cronometrar("lotes")
-    _pulir_guion(cliente, cfg, info, modo, guion, lotes)
+    notas: dict[str, str] = dict(guardado.get("notas") or {})
+    _pulir_guion(cliente, cfg, info, modo, guion, lotes, notas)
+    if clave and notas != (guardado.get("notas") or {}):
+        guardado = {**guardado, "lotes": hechos, "notas": notas, "pdf": info.ruta.name}
+        escribir_cache(clave, guardado)
     cronometrar("revisión")
 
     # Marco (portada, índice, cierre) con todo el contenido ya a la vista.
@@ -455,6 +460,7 @@ def _pulir_guion(
     modo: str,
     guion: Guion,
     lotes: list[tuple[int, int]],
+    notas: dict[str, str],
 ) -> None:
     """Repesca las páginas sueltas, parte lo largo, marca secciones, recorta y avisa."""
     # Antes de dar el guion por bueno: ¿se ha quedado alguna página fuera? Se
@@ -466,6 +472,7 @@ def _pulir_guion(
         repescar_paginas(cliente, cfg, info, modo, guion, sueltas)
 
     _repartir_contenido(cfg, guion, lotes)
+    completar_notas(cliente, cfg, guion, notas)
     revisar_guion(guion, cfg, info, lotes)
 
 

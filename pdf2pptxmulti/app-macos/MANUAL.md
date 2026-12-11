@@ -270,6 +270,9 @@ Y cuatro casillas:
 
 - **Notas del ponente** — lo que se dice y no se proyecta. Déjala puesta: es
   donde acaba la mitad del valor de la conversión.
+  Las diapositivas que crea o parte el programa (figuras sin sitio, continuaciones de tabla o
+  código) y las que el modelo deje sin ellas se completan después con una petición adicional,
+  con un coste pequeño; las de solo figura envían también la imagen. Revísalas.
 - **Índice** — la diapositiva de índice, tras la portada.
 - **Cierre** — la diapositiva de cierre, con las ideas para recordar.
 - **Llevar las figuras del PDF a las diapositivas** — busca esquemas, gráficas,
@@ -1148,7 +1151,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 
 ### 16.12 ¿Qué versión estoy ejecutando?
 
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.9.1`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.0`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

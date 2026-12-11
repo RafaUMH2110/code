@@ -8,9 +8,9 @@ El desarrollo sigue solo en PDF2PPTXMulti; PDF2PPTXGraph se deja como está desd
 
 | Prioridad | Qué haría | Por qué | Esfuerzo |
 | --- | --- | --- | --- |
-| 1 | Probar con las API reales y abrir los resultados en PowerPoint | Las ecuaciones en el texto no se han probado así, ni OpenAI y Google contra sus servicios | P |
-| 2 | Afinar las ecuaciones con tus prácticas | En `Algebraicos.pdf` queda una fórmula sin detectar y la banda del título entra como figura | M |
-| 3 | Publicar los instaladores desde GitHub | Evita construir en cada equipo | M |
+| 1 | Usarla con materiales distintos (apuntes largos, tablas, código, esquemas) | Se ha revisado sobre todo con documentos cortos con fórmulas | P |
+| 2 | Publicar los instaladores desde GitHub | Evita construir en cada equipo | M |
+| 3 | Actualizar una presentación cuando cambia el PDF | Conserva las correcciones de un curso a otro | G |
 
 Esfuerzo estimado: **P** (menos de medio día), **M** (uno o dos días), **G** (varios días).
 
@@ -18,11 +18,8 @@ Esfuerzo estimado: **P** (menos de medio día), **M** (uno o dos días), **G** (
 
 | Mejora | Detalle | Esfuerzo |
 | --- | --- | --- |
-| Detectar fórmulas cortas | La de `G(s)` en la página 1 de `Algebraicos.pdf` tiene pocos fragmentos y no entra como figura | M |
-| Descartar bandas decorativas | El fondo gris de un título se toma como figura vectorial | P |
 | Ecuaciones en tablas y grupos | Hoy quedan como texto en una línea | M |
 | Fórmulas en títulos y notas | No se piden en LaTeX | P |
-| No repetir toda la conversión | Marcar o desmarcar «Ecuaciones editables» vuelve a pedir el guion entero, con su coste. Bastaría convertir las fórmulas del guion ya redactado | M |
 | Ver la fórmula al repasar | El repaso muestra el LaTeX; una vista compuesta ayudaría a detectar errores | M |
 
 ## Perfiles
@@ -36,7 +33,6 @@ Esfuerzo estimado: **P** (menos de medio día), **M** (uno o dos días), **G** (
 
 | Mejora | Detalle | Esfuerzo |
 | --- | --- | --- |
-| Notas en todas las diapositivas | Faltan en las de solo figura y en las continuaciones de tabla o código | P |
 | Mejor entrada de Markdown | Las tablas quedan como texto y los caracteres no latinos salen como «?» | M |
 
 ## Funciones nuevas
@@ -60,18 +56,24 @@ Esfuerzo estimado: **P** (menos de medio día), **M** (uno o dos días), **G** (
 | Ordenar los manuales | Los apartados 18 a 23 del manual de la app son añadidos sueltos: repartirlos en sus capítulos | P |
 | Índice del manual de línea de órdenes | No coincide con la numeración de sus apartados | P |
 
+## Hecho el 11-12-2026
+
+- Perfiles que se exportan e importan (1.8.0).
+- Sin fórmulas repetidas ni separadores sin contenido (1.8.1).
+- Fórmulas cortas, bandas de título, márgenes y «Ecuaciones editables» sin repetir el guion (1.9.0).
+- Notas del ponente en las diapositivas que se quedaban sin ellas (1.10.0).
+
 ## Plan por fases
 
 Cada fase con su propio PR y probada por ti antes de seguir.
 
-1. **Comprobación real:** API reales y PowerPoint, con dos o tres prácticas tuyas.
-2. **Ecuaciones:** detección, bandas decorativas y conversión sin repetir el guion.
-3. **Distribución:** publicar y firmar los instaladores.
-4. **Ampliaciones:** las funciones nuevas que vayas a usar.
+1. **Uso real:** dos o tres materiales distintos de tus asignaturas.
+2. **Distribución:** publicar y firmar los instaladores.
+3. **Ampliaciones:** las funciones nuevas que vayas a usar.
 
 ## Alcance
 
-- Se basa en la rama `feat/pdf2pptx-exportar-perfiles` (Multi 1.8.0).
+- Actualizado con PDF2PPTXMulti 1.10.0.
 - Es una revisión dirigida, no de cada línea del motor. Los esfuerzos son estimaciones.
 - No incluye pruebas con las API reales ni en un Mac.
 - Ninguna propuesta está implementada.

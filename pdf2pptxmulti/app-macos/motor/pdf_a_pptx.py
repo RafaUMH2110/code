@@ -218,6 +218,9 @@ from .plantillas import (
     plantillas_disponibles,
     saturacion,
 )
+from .notas import (
+    completar_notas,
+)
 from .pdf_origen import (
     InfoPdf,
     _lectores,
