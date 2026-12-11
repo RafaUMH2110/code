@@ -21,18 +21,18 @@ esfuerzo = "high"
 # Código que el asistente lee y modifica. Dos formas:
 #   · "workspace": la primera carpeta de asistente-mejoras.code-workspace que no
 #     sea el propio asistente (o la que se llame «Objetivo…»).
-#   · una ruta (relativa a este fichero o absoluta): "../pdf2pptxgraph".
+#   · una ruta (relativa a este fichero o absoluta): "../pdf2pptxmulti".
 # Con el clon del repo, el código a modificar es su carpeta hermana (ruta relativa).
 # Con "workspace" el asistente elegiría la primera carpeta de code.code-workspace que no
 # sea él mismo, que es la raíz del repo: por eso se fija la ruta.
-objetivo = "../pdf2pptxgraph"
+objetivo = "../pdf2pptxmulti"
 # Carpeta (solo lectura) donde dejas los documentos de mejoras, análisis, notas…
 documentos = "documentos"
 # Ficheros que se meten en las instrucciones del modelo para que respete las
 # normas del repo (rutas relativas a este fichero).
-contexto = ["../CLAUDE.md", "../pdf2pptxgraph/README.md"]
+contexto = ["../CLAUDE.md", "../pdf2pptxmulti/README.md"]
 # Ficheros gemelos: lo que se edita en el primero se copia solo al segundo (rutas
-# relativas al código objetivo), p. ej. [["a/mod.py", "b/mod.py"]]. En PDF2PPTXGraph
+# relativas al código objetivo), p. ej. [["a/mod.py", "b/mod.py"]]. En PDF2PPTXMulti
 # ya no hay ninguno: el motor es un paquete con una sola copia (app-macos/motor/).
 espejos = []
 # Patrones que el asistente no lista ni lee (se suman a los de siempre: .git,
@@ -65,13 +65,13 @@ comandos_permitidos = [
   "python3 scripts/mantenimiento-repos/auditar-repos.py",
 ]
 # Variables de entorno añadidas al lanzar una orden (las pruebas de la app de
-# PDF2PPTXGraph necesitan Qt sin pantalla).
+# PDF2PPTXMulti necesitan Qt sin pantalla).
 # Intérprete de Python con el que se lanzan «python3 pruebas/…», «ruff» y «mypy». Debe
 # ser el de un entorno con las dependencias del código objetivo (anthropic, pypdf, PyQt,
 # pymupdf, ruff…), NO el .venv del asistente, que solo tiene «anthropic».
 #   "auto"    = busca un .venv dentro del código objetivo o en su carpeta padre (por defecto)
 #   "ninguno" = el «python3» que haya en el PATH
-#   ruta      = p. ej. "~/Programas/PDF2PPTXGraph/.venv/bin/python"
+#   ruta      = p. ej. "~/Programas/PDF2PPTXMulti/.venv/bin/python"
 # En la sesión: /python RUTA. El arranque muestra cuál se está usando.
 python_objetivo = "auto"
 [seguridad.entorno]

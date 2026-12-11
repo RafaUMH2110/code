@@ -6,10 +6,18 @@ Se mezcla en `Ventana` (ventana.py); todos los métodos usan `self` de la ventan
 
 from __future__ import annotations
 
+from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt, Slot
 from PySide6.QtWidgets import (
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QMenu,
     QMessageBox,
+    QPushButton,
+    QWidget,
 )
 
 import ajustes as aj
@@ -21,7 +29,7 @@ from dialogos import DialogoGuardarPerfil
 from trabajador import ComprobadorClave
 
 
-from ventana_comun import SIN_PERFIL, SIN_PLANTILLA, en_hilo_principal
+from ventana_comun import ANCHO_CORTO, SIN_PERFIL, SIN_PLANTILLA, en_hilo_principal
 
 
 class PerfilesMixin:
@@ -176,6 +184,118 @@ class PerfilesMixin:
         if faltan:
             mensaje += f" · no encuentro la plantilla «{faltan}»"
         self.statusBar().showMessage(mensaje, 6000)
+
+    def _filas_de_perfil(self, formulario: QFormLayout) -> None:
+        """El desplegable de perfiles con sus botones: guardar, borrar, importar y exportar."""
+        self.combo_perfil = QComboBox()
+        self.combo_perfil.setMinimumWidth(ANCHO_CORTO)
+        self.combo_perfil.setToolTip(
+            "Público, tono, instrucciones adicionales y opciones de la presentación guardados juntos,\n"
+            "para no reescribirlos en cada clase"
+        )
+        self.combo_perfil.currentIndexChanged.connect(self._al_elegir_perfil)
+        guardar = QPushButton("Guardar…")
+        guardar.setToolTip(
+            "Guarda como perfil el público, el tono, las instrucciones y las opciones actuales\n"
+            "(plantilla, figuras, repaso y extras)"
+        )
+        guardar.clicked.connect(self.guardar_perfil)
+        borrar = QPushButton("Borrar")
+        borrar.clicked.connect(self.borrar_perfil)
+        formulario.addRow("Perfil:", self._con_boton(self.combo_perfil, guardar, borrar))
+
+        self.boton_importar_perfiles = QPushButton("Importar…")
+        self.boton_importar_perfiles.setToolTip("Añade los perfiles de un fichero .json exportado")
+        self.boton_importar_perfiles.clicked.connect(lambda _=False: self.importar_perfiles())
+        self.boton_exportar_perfiles = QPushButton("Exportar")
+        self.boton_exportar_perfiles.setToolTip(
+            "Guarda en un fichero .json el perfil elegido o todos, para llevarlos a otro equipo"
+        )
+        menu = QMenu(self.boton_exportar_perfiles)
+        self.accion_exportar_elegido = menu.addAction("El perfil elegido…")
+        self.accion_exportar_elegido.triggered.connect(lambda _=False: self.exportar_perfiles(False))
+        self.accion_exportar_todos = menu.addAction("Todos los perfiles…")
+        self.accion_exportar_todos.triggered.connect(lambda _=False: self.exportar_perfiles(True))
+        menu.aboutToShow.connect(self._preparar_menu_exportar)
+        self.boton_exportar_perfiles.setMenu(menu)
+        fila = QWidget()
+        caja = QHBoxLayout(fila)
+        caja.setContentsMargins(0, 0, 0, 0)
+        caja.setSpacing(6)
+        caja.addWidget(self.boton_importar_perfiles)
+        caja.addWidget(self.boton_exportar_perfiles)
+        caja.addStretch(1)
+        formulario.addRow("", fila)
+
+    def _preparar_menu_exportar(self) -> None:
+        nombre = self.combo_perfil.currentText()
+        hay = nombre != SIN_PERFIL
+        self.accion_exportar_elegido.setEnabled(hay)
+        self.accion_exportar_elegido.setText(f"El perfil «{nombre}»…" if hay else "El perfil elegido…")
+        self.accion_exportar_todos.setEnabled(self.combo_perfil.count() > 1)
+
+    def exportar_perfiles(self, todos: bool) -> None:
+        """Guarda en un fichero el perfil elegido o todos."""
+        nucleo.DIR_PLANTILLAS = self.ajustes.carpeta("carpeta_plantillas")
+        elegido = self.combo_perfil.currentText()
+        nombres = list(nucleo.perfiles_disponibles()) if todos else [elegido]
+        if nombres == [SIN_PERFIL] or not nombres:
+            return
+        sugerido = "perfiles.json" if todos else f"perfil-{nombres[0]}.json".replace("/", "-")
+        ruta, _ = QFileDialog.getSaveFileName(
+            self, "Exportar perfiles", str(Path.home() / sugerido), "Perfiles (*.json)"
+        )
+        if not ruta:
+            return
+        destino = Path(ruta) if ruta.lower().endswith(".json") else Path(ruta + ".json")
+        try:
+            cuantos = nucleo.exportar_perfiles(nombres, destino)
+        except ErrorDeUso as exc:
+            QMessageBox.warning(self, "Exportar perfiles", str(exc))
+            return
+        self.statusBar().showMessage(f"{cuantos} perfil(es) exportado(s) en {destino}", 8000)
+
+    def importar_perfiles(self) -> None:
+        """Añade los perfiles de un fichero; si alguno ya existe distinto, pregunta."""
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Importar perfiles", str(Path.home()), "Perfiles (*.json)"
+        )
+        if not ruta:
+            return
+        nucleo.DIR_PLANTILLAS = self.ajustes.carpeta("carpeta_plantillas")
+        try:
+            perfiles = nucleo.leer_perfiles(Path(ruta))
+            repetidos = nucleo.perfiles_repetidos(perfiles)
+            sustituir = False
+            if repetidos:
+                respuesta = self._preguntar_repetidos(repetidos)
+                if respuesta is None:
+                    return
+                sustituir = respuesta
+            nombres = nucleo.importar_perfiles(perfiles, sustituir)
+        except ErrorDeUso as exc:
+            self.recargar_perfiles()
+            QMessageBox.warning(self, "Importar perfiles", str(exc))
+            return
+        self.recargar_perfiles()
+        if nombres:
+            mensaje = f"Importado(s): {', '.join(nombres)}. Elígelo en «Perfil» para aplicarlo."
+        else:
+            mensaje = "Esos perfiles ya los tenías: no ha cambiado nada."
+        QMessageBox.information(self, "Importar perfiles", mensaje)
+
+    def _preguntar_repetidos(self, nombres: list[str]) -> bool | None:
+        """True: sustituirlos; False: conservar ambos; None: no importar nada."""
+        aviso = QMessageBox(self)
+        aviso.setWindowTitle("Importar perfiles")
+        aviso.setText(f"Ya tienes con otro contenido: {', '.join(nombres)}.")
+        sustituir = aviso.addButton("Sustituir", QMessageBox.ButtonRole.DestructiveRole)
+        ambos = aviso.addButton("Conservar ambos", QMessageBox.ButtonRole.AcceptRole)
+        aviso.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        aviso.setDefaultButton(ambos)
+        aviso.exec()
+        pulsado = aviso.clickedButton()
+        return True if pulsado is sustituir else False if pulsado is ambos else None
 
     def _opciones_de_perfil(self) -> dict[str, object]:
         """Las opciones del formulario que acompañan a un perfil: plantilla, figuras, repaso y extras."""

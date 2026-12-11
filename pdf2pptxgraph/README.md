@@ -3,7 +3,8 @@
 Conversor de PDF a PowerPoint con la API de Anthropic. Nace como copia de
 [`pdf-a-pptx/`](../pdf-a-pptx/) y [`macos/pdf-a-pptx/`](../macos/pdf-a-pptx/) (diciembre de 2026).
 
-**Las modificaciones y mejoras nuevas se hacen aquí.** Los originales se quedan como están.
+**Sin desarrollo desde el 11-12-2026.** Las mejoras se hacen en [`pdf2pptxmulti/`](../pdf2pptxmulti/), que también
+funciona con Claude. Los originales se quedan como están.
 
 | Carpeta | Contenido |
 |---|---|

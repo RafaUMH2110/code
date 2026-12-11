@@ -9,6 +9,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from dataclasses import field
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from typing import Final
@@ -171,6 +172,8 @@ def cargar_perfil(nombre: str) -> Perfil:
         raise ErrorDeUso(f"El perfil «{ruta.name}» no es un JSON válido: {exc}") from exc
     if not isinstance(datos, dict):
         raise ErrorDeUso(f"El perfil «{ruta.name}» debería ser un objeto JSON.")
+    if "perfiles" in datos:
+        raise ErrorDeUso(f"«{ruta.name}» es una exportación de perfiles: impórtalo desde la app.")
     return Perfil.desde_json(datos, ruta.stem)
 
 
@@ -221,3 +224,130 @@ def borrar_perfil(nombre: str) -> bool:
     except OSError:
         return False
     return True
+
+
+# ── Exportar e importar ──────────────────────────────────────────────────────
+#
+# Un único JSON con uno o varios perfiles, para llevarlos a otro equipo, pasarlos
+# entre PDF2PPTXGraph y PDF2PPTXMulti o guardar una copia.
+
+FORMATO_PERFILES: Final[str] = "pdf2pptx-perfiles"
+MAX_BYTES_PERFILES: Final[int] = 2_000_000
+_OPCIONES_SI_NO: Final[tuple[str, ...]] = (
+    "figuras", "figuras_hueco", "figuras_vectoriales", "planificar", "repaso",
+    "notas", "indice", "cierre", "guion_clase", "resumen",
+)
+
+
+def _opciones_validas(opciones: dict[str, Any]) -> dict[str, Any]:
+    """Solo las opciones conocidas y del tipo esperado: el fichero viene de fuera."""
+    validas: dict[str, Any] = {
+        c: opciones[c] for c in _OPCIONES_SI_NO if isinstance(opciones.get(c), bool)
+    }
+    for clave in ("plantilla", "preguntas_destino"):
+        if isinstance(opciones.get(clave), str):
+            validas[clave] = opciones[clave]
+    preguntas = opciones.get("preguntas")
+    if type(preguntas) is int and 0 <= preguntas <= 1000:
+        validas["preguntas"] = preguntas
+    return validas
+
+
+def exportar_perfiles(nombres: list[str], destino: Path) -> int:
+    """Escribe en `destino` los perfiles indicados. Devuelve cuántos."""
+    perfiles = []
+    guardados = perfiles_disponibles()
+    for nombre in nombres:
+        ruta = guardados.get(nombre)
+        perfil = cargar_perfil(str(ruta) if ruta else nombre)
+        perfil.nombre = nombre
+        perfiles.append(perfil.a_json())
+    if not perfiles:
+        raise ErrorDeUso("No hay ningún perfil que exportar.")
+    contenido = {"formato": FORMATO_PERFILES, "version": 1, "perfiles": perfiles}
+    try:
+        destino.write_text(
+            json.dumps(contenido, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+    except OSError as exc:
+        raise ErrorDeUso(f"No he podido escribir «{destino.name}»: {exc}") from exc
+    return len(perfiles)
+
+
+def leer_perfiles(origen: Path) -> list[Perfil]:
+    """Los perfiles de un fichero exportado (o de uno suelto de la carpeta de perfiles)."""
+    try:
+        if origen.stat().st_size > MAX_BYTES_PERFILES:
+            raise ErrorDeUso(f"«{origen.name}» es demasiado grande para ser de perfiles.")
+        datos = json.loads(origen.read_text(encoding="utf-8-sig"))
+    except OSError as exc:
+        raise ErrorDeUso(f"No he podido leer «{origen.name}»: {exc}") from exc
+    except (ValueError, RecursionError) as exc:
+        raise ErrorDeUso(f"«{origen.name}» no es un JSON válido.") from exc
+    if isinstance(datos, dict) and datos.get("formato") == FORMATO_PERFILES:
+        lista = datos.get("perfiles")
+    else:
+        lista = [datos]
+    perfiles = []
+    for uno in lista if isinstance(lista, list) else []:
+        if not isinstance(uno, dict):
+            continue
+        if not any(c in uno for c in ("publico", "tono", "instrucciones")):
+            continue  # otro JSON cualquiera (una plantilla, un guion)
+        perfil = Perfil.desde_json(uno, origen.stem)
+        perfil.nombre = perfil.nombre.strip()
+        perfil.opciones = _opciones_validas(perfil.opciones)
+        if _nombre_de_fichero(perfil.nombre):
+            perfiles.append(perfil)
+    if not perfiles:
+        raise ErrorDeUso(f"«{origen.name}» no contiene ningún perfil.")
+    return perfiles
+
+
+def _guardado_como(nombre: str) -> str:
+    """El nombre del perfil guardado que chocaría con este (mismo nombre o fichero)."""
+    clave = _nombre_de_fichero(nombre)
+    return next(
+        (n for n, r in perfiles_disponibles().items()
+         if n == nombre or _nombre_de_fichero(n) == clave or r.stem == clave),
+        "",
+    )
+
+
+def perfiles_repetidos(perfiles: list[Perfil]) -> list[str]:
+    """Los que ya existen con otro contenido: hay que preguntar qué hacer con ellos."""
+    repetidos = []
+    for perfil in perfiles:
+        actual = _guardado_como(perfil.nombre)
+        if actual and cargar_perfil(str(perfiles_disponibles()[actual])).a_json() != perfil.a_json():
+            repetidos.append(perfil.nombre)
+    return repetidos
+
+
+def importar_perfiles(perfiles: list[Perfil], sustituir: bool = False) -> list[str]:
+    """
+    Guarda los perfiles y devuelve los nombres con los que han quedado.
+
+    Uno idéntico a otro ya guardado se salta. Si el nombre está ocupado por uno
+    distinto, lo sustituye o entra como «Nombre (2)».
+    """
+    importados = []
+    for perfil in perfiles:
+        actual = _guardado_como(perfil.nombre)
+        if actual:
+            ruta = perfiles_disponibles()[actual]
+            if cargar_perfil(str(ruta)).a_json() == perfil.a_json():
+                continue
+            if sustituir:
+                perfil = replace(perfil, nombre=actual)
+            else:
+                numero = 2
+                while _guardado_como(f"{perfil.nombre} ({numero})"):
+                    numero += 1
+                perfil = replace(perfil, nombre=f"{perfil.nombre} ({numero})")
+        try:
+            guardar_perfil(perfil)
+        except OSError as exc:
+            raise ErrorDeUso(f"No he podido guardar «{perfil.nombre}»: {exc}") from exc
+        importados.append(perfil.nombre)
+    return importados

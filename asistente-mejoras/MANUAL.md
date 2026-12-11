@@ -14,15 +14,15 @@ El modelo **no ve el disco**: solo ve dos carpetas virtuales.
 
 | Ruta | Qué es | Permisos |
 |---|---|---|
-| `codigo/…` | El proyecto a modificar (PDF2PPTXGraph) | Lectura y escritura, con confirmación |
+| `codigo/…` | El proyecto a modificar (PDF2PPTXMulti) | Lectura y escritura, con confirmación |
 | `docs/…` | La carpeta `documentos/` del asistente | Solo lectura |
 | `capturas/…` | La carpeta de capturas (`documentos/capturas/` por defecto) | Solo lectura; es la única raíz donde se ven las imágenes |
 
 ## 2. Puesta en marcha
 
-1. **Workspace.** Abre `asistente-mejoras.code-workspace`. Tiene dos carpetas: el asistente y `../pdf2pptxgraph`. Con `objetivo = "workspace"` (valor por defecto), el código a modificar es la primera carpeta del workspace que no sea el asistente (o la que se llame «Objetivo…»). Para trabajar con otro proyecto, cambia la ruta en el workspace o pon `objetivo = "/ruta"` en `asistente.toml`.
+1. **Workspace.** Abre `asistente-mejoras.code-workspace`. Tiene dos carpetas: el asistente y `../pdf2pptxmulti`. Con `objetivo = "workspace"` (valor por defecto), el código a modificar es la primera carpeta del workspace que no sea el asistente (o la que se llame «Objetivo…»). Para trabajar con otro proyecto, cambia la ruta en el workspace o pon `objetivo = "/ruta"` en `asistente.toml`.
 2. **Entorno.** Tarea *Crear entorno e instalar dependencias*; el intérprete es `.venv`. La única dependencia es `anthropic`; Python 3.11 o superior.
-   Los avisos de Pylance sobre PySide6 en la carpeta «Objetivo» se evitan con el `.vscode/settings.json` de `pdf2pptxgraph/`, que apunta al `.venv` de `app-macos/` (créalo antes, ver su `MANUAL_VSCODE.md`).
+   Los avisos de Pylance sobre PySide6 en la carpeta «Objetivo» se evitan con el `.vscode/settings.json` de `pdf2pptxmulti/`, que apunta al `.venv` de `app-macos/` (créalo antes, ver su `MANUAL_VSCODE.md`).
 3. **Clave.** `.env` con `ANTHROPIC_API_KEY=…` (se carga solo; el entorno manda sobre el fichero).
 4. **Arranque.** F5 (*Asistente (interactivo)*), `python -m asistente` o el botón «Run» sobre `asistente/aplicacion.py` (las tres formas son equivalentes). Otras configuraciones de F5: analizar el documento, reanudar la última sesión, listar modelos y pruebas.
 
@@ -75,7 +75,7 @@ Si una respuesta se corta en el tope, el asistente lo avisa y descarta cualquier
 4. **Comprobaciones.** El modelo lanza ruff, mypy y las pruebas con `ejecutar` (las órdenes permitidas están en `asistente.toml`). Las de `comandos_permitidos` piden confirmación.
 5. **`/traspaso`.** Cierra el ciclo: reescribe `traspaso.md`. Con `/traspaso resumen`, el modelo añade además un resumen escrito (cuesta una llamada).
 
-**Ficheros gemelos.** `espejos` en `asistente.toml` declara pares que deben ser idénticos. En PDF2PPTXGraph no hay ninguno desde que el motor es un paquete con una sola copia (`app-macos/motor/`); se deja vacío. Si declaras un par, el modelo edita el primero y el programa copia el resultado al segundo; editar el segundo directamente se rechaza.
+**Ficheros gemelos.** `espejos` en `asistente.toml` declara pares que deben ser idénticos. En PDF2PPTXMulti no hay ninguno desde que el motor es un paquete con una sola copia (`app-macos/motor/`); se deja vacío. Si declaras un par, el modelo edita el primero y el programa copia el resultado al segundo; editar el segundo directamente se rechaza.
 
 **Contexto largo.** Cuando una llamada pasa de `aviso_contexto_tokens`, avisa. `/compactar` sustituye la conversación por un resumen: baja el coste y mantiene el hilo.
 

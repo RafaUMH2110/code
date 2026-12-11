@@ -2,7 +2,7 @@
   // Workspace propio del asistente de mejoras (multi-raíz).
   //
   //  · La primera carpeta es el propio asistente: aquí se ejecuta y se depura.
-  //  · La segunda es el código que el asistente lee y modifica (PDF2PPTXGraph).
+  //  · La segunda es el código que el asistente lee y modifica (PDF2PPTXMulti).
   //
   // Con `"objetivo": "workspace"` en asistente.toml, el asistente toma como código a
   // modificar la primera carpeta de esta lista que NO sea él mismo. Para trabajar sobre
@@ -10,7 +10,7 @@
   // antes: el nombre que empieza por «Objetivo» tiene preferencia).
   "folders": [
     { "name": "Asistente de mejoras", "path": "." },
-    { "name": "Objetivo · PDF2PPTXGraph", "path": "../pdf2pptxgraph" }
+    { "name": "Objetivo · PDF2PPTXMulti", "path": "../pdf2pptxmulti" }
   ],
   "settings": {
     "python.defaultInterpreterPath": "${workspaceFolder:Asistente de mejoras}/.venv/bin/python",

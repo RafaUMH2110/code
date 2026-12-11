@@ -33,7 +33,7 @@ sudo apt install ./pdf2pptxmulti_*.deb      # quitar: sudo apt remove pdf2pptxmu
 El `./` es obligatorio. Vale para Debian 13 y la misma arquitectura (amd64). No instales a
 la vez el paquete y la copia de tu usuario: tendrías dos y podrías abrir la antigua.
 
-## Diapositivas reales con LibreOffice (opcional)
+## 3. Diapositivas reales con LibreOffice (opcional)
 
 ```bash
 sudo apt install libreoffice-impress fonts-crosextra-carlito fonts-crosextra-caladea
@@ -45,7 +45,7 @@ incluidas. En PowerPoint pueden variar algo las fuentes y los saltos de línea (
 paquetes `fonts-…` equivalen a Calibri y Cambria en medidas). Sin LibreOffice, la app
 funciona como en macOS. No hace falta reconstruirla al instalarlo.
 
-## 3. Las claves de API
+## 4. Las claves de API
 
 Por orden de preferencia:
 
@@ -57,7 +57,7 @@ Por orden de preferencia:
 3. **Variable de entorno** con esos mismos nombres. Si abres la app desde el menú, las que
    definas en `~/.bashrc` **no le llegan**.
 
-## 4. Diferencias con macOS
+## 5. Diferencias con macOS
 
 | En macOS | En Linux |
 |---|---|
@@ -67,7 +67,7 @@ Por orden de preferencia:
 | `.app` y `.dmg` | Carpeta de programa y `.deb` |
 | Historial y caché sin carpeta de plantillas, en `~/Library/Application Support/` | En `~/.pdf2pptxmulti/` |
 
-## 5. Ejecutar desde el código, sin construir
+## 6. Ejecutar desde el código, sin construir
 
 ```bash
 cd PDF2PPTXMulti/app-linux
@@ -85,7 +85,7 @@ Para tenerla en el menú de aplicaciones **con su icono** sin construirla:
 Ábrela desde el menú. Esa entrada ejecuta el código de esa carpeta: si la mueves, repite la
 orden. Una construcción posterior la sustituye por la app instalada.
 
-## 6. Si la app no abre
+## 7. Si la app no abre
 
 Ejecuta `pdf2pptxmulti-app` en un terminal y mira el error. Si menciona el *plugin* `xcb`:
 `sudo apt install libxcb-cursor0`. Si falla al construir, copia la salida completa.

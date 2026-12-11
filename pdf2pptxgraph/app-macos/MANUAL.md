@@ -31,6 +31,12 @@ por dentro, en [`docs/GUIA_APP_MACOS.md`](docs/GUIA_APP_MACOS.md).
 15. [Qué revisar antes de usar la presentación](#15-qué-revisar-antes-de-usar-la-presentación)
 16. [Problemas frecuentes](#16-problemas-frecuentes)
 17. [Dónde está cada cosa](#17-dónde-está-cada-cosa)
+18. [Carpeta «json»](#18-carpeta-json)
+19. [Moodle, PDF, tiempos y coste](#19-moodle-pdf-tiempos-y-coste)
+20. [Cambiar parámetros con la carpeta abierta, y figuras](#20-cambiar-parámetros-con-la-carpeta-abierta-y-figuras)
+21. [Máximo automático y revisión](#21-máximo-automático-y-revisión)
+22. [Unir, traducir y comparar](#22-unir-traducir-y-comparar)
+23. [Gasto de la sesión, texto como entrada y cambios con palabras](#23-gasto-de-la-sesión-texto-como-entrada-y-cambios-con-palabras)
 
 ---
 
@@ -158,7 +164,7 @@ vez conviene pasar por **Preferencias** (`Cmd+,`) y poner:
 
 ---
 
-### Asistente de configuración
+### 3.4 Asistente de configuración
 
 La primera vez que se abre la app **sin ninguna clave de API** sale un asistente de tres pasos: qué bibliotecas opcionales faltan (PyMuPDF y Pillow), la clave (se puede pegar y guardar en el llavero, y comprobar sin gastar tokens) y la carpeta de las presentaciones con la firma. *Saltar* lo cierra sin más. Quien ya tenía clave no lo ve. Se vuelve a abrir cuando quieras en **Ayuda → Asistente de configuración…**.
 
@@ -758,6 +764,16 @@ que admite `--perfil` en la línea de órdenes; las tildes se reducen a su letra
 base, así que «Año Técnico» se guarda en `ano-tecnico.json`. Volver a guardar con
 el mismo nombre actualiza ese perfil, no crea otro.
 
+**Llevarlos a otro equipo o guardar una copia.** Debajo de la fila *Perfil*:
+
+- *Exportar* → *El perfil «…»* o *Todos los perfiles*: crea un fichero `.json` con
+  público, tono, idioma, instrucciones adicionales y, si el perfil las guarda, las
+  opciones. De la plantilla va solo el nombre, no el fichero.
+- *Importar…*: añade los perfiles de ese fichero (vale entre PDF2PPTXGraph y
+  PDF2PPTXMulti). Si alguno ya existe con otro contenido, pregunta si **sustituirlo**
+  o **conservar ambos** (entra como «Nombre (2)»); los idénticos no se duplican.
+  Después elígelo en *Perfil* para aplicarlo.
+
 ---
 
 ## 9. Las plantillas
@@ -814,7 +830,7 @@ La casilla no se recuerda al cerrar la aplicación ni vale para «Convertir una 
 | **Cita** | Definiciones y enunciados de norma, a cuerpo grande. |
 | **Cierre** | Si lo pides, la última: las ideas para recordar. |
 
-### Código, tablas y reparto
+### 11.1 Código, tablas y reparto
 
 Se hace solo, sin ninguna casilla:
 
@@ -894,7 +910,7 @@ escribes un identificador que no está en la tabla, el número sale marcado como
 
 ## 13. Los menús
 
-### Archivo
+### 13.1 Archivo
 
 | Entrada | Atajo | Qué hace |
 |---|---|---|
@@ -910,7 +926,7 @@ escribes un identificador que no está en la tabla, el número sale marcado como
 | Preferencias… | `Cmd+,` | §12 |
 | Salir | `Cmd+Q` | |
 
-### Edición
+### 13.2 Edición
 
 | Entrada | Atajo | Qué hace |
 |---|---|---|
@@ -919,12 +935,12 @@ escribes un identificador que no está en la tabla, el número sale marcado como
 | Limpiar el registro | `Cmd+K` | |
 | Restablecer los parámetros | | Vuelve a los valores de fábrica |
 
-### Plantillas
+### 13.3 Plantillas
 
 Lista las instaladas para elegir una, y **Editar la plantilla elegida…**
 (`Cmd+Shift+E`, §8.10).
 
-### Ejecutar
+### 13.4 Ejecutar
 
 | Entrada | Atajo |
 |---|---|
@@ -932,7 +948,7 @@ Lista las instaladas para elegir una, y **Editar la plantilla elegida…**
 | Solo el guion | `Cmd+Shift+R` |
 | Cancelar | `Cmd+.` |
 
-### Ayuda
+### 13.5 Ayuda
 
 Este manual, la guía del código, **Copiar diagnóstico** y el «Acerca de». *Copiar diagnóstico* pone en el portapapeles las versiones, el sistema, si las notas del orador funcionan en esa instalación y el registro de la sesión (sin claves de API ni tu carpeta personal): lo que hace falta para pedir ayuda.
 
@@ -944,7 +960,7 @@ las pediste), tablas, listados y páginas con texto sin ninguna diapositiva.
 
 ---
 
-### La ayuda
+### 13.6 La ayuda
 
 Los manuales del menú **Ayuda** se abren en una ventana de la propia aplicación,
 sin visor externo. A la izquierda está el índice; arriba, **← Atrás**, el buscador
@@ -1007,48 +1023,58 @@ tal no está escrito. Lo que significa es *mira aquí*.
 
 ## 16. Problemas frecuentes
 
-**«No encuentro ninguna clave de API».**
+### 16.1 «No encuentro ninguna clave de API»
+
 No hay clave en el llavero, ni en el entorno, ni en un `.env`. Ponla en
 Preferencias → *Clave de API*.
 
-**La conversión falla con un error de autenticación.**
+### 16.2 La conversión falla con un error de autenticación
+
 La clave existe pero no sirve, o no tiene saldo. Pulsa *Probar* junto al
 desplegable de claves: te lo dice sin gastar tokens.
 
-**No detecta ninguna figura.**
+### 16.3 No detecta ninguna figura
+
 Si son esquemas vectoriales —GRAFCET, diagramas— hace falta PyMuPDF. Sin él solo
 se ven las imágenes incrustadas. Compruébalo con *Ver las figuras…*: si la
 galería sale vacía, lo dice ahí.
 
-**Salen veinte diapositivas con la misma etiqueta de sección.**
+### 16.4 Salen veinte diapositivas con la misma etiqueta de sección
+
 El modelo ha decidido que todo es un solo bloque. Fíjalos tú con *Bloques…*
 (§8.3); si el PDF trae índice, se toman de ahí.
 
-**Se ha saltado las últimas páginas.**
+### 16.5 Se ha saltado las últimas páginas
+
 Debería repescarlas solo. Si no, baja *Páginas por lote* o sube *Máx.
 diapositivas*: el modelo tenía demasiado que resumir en una llamada.
 
-**La presentación sale demasiado larga o demasiado corta.**
+### 16.6 La presentación sale demasiado larga o demasiado corta
+
 *Máx. diapositivas* orienta al modelo (no recorta: si salen de más, bórralas al repasar el
 guion); *Páginas por lote* reparte el detalle. Menos
 páginas por lote = más diapositivas por página.
 
-**Sale muy cara.**
+### 16.7 Sale muy cara
+
 Mira la previsión antes de lanzar. Para abaratar: modo *texto*, un modelo más
 pequeño, menos esfuerzo, o convertir solo un tramo de páginas. Y si no corre
 prisa, el modo lote cuesta la mitad (§8.7).
 
-**Una tipografía no aparece en la presentación.**
+### 16.8 Una tipografía no aparece en la presentación
+
 La plantilla la pide por su nombre; si quien abre el `.pptx` no la tiene
 instalada, PowerPoint pondrá otra. La miniatura te avisa de cuáles te faltan a ti.
 
-**La conversión se cortó a la mitad.**
+### 16.9 La conversión se cortó a la mitad
+
 Vuelve a lanzarla igual: los lotes ya pagados están en la caché y no se repiten
 (§8.9). El registro lo dice al empezar: «⚡ Caché: 2 de 3 lote(s) ya estaban
 hechos y no se vuelven a pedir», y cada lote recuperado lleva su «⚡ de la
 caché, sin llamar a la API».
 
-**Avisa de que no puede escribir las notas del ponente.**
+### 16.10 Avisa de que no puede escribir las notas del ponente
+
 A python-pptx le falta una plantilla interna suya (`templates/notesMaster.xml`).
 Con la app construida a partir del 4-12-2026 no debería pasar: el programa sabe
 buscarla también donde la deja el empaquetador. Si aun así sale el aviso, la
@@ -1060,7 +1086,8 @@ Las versiones anteriores no avisaban: se caían al final, con la conversión ya
 pagada. Si te pasa con una app vieja, el guion en JSON está guardado;
 *Archivo → Construir desde un guion…* monta la presentación sin volver a pagar.
 
-**Quiero pasarle la app a otro profesor.**
+### 16.11 Quiero pasarle la app a otro profesor
+
 Al construirla quedan también un `dist/PDF2PPTXGraph.zip` listo para copiar y un
 `dist/PDF2PPTXGraph.dmg` para instalarla arrastrándola a *Aplicaciones* (§8 de
 `MANUAL_VSCODE.md`). Dentro de la app van **todas las plantillas y perfiles que tengas ahora**, no solo los
@@ -1070,8 +1097,9 @@ permitir que se abra (§1.3): macOS bloquea cualquier app que no venga notarizad
 Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está en
 `MANUAL_VSCODE.md`, apartado 8.
 
-**¿Qué versión estoy ejecutando?**
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXGraph 1.6.1`.
+### 16.12 ¿Qué versión estoy ejecutando?
+
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXGraph 1.7.0`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.
@@ -1084,17 +1112,20 @@ empaquetar; si ejecutas desde el código, el diálogo da la fecha de la última
 modificación. Al renombrar la app a «PDF2PPTXGraph», una copia antigua
 `PDF a PPTX.app` en `~/Applications` **no se borra sola**: bórrala a mano.
 
-**El menú Ayuda dice que no encuentra el manual.**
+### 16.13 El menú Ayuda dice que no encuentra el manual
+
 Los manuales viajan dentro de la app desde el 4-12-2026. Una app construida
 antes no los lleva: reconstrúyela con `./construir_app.sh`.
 
-**He reconstruido la app y sigue fallando igual.**
+### 16.14 He reconstruido la app y sigue fallando igual
+
 Al terminar, `construir_app.sh` copia la app a `~/Applications` y sobrescribe la
 que hubiera, sin preguntar. Si la tenías abierta, ciérrala (`Cmd+Q`) y vuelve a
 abrirla. Si sigue igual, mira la fecha en *Acerca de*: puede que estés abriendo
 otra copia, por ejemplo una arrastrada a `/Applications` desde el `.dmg`.
 
-**Algo va raro y no sé qué.**
+### 16.15 Algo va raro y no sé qué
+
 *Ayuda → Copiar diagnóstico*: deja en el portapapeles las versiones, el sistema, si
 las notas del orador funcionan en esa instalación y el registro de la sesión (sin
 claves de API ni tu carpeta personal), listo para pegar en un correo. Con eso y
@@ -1124,7 +1155,7 @@ para programarla, [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md); para entender el
 código, [`docs/GUIA_APP_MACOS.md`](docs/GUIA_APP_MACOS.md).*
 
 
-### Repaso: deshacer, partir, unir y ver la página
+### 17.1 Repaso: deshacer, partir, unir y ver la página
 
 Bajo la lista del repaso hay cuatro botones más:
 
@@ -1137,14 +1168,14 @@ Bajo la lista del repaso hay cuatro botones más:
 
 El menú **Ver → Mostrar el registro** (Ctrl+L) pliega el registro para dejar solo los botones y la tarjeta de resultado; se vuelve a mostrar al empezar una conversión.
 
-### Ventana estrecha
+### 17.2 Ventana estrecha
 
 Con menos de unos 1000 px de ancho útil, los grupos del formulario pasan de dos
 columnas a una sola, y no hace falta desplazar en horizontal. **Convertir** es
 el botón destacado; *Solo el guion*, *Regenerar* y *Cancelar* son secundarios.
 
 
-## Carpeta «json»
+## 18. Carpeta «json»
 
 Los guiones nuevos (*Solo el guion*, o la casilla de guardar el guion) se escriben en una carpeta
 **`json/`** dentro de la de salida, junto a las presentaciones: `salidas/tema.pptx` y
@@ -1152,7 +1183,7 @@ Los guiones nuevos (*Solo el guion*, o la casilla de guardar el guion) se escrib
 `--guion-salida guion.json` suelto también va a `json/guion.json`; si pones una ruta con carpeta, se
 respeta tal cual.
 
-## Moodle, PDF, tiempos y coste
+## 19. Moodle, PDF, tiempos y coste
 
 - **Moodle:** si las preguntas de repaso van a documento (o a ambos), junto al `.md` sale un
   `.gift` para importarlo en el banco de preguntas (formato GIFT, una categoría por bloque).
@@ -1162,7 +1193,7 @@ respeta tal cual.
 - **Carpeta:** **Seleccionar carpeta…**, bajo el fichero, convierte todos los PDF de una carpeta.
 - **Errores de clave:** el aviso trae el botón **Abrir Preferencias…**.
 
-## Cambiar parámetros con la carpeta abierta, y figuras
+## 20. Cambiar parámetros con la carpeta abierta, y figuras
 
 - La ventana de **Seleccionar carpeta…** no bloquea la principal: cambia modelo, plantilla o
   lo que quieras y pulsa **Convertir**; se usa lo que haya en ese momento.
@@ -1175,7 +1206,7 @@ La ventana de la carpeta es independiente: se abre a un lado y puedes poner la p
 
 Si una página tiene más figuras que diapositivas, las que sobran reciben una diapositiva propia.
 
-## Máximo automático y revisión
+## 21. Máximo automático y revisión
 
 - **Máx. diapositivas → Automático** (o `--max-diapositivas 0`): el tope se ajusta a cada PDF
   (tres por página, mínimo 12). Con cualquier valor, no se recorta nada.
@@ -1183,7 +1214,7 @@ Si una página tiene más figuras que diapositivas, las que sobran reciben una d
   diapositivas sin título o con el mismo, y colores de la plantilla con poco contraste.
   Solo avisa; no cambia nada.
 
-## Unir, traducir y comparar
+## 22. Unir, traducir y comparar
 
 - **Unir varios PDF** (menú Archivo, o `uno.pdf --unir dos.pdf tres.pdf`): los junta en orden
   alfabético (en consola, en el orden escrito) con un marcador por fichero, y deja el unido como entrada.
@@ -1192,7 +1223,7 @@ Si una página tiene más figuras que diapositivas, las que sobran reciben una d
 - **Comparar dos modelos** (o `--comparar modelo1 modelo2`): dos conversiones completas, a dos
   ficheros, con diapositivas, coste y tiempo de cada una. Se pagan las dos.
 
-## Gasto de la sesión, texto como entrada y cambios con palabras
+## 23. Gasto de la sesión, texto como entrada y cambios con palabras
 
 - La barra de estado muestra el **gasto de la sesión** (en rojo): lo de las conversiones
   terminadas desde que abriste la app. Una cancelada o fallida puede haber costado algo que no suma.

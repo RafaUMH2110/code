@@ -41,7 +41,7 @@ O con la tarea: `Cmd+Shift+P` → *Tasks: Run Task* → **Instalar dependencias*
 
 Luego selecciona el intérprete: `Cmd+Shift+P` → *Python: Select Interpreter* → `./.venv/bin/python` (ya es el valor por defecto en `settings.json`).
 
-### 1.4 Las claves de API
+### 1.5 Las claves de API
 
 La app busca las de cada proveedor, en este orden: **Llavero de macOS** → variable de entorno (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` o `GEMINI_API_KEY`) → fichero `.env` junto a la app. Para programar sin usar el Llavero, lo más cómodo es:
 
@@ -54,7 +54,7 @@ Desde la propia app: *Archivo → Preferencias… → Clave de API → Guardar e
 
 ---
 
-### Abrir el espacio de trabajo (recomendado)
+### 1.6 Abrir el espacio de trabajo (recomendado)
 
 En `pdf2pptxmulti/` hay un espacio de trabajo `pdf2pptxmulti.code-workspace` que abre a la vez
 la app de macOS, la línea de órdenes, las pruebas y la app de Linux, cada una con su propio
@@ -161,14 +161,14 @@ mínima de macOS. Los requisitos completos están en §1 de [`MANUAL.md`](MANUAL
 
 `construir_app.sh` deja siempre un **`dist/PDF2PPTXMulti.zip`** hecho con `ditto`, no con `zip`: un `.app` lleva enlaces simbólicos y atributos extendidos que `zip` se come, y la app descomprimida no arranca. Ese `.zip` es lo que se copia.
 
-## Saber que tienes la versión correcta
+## 9. Saber que tienes la versión correcta
 
 `main.py` lleva en su cabecera `Última modificación: AAAA-MM-DD HH:MM (hora de España)` y la
 imprime en la terminal al arrancar. Esa hora sale del reloj del sistema con
 `./sellar_modificacion.sh`, que se ejecuta justo antes de entregar cambios; no se escribe a
 mano. La prueba 35 comprueba que cabecera y constante coinciden y que la fecha no es futura.
 
-## El instalador (.dmg)
+## 10. El instalador (.dmg)
 
 Al terminar, `construir_app.sh` lanza `crear_dmg.sh` y deja **`dist/PDF2PPTXMulti.dmg`**: al abrirlo se ve una ventana limpia, con la instrucción «Arrastra PDF2PPTXMulti a la carpeta Aplicaciones», una flecha y los dos iconos grandes (la app y el acceso a *Aplicaciones*), y se instala arrastrando una sobre la otra. El fondo lo dibuja `fondo_dmg.py` y las medidas de la ventana están en `dmg_ajustes.py` (cámbialos juntos: la flecha tiene que caer entre los iconos). Sin firma de desarrollador, la ventana añade al pie cómo abrirla la primera vez. Va comprimido y, antes de darlo por bueno, el script lo monta y comprueba que lleva la app y el acceso.
 
@@ -207,13 +207,13 @@ Sin cuenta de desarrollador, la vía honrada es la primera: avisa a quien la rec
 
 ---
 
-## 9. Control de versiones
+## 11. Control de versiones
 
 Trabaja en una rama (`feat/…`) y abre un *pull request*; no hagas *force-push* a `main` (ver el `CLAUDE.md` de la raíz del repositorio). `.gitignore` ya excluye `.venv/`, `build/`, `dist/` y `*.spec`.
 
 ---
 
-## 10. Referencias
+## 12. Referencias
 
 - VS Code, depuración de Python: <https://code.visualstudio.com/docs/python/debugging>
 - VS Code, tareas: <https://code.visualstudio.com/docs/editor/tasks>

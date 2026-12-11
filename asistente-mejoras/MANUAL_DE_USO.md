@@ -9,7 +9,7 @@ Guía práctica, paso a paso, para trabajar con el asistente. Para el detalle de
 
 ## 1. Qué es y para qué sirve
 
-Es un programa de terminal en el que **conversas con Claude sobre el código de PDF2PPTXGraph**. Claude lee el código y el documento de mejoras, te propone qué hacer y en qué orden, y modifica los ficheros **solo si tú lo apruebas**, viendo antes cada cambio.
+Es un programa de terminal en el que **conversas con Claude sobre el código de PDF2PPTXMulti**. Claude lee el código y el documento de mejoras, te propone qué hacer y en qué orden, y modifica los ficheros **solo si tú lo apruebas**, viendo antes cada cambio.
 
 Sirve para tres cosas:
 
@@ -23,8 +23,8 @@ Cuesta dinero por uso (API de Anthropic): el programa te enseña el coste de cad
 
 - Python 3.11 o superior.
 - Una clave de API de Anthropic (`ANTHROPIC_API_KEY`).
-- La carpeta `pdf2pptxgraph/` junto a `asistente-mejoras/` (el workspace las agrupa).
-- **Un entorno de Python con las dependencias de PDF2PPTXGraph** (anthropic, pypdf, PyQt…, ruff, mypy) si quieres que el asistente ejecute pruebas. Es distinto del entorno del asistente (ver §9).
+- La carpeta `pdf2pptxmulti/` junto a `asistente-mejoras/` (el workspace las agrupa).
+- **Un entorno de Python con las dependencias de PDF2PPTXMulti** (anthropic, pypdf, PyQt…, ruff, mypy) si quieres que el asistente ejecute pruebas. Es distinto del entorno del asistente (ver §9).
 
 ## 3. Instalación (una sola vez)
 
@@ -35,7 +35,7 @@ Cuesta dinero por uso (API de Anthropic): el programa te enseña el coste de cad
    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
    ```
 3. Copia `.env.example` como `.env` y escribe tu clave: `ANTHROPIC_API_KEY=sk-ant-…` (el `.env` no se sube a git).
-4. Deja el documento de mejoras en `documentos/` (ya está `PDF2PPTXGraph_analisis_de_mejoras.md`).
+4. Deja el documento de mejoras en `documentos/` (ya está `PDF2PPTX_posibles_mejoras.md`).
 
 ## 4. Cómo se arranca
 
@@ -124,7 +124,7 @@ No hace falta reiniciar: lo siguiente que envíes ya usa el valor nuevo.
 | `max_tokens` (tope de salida) | `/tokens 32000` |
 | El **tope de gasto** | `/presupuesto 5` (en dólares; `0` = sin tope) |
 | Aplicar sin preguntar | `/auto on` · `/auto off` |
-| Python de las pruebas | `/python ~/Programas/PDF2PPTXGraph/.venv/bin/python` |
+| Python de las pruebas | `/python ~/Programas/PDF2PPTXMulti/.venv/bin/python` |
 | Carpeta del Markdown | `/markdown ~/tmp/otra` · `/markdown no` |
 | Carpeta de capturas | `/capturas ~/Capturas` |
 | Nombre del indicador | `/nombre Ana` |
@@ -134,12 +134,12 @@ Para que un ajuste sea permanente, cámbialo en `asistente.toml` (está comentad
 
 ## 9. Pruebas y entorno de Python
 
-El asistente lanza las pruebas con el Python del **proyecto**, no con el suyo. Por defecto busca un `.venv` dentro de `pdf2pptxgraph/` o junto a él. Si no lo encuentra, usa el `python3` del sistema, que probablemente no tendrá las dependencias y las pruebas fallarán con «No module named …».
+El asistente lanza las pruebas con el Python del **proyecto**, no con el suyo. Por defecto busca un `.venv` dentro de `pdf2pptxmulti/` o junto a él. Si no lo encuentra, usa el `python3` del sistema, que probablemente no tendrá las dependencias y las pruebas fallarán con «No module named …».
 
 Crea el entorno del proyecto una vez:
 
 ```bash
-cd ~/Programas/PDF2PPTXGraph
+cd ~/Programas/PDF2PPTXMulti
 python3 -m venv .venv
 .venv/bin/pip install -r cli/requirements.txt -r app-macos/requirements.txt ruff mypy
 ```

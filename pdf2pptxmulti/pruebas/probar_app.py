@@ -2968,6 +2968,103 @@ def _revisar_notas_empaquetada() -> None:
     comprobar(salida.stdout.startswith("True"), f"las notas funcionan ({salida.stdout.strip()[:80]})")
 
 
+def _revisar_exportar_importar_perfiles() -> None:
+    print("\n37 quater) Exportar e importar perfiles")
+    import tempfile
+
+    import ajustes as aj_
+    from motor import perfiles as motor_perfiles
+    from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+    from ventana import Ventana
+
+    QApplication.instance() or QApplication([])
+    originales = (motor_perfiles.carpeta_perfiles, None,
+                  motor_perfiles._configuracion.DIR_PLANTILLAS_LOCAL,
+                  QFileDialog.getSaveFileName, QFileDialog.getOpenFileName,
+                  QMessageBox.information, QMessageBox.warning)
+    with tempfile.TemporaryDirectory() as temporal:
+        raiz = Path(temporal)
+        avisos: list[str] = []
+        try:
+            motor_perfiles._configuracion.DIR_PLANTILLAS_LOCAL = raiz / "local"
+            motor_perfiles.carpeta_perfiles = lambda: raiz / "uno"
+            nucleo.guardar_perfil(nucleo.Perfil(nombre="SCTR", publico="4º curso", tono="claro",
+                                                instrucciones="Define cada término.", opciones={"figuras": True}))
+            nucleo.guardar_perfil(nucleo.Perfil(nombre="ARP", publico="Moda"))
+            v = Ventana(aj_.Ajustes(), APP)
+            comprobar(v.boton_importar_perfiles.text() == "Importar…" and v.boton_exportar_perfiles.menu() is not None,
+                      "hay botones de importar y exportar")
+            destino = raiz / "todos"
+            QFileDialog.getSaveFileName = lambda *a, **k: (str(destino), "")
+            v.exportar_perfiles(True)
+            fichero = raiz / "todos.json"
+            datos = json.loads(fichero.read_text(encoding="utf-8"))
+            comprobar(sorted(p["nombre"] for p in datos["perfiles"]) == ["ARP", "SCTR"], "exporta todos, con .json")
+
+            motor_perfiles.carpeta_perfiles = lambda: raiz / "dos"  # como en otro equipo
+            QFileDialog.getOpenFileName = lambda *a, **k: (str(fichero), "")
+            QMessageBox.information = lambda *a, **k: avisos.append(a[2])
+            QMessageBox.warning = lambda *a, **k: avisos.append(a[2])
+            v.importar_perfiles()
+            sctr = nucleo.cargar_perfil("SCTR")
+            comprobar((sctr.publico, sctr.tono, sctr.instrucciones, sctr.opciones)
+                      == ("4º curso", "claro", "Define cada término.", {"figuras": True}), "y se recuperan enteros")
+            comprobar(v.combo_perfil.findText("ARP") >= 0, "aparecen en el desplegable")
+            v.importar_perfiles()
+            comprobar("ya los tenías" in avisos[-1], "importar lo mismo no duplica")
+
+            nucleo.guardar_perfil(nucleo.Perfil(nombre="SCTR", publico="cambiado"))
+            v._preguntar_repetidos = lambda nombres: None
+            v.importar_perfiles()
+            comprobar(nucleo.cargar_perfil("SCTR").publico == "cambiado", "cancelar no toca nada")
+            v._preguntar_repetidos = lambda nombres: False
+            v.importar_perfiles()
+            comprobar(nucleo.cargar_perfil("SCTR").publico == "cambiado"
+                      and nucleo.cargar_perfil("SCTR (2)").publico == "4º curso", "conservar ambos")
+            v._preguntar_repetidos = lambda nombres: True
+            v.importar_perfiles()
+            comprobar(nucleo.cargar_perfil("SCTR").publico == "4º curso", "sustituir")
+
+            fichero.write_text('{"colores": {}}', encoding="utf-8")
+            v.importar_perfiles()
+            comprobar("no contiene ningún perfil" in avisos[-1], "un JSON ajeno se rechaza con un aviso")
+            fichero.write_text("no es json", encoding="utf-8")
+            v.importar_perfiles()
+            comprobar("no es un JSON" in avisos[-1], "y un fichero roto también")
+            fichero.write_text(json.dumps({"nombre": "Raro", "tono": "x",
+                                           "opciones": {"preguntas": "muchas", "figuras": 1}}), encoding="utf-8")
+            v.importar_perfiles()
+            comprobar(nucleo.cargar_perfil("Raro").opciones == {}, "las opciones mal formadas no entran")
+            v.close()
+        finally:
+            (motor_perfiles.carpeta_perfiles, _, motor_perfiles._configuracion.DIR_PLANTILLAS_LOCAL,
+             QFileDialog.getSaveFileName, QFileDialog.getOpenFileName,
+             QMessageBox.information, QMessageBox.warning) = originales
+
+
+def _revisar_numeracion_del_manual() -> None:
+    print("\n37 quinquies) Numeración de los manuales")
+    import re
+
+    def titulos(ruta, patron=r"(?m)^(##+) (.+)$"):
+        texto = re.sub(r"(?ms)^```.*?^```", "", ruta.read_text(encoding="utf-8"))
+        return re.findall(patron, texto)
+
+    for ruta in (APP / "MANUAL.md", APP / "MANUAL_VSCODE.md", APP.parent / "app-linux" / "MANUAL_LINUX.md"):
+        capitulo, sub, mal = 0, 0, []
+        for nivel, titulo in titulos(ruta):
+            if titulo == "Índice" or len(nivel) > 3:
+                continue
+            capitulo, sub = (capitulo + 1, 0) if nivel == "##" else (capitulo, sub + 1)
+            esperado = f"{capitulo}. " if nivel == "##" else f"{capitulo}.{sub} "
+            if not titulo.startswith(esperado):
+                mal.append(titulo)
+        comprobar(not mal, f"{ruta.name}: apartados numerados en orden ({mal[:3]})")
+    problemas = (APP / "MANUAL.md").read_text(encoding="utf-8").split("## 16. Problemas frecuentes\n")[1]
+    numeros = re.findall(r"(?m)^### 16\.\d+ ", problemas.split("\n## ")[0])
+    comprobar(len(numeros) > 10, f"cada problema tiene su título ({len(numeros)})")
+
+
 def _revisar_casilla_ecuaciones() -> None:
     print("\n37) Casilla «Ecuaciones editables»")
     import ajustes as aj_
@@ -3377,14 +3474,14 @@ def _revisar_acerca_de_titulo_y_claves() -> None:
     ajustes = aj_.Ajustes()
     ajustes.restablecer()
     v = Ventana(ajustes, Path(tempfile.mkdtemp()))
-    dialogo = construir_acerca_de(v, "1.7.1", "1.7.1")
+    dialogo = construir_acerca_de(v, "1.8.0", "1.8.0")
     dialogo.show()
     QApplication.processEvents()
     textos = " ".join(e.text() for e in dialogo.findChildren(QLabel))
-    comprobar("PDF2PPTXMulti 1.7.1" in textos, "el título del diálogo es PDF2PPTXMulti")
+    comprobar("PDF2PPTXMulti 1.8.0" in textos, "el título del diálogo es PDF2PPTXMulti")
     comprobar("Generada el" in textos and re.search(r"\d\d/\d\d/\d{4} \d\d:\d\d", textos) is not None,
               "enseña la fecha y la hora de generación")
-    comprobar("motor 1.7.1" in textos and "Python" in textos, "y de qué copia se trata")
+    comprobar("motor 1.8.0" in textos and "Python" in textos, "y de qué copia se trata")
     comprobar(dialogo.width() >= 640, f"y es más ancho que antes ({dialogo.width()} px)")
     comprobar(dialogo.windowTitle() == "Acerca de PDF2PPTXMulti", "con título propio en la barra")
     comprobar(all(not e.wordWrap() for e in dialogo.findChildren(QLabel) if e.text() and "<" not in e.text()),
@@ -3471,6 +3568,8 @@ _revisar_prevision_diapositivas()
 _revisar_desde_pptx()
 _revisar_asistente()
 _revisar_casilla_ecuaciones()
+_revisar_numeracion_del_manual()
+_revisar_exportar_importar_perfiles()
 _revisar_notas_empaquetada()
 _revisar_boton_repasar()
 _revisar_requisitos_y_errores()
