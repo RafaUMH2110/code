@@ -68,6 +68,25 @@ def _parecido_de_tablas(una: Sequence[Sequence[str]], otra: Sequence[Sequence[st
     return len(celdas & otras) / len(celdas) if celdas else 0.0
 
 
+def es_un_indice(tabla: Sequence[Sequence[str]]) -> bool:
+    """
+    ¿Es el índice del documento y no una tabla de datos?
+
+    Tres columnas o más: número de apartado, título con letras y, al final, la
+    página, en números que no bajan. La presentación lleva su propia diapositiva
+    de contenido, así que avisar de que «falta» esa tabla es un falso aviso.
+    """
+    filas = [list(f) for f in tabla if any(c.strip() for c in f)]
+    if len(filas) < 3 or any(len(f) < 3 for f in filas):
+        return False
+    primeras = [f[0].strip() for f in filas]
+    ultimas = [f[-1].strip() for f in filas]
+    if not all(re.fullmatch(r"\d+(\.\d+)*\.?", c) for c in primeras + ultimas):
+        return False
+    paginas = [int(c.split(".")[0]) for c in ultimas]
+    return paginas == sorted(paginas) and all(re.search(r"[^\W\d_]{3}", f[1]) for f in filas)
+
+
 def _tabla_ya_puesta(
     tabla: Sequence[Sequence[str]], diapositivas: Sequence[Diapositiva]
 ) -> bool:
@@ -199,10 +218,15 @@ def lo_que_queda_fuera(
                 lineas = _lineas_utiles(e.codigo)
                 if sum(x in en_codigo for x in lineas) < len(lineas) / 2:
                     listados.append(numero)
-            elif not _tabla_ya_puesta(e.filas, diapositivas):
+            elif not es_un_indice(e.filas) and not _tabla_ya_puesta(e.filas, diapositivas):
                 tablas.append(numero)
         if cfg.figuras:
             for f in figuras_de_pagina(cfg.pdf, numero, cfg.contrasena):
+                # Las ecuaciones van escritas en el texto de la diapositiva (o como ecuación de
+                # PowerPoint): no son figuras que se hayan quedado fuera, y contarlas daba
+                # avisos como «Figuras: 18» en un PDF con cuatro.
+                if f.tipo == "ecuación":
+                    continue
                 if f.caja and any(_solapan(f.caja, e.caja) > 0.6 for e in extractos):
                     continue
                 if any(_parecidas(f.huella, fuera) for fuera in cfg.figuras_excluidas):

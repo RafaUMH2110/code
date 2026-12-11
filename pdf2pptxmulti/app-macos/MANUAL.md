@@ -1012,6 +1012,9 @@ con la traza si falló. Contiene nombres de fichero y títulos, no la clave de A
 
 Al terminar de montar, la app avisa además de lo que **ha quedado fuera**: figuras (si
 las pediste), tablas, listados y páginas con texto sin ninguna diapositiva.
+Las ecuaciones no cuentan como figuras que faltan (van escritas en el texto o como ecuación
+de PowerPoint), y el índice del documento no cuenta como tabla: la presentación ya lleva su
+diapositiva de contenido.
 
 ---
 
@@ -1154,7 +1157,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 
 ### 16.12 ¿Qué versión estoy ejecutando?
 
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.1`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.2`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.
