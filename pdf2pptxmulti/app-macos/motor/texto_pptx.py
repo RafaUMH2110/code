@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from typing import Final
+from typing import NamedTuple
 from collections.abc import Sequence
 
 from .terceros import (  # noqa: F401
@@ -137,57 +138,74 @@ def _ecuaciones_en_linea(trozos: Sequence[dict[str, Any]]) -> list[list[dict[str
     return resultado
 
 
-def _renglones(
-    pagina: Any, excluidas: Sequence[Caja]
-) -> tuple[list[_Fila], list[Caja], list[tuple[Caja, float]]]:
-    """
-    Renglones que pasan a texto, cajas de lo escrito que se queda en imagen y,
-    aparte, las cajas de las fórmulas con el tamaño de su letra (candidatas a
-    ecuación editable; si no se convierten, se quedan en imagen).
+class _Clasificadas(NamedTuple):
+    """Lo que sale de repartir las líneas de una página según su contenido."""
 
-    Una línea que es toda fórmula se queda entera como imagen. Una línea con
-    texto y fórmulas dentro («para que el orden de E(z⁻¹) sea mínimo…») pasa a
-    texto editable, y solo cada fórmula se queda como imagen, en su sitio: en
-    una diapositiva no se puede meter una imagen dentro de una frase, así que
-    el texto se parte en trozos con la ecuación en el hueco.
-    """
-    convertibles: list[dict[str, Any]] = []
-    como_imagen: list[Caja] = []
-    formulas: list[tuple[Caja, float]] = []
-    cortes: list[Caja] = []  # fórmulas en línea: el texto no puede cruzarlas
-    mixtas: set[int] = set()  # spans de líneas con fórmula en línea
+    convertibles: list[dict[str, Any]]  # spans que pasan a texto editable
+    como_imagen: list[Caja]  # lo escrito que se queda en imagen (girado, ilegible, fórmula)
+    formulas: list[tuple[Caja, float]]  # cajas de fórmula con el tamaño de su letra
+    cortes: list[Caja]  # fórmulas en línea: el texto no puede cruzarlas
+    mixtas: set[int]  # spans de líneas con fórmula en línea
+
+
+def _clasificar_lineas(pagina: Any, excluidas: Sequence[Caja]) -> _Clasificadas:
+    """Reparte cada línea de la página: texto, fórmula en línea, fórmula entera o imagen."""
+    clasificadas = _Clasificadas([], [], [], [], set())
     for bloque in pagina.get_text("dict").get("blocks", []):
         for linea in bloque.get("lines", []):
             trozos = [s for s in linea.get("spans", []) if s.get("text", "").strip()]
-            if not trozos:
-                continue
-            girada = abs(linea.get("dir", (1, 0))[1]) > 0.02
-            formula = any(_FUENTE_FORMULA.search(str(s["font"])) for s in trozos)
-            ilegible = any("�" in s["text"] for s in trozos)
-            if formula and not girada and not ilegible:
-                texto_normal = " ".join(s["text"] for s in trozos if not _FUENTE_FORMULA.search(str(s["font"])))
-                if _es_prosa(texto_normal):
-                    tramos = _ecuaciones_en_linea(trozos)
-                    en_formula = {id(s) for tramo in tramos for s in tramo}
-                    for tramo in tramos:
-                        caja = (
-                            min(s["bbox"][0] for s in tramo), min(s["bbox"][1] for s in tramo),
-                            max(s["bbox"][2] for s in tramo), max(s["bbox"][3] for s in tramo),
-                        )
-                        formulas.append((caja, float(max(x["size"] for x in tramo))))
-                        cortes.append(caja)
-                    texto = [s for s in trozos if id(s) not in en_formula]
-                    mixtas.update(id(s) for s in texto)
-                    convertibles.extend(s for s in texto if not any(_dentro(s["bbox"], z) for z in excluidas))
-                    continue
-            if formula and not girada and not ilegible:
-                formulas.append((tuple(linea["bbox"]), float(max(x["size"] for x in trozos))))
-                continue
-            if girada or formula or ilegible:
-                como_imagen.append(tuple(linea["bbox"]))
-                continue
-            convertibles.extend(s for s in trozos if not any(_dentro(s["bbox"], z) for z in excluidas))
+            if trozos:
+                _clasificar_linea(linea, trozos, excluidas, clasificadas)
+    return clasificadas
 
+
+def _caja_de(trozos: Sequence[dict[str, Any]]) -> Caja:
+    """La caja que contiene a todos esos trozos."""
+    return (
+        min(s["bbox"][0] for s in trozos), min(s["bbox"][1] for s in trozos),
+        max(s["bbox"][2] for s in trozos), max(s["bbox"][3] for s in trozos),
+    )
+
+
+def _fuera_de(trozos: Sequence[dict[str, Any]], excluidas: Sequence[Caja]) -> list[dict[str, Any]]:
+    """Los trozos que no caen dentro de una zona excluida (tabla, código…)."""
+    return [s for s in trozos if not any(_dentro(s["bbox"], z) for z in excluidas)]
+
+
+def _es_de_formula(trozo: dict[str, Any]) -> bool:
+    return _FUENTE_FORMULA.search(str(trozo["font"])) is not None
+
+
+def _clasificar_linea(
+    linea: dict[str, Any], trozos: list[dict[str, Any]], excluidas: Sequence[Caja], salida: _Clasificadas
+) -> None:
+    """Añade a `salida` los trozos de una línea donde corresponda."""
+    girada = abs(linea.get("dir", (1, 0))[1]) > 0.02
+    formula = any(_es_de_formula(s) for s in trozos)
+    ilegible = any("�" in s["text"] for s in trozos)
+    if girada or ilegible or not formula:
+        if girada or formula or ilegible:
+            salida.como_imagen.append(tuple(linea["bbox"]))
+        else:
+            salida.convertibles.extend(_fuera_de(trozos, excluidas))
+        return
+    if not _es_prosa(" ".join(s["text"] for s in trozos if not _es_de_formula(s))):
+        salida.formulas.append((tuple(linea["bbox"]), float(max(x["size"] for x in trozos))))
+        return
+    # Texto con fórmulas dentro: el texto pasa a editable y cada fórmula queda en su sitio.
+    tramos = _ecuaciones_en_linea(trozos)
+    en_formula = {id(s) for tramo in tramos for s in tramo}
+    for tramo in tramos:
+        caja = _caja_de(tramo)
+        salida.formulas.append((caja, float(max(x["size"] for x in tramo))))
+        salida.cortes.append(caja)
+    texto = [s for s in trozos if id(s) not in en_formula]
+    salida.mixtas.update(id(s) for s in texto)
+    salida.convertibles.extend(_fuera_de(texto, excluidas))
+
+
+def _grupos_por_renglon(convertibles: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Agrupa los trozos que están a la misma altura (la misma línea de texto)."""
     convertibles.sort(key=lambda s: (s["origin"][1], s["origin"][0]))
     grupos: list[list[dict[str, Any]]] = []
     for trozo in convertibles:
@@ -195,7 +213,11 @@ def _renglones(
             grupos[-1].append(trozo)
         else:
             grupos.append([trozo])
+    return grupos
 
+
+def _filas_de(grupos: Sequence[list[dict[str, Any]]], cortes: Sequence[Caja], mixtas: set[int]) -> list[_Fila]:
+    """Parte cada línea en renglones (un hueco grande o una fórmula en línea separa columnas)."""
     filas: list[_Fila] = []
     for grupo in grupos:
         grupo.sort(key=lambda s: s["bbox"][0])
@@ -227,7 +249,27 @@ def _renglones(
                     any(id(s) in mixtas for s in tramo),
                 )
             )
-    return filas, como_imagen, formulas
+    return filas
+
+
+def _renglones(
+    pagina: Any, excluidas: Sequence[Caja]
+) -> tuple[list[_Fila], list[Caja], list[tuple[Caja, float]]]:
+    """
+    Renglones que pasan a texto, cajas de lo escrito que se queda en imagen y,
+    aparte, las cajas de las fórmulas con el tamaño de su letra (candidatas a
+    ecuación editable; si no se convierten, se quedan en imagen).
+
+    Una línea que es toda fórmula se queda entera como imagen. Una línea con
+    texto y fórmulas dentro («para que el orden de E(z⁻¹) sea mínimo…») pasa a
+    texto editable, y solo cada fórmula se queda como imagen, en su sitio: en
+    una diapositiva no se puede meter una imagen dentro de una frase, así que
+    el texto se parte en trozos con la ecuación en el hueco.
+    """
+    clasificadas = _clasificar_lineas(pagina, excluidas)
+    grupos = _grupos_por_renglon(clasificadas.convertibles)
+    filas = _filas_de(grupos, clasificadas.cortes, clasificadas.mixtas)
+    return filas, clasificadas.como_imagen, clasificadas.formulas
 
 
 def _cuadros(filas: Sequence[_Fila]) -> list[list[_Fila]]:
