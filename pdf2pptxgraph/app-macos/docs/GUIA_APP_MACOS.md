@@ -679,7 +679,7 @@ medias si la copia falla. La prueba 36 lo ejercita.
 
 Las demás apps PySide6 del repositorio (`macos/notas-rapidas/app_pyside6`) también usan **PyInstaller**, no `py2app`: con Qt, PyInstaller detecta mejor los *plugins* nativos (plataforma, estilos, códecs de imagen) sin configuración adicional. `construir_app.sh` sigue el mismo patrón que esa app: entorno virtual propio, conversión de icono con `sips`/`iconutil`, `pyinstaller --windowed`, firma *ad-hoc* con `codesign`. Para distribuir el `.app` a otros Macs (fuera del que lo construyó) hace falta una cuenta de desarrollador de Apple, firma con certificado real y notarización — fuera del alcance de este script.
 
-## Versión para Linux
+## 30. Versión para Linux
 
 Mismo código; en `../../app-linux/` solo hay scripts. Lo que cambia según el sistema se decide en
 `ajustes.py` (`ES_MAC`, `EXPLORADOR`, `NOMBRE_LLAVERO`): el llavero es `security` en macOS y
@@ -688,7 +688,7 @@ se busca en `~/.config/pdf2pptxgraph/` y `main.py` repone `LD_LIBRARY_PATH` para
 del sistema no hereden las bibliotecas de PyInstaller. Se ha construido y arrancado en Ubuntu 24.04
 con Python 3.13; **falta probarla en Debian 13**.
 
-## Ecuaciones de Word y MathType
+## 31. Ecuaciones de Word y MathType
 
 Word con MathType escribe cada paréntesis, signo y variable como un fragmento suelto (fuentes
 `SymbolMT` y `MT-Extra`), y buscar líneas casi enteras en fuente matemática no encuentra nada.
@@ -696,14 +696,14 @@ Word con MathType escribe cada paréntesis, signo y variable como un fragmento s
 caja. Viene del PR #78 de pdf-a-pptx.
 
 
-## Nombre de salida y cambio de PDF
+## 32. Nombre de salida y cambio de PDF
 
 El campo **Nombre** se rellena solo con el del PDF (`clase.pdf` → `clase.pptx`). Al elegir otro
 PDF se actualiza, **salvo que el nombre se haya escrito a mano**: `_nombre_desde_pdf()` solo lo
 cambia si está vacío o si es el que se puso solo con el PDF anterior. Si se vacía el campo, vuelve
 a tomarse del PDF. La prueba 38 de `probar_app.py` lo comprueba.
 
-## 30. Requisitos y fallos no previstos
+## 33. Requisitos y fallos no previstos
 
 - `requisitos.py` no importa Qt ni el motor: `main.py` mira las bibliotecas obligatorias antes
   de cargar la ventana, y la ventana repite la comprobación completa al mostrarse
