@@ -168,14 +168,20 @@ class DialogoPreferencias(QDialog):
         formulario.addRow("Proveedor:", self.combo_proveedor)
         formulario.addRow("Nombre:", self.campo_nombre_clave)
         formulario.addRow("Clave:", self.campo_clave)
-        fila_guardar = QHBoxLayout()
-        fila_guardar.addWidget(guardar)
-        fila_guardar.addStretch(1)
+        # Las filas de botones van dentro de un QWidget: como capas sueltas, en macOS
+        # Qt les daba menos alto del que necesitan y los botones salían recortados.
+        fila_guardar = QWidget()
+        capa_guardar = QHBoxLayout(fila_guardar)
+        capa_guardar.setContentsMargins(0, 4, 0, 4)
+        capa_guardar.addWidget(guardar)
+        capa_guardar.addStretch(1)
         formulario.addRow(fila_guardar)
-        fila_borrar = QHBoxLayout()
-        fila_borrar.addWidget(self.combo_borrar)
-        fila_borrar.addWidget(borrar)
-        fila_borrar.addStretch(1)
+        fila_borrar = QWidget()
+        capa_borrar = QHBoxLayout(fila_borrar)
+        capa_borrar.setContentsMargins(0, 4, 0, 4)
+        capa_borrar.addWidget(self.combo_borrar)
+        capa_borrar.addWidget(borrar)
+        capa_borrar.addStretch(1)
         formulario.addRow("Guardadas:", fila_borrar)
 
         aviso = QLabel(
