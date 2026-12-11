@@ -1297,7 +1297,7 @@ python pdf_a_pptx.py apunte.pdf -v
 Rafael Puerto · Departamento de Ingeniería de Sistemas y Automática, UMH · r.puerto@umh.es
 *Generado con IA · Revisado por el autor*
 
-## Moodle, PDF, tiempos y coste
+## 37. Moodle, PDF, tiempos y coste
 
 - **Moodle:** si las preguntas de repaso van a documento (o a ambos), junto al `.md` sale un
   `.gift` para importarlo en el banco de preguntas (formato GIFT, una categoría por bloque).
@@ -1305,14 +1305,14 @@ Rafael Puerto · Departamento de Ingeniería de Sistemas y Automática, UMH · r
   se anota lo que ha tardado cada fase. El modo lote de carpeta deja también su registro.
 - **PDF:** `--exportar-pdf` guarda además un PDF junto al `.pptx` (necesita LibreOffice).
 
-## El modelo elige las figuras
+## 38. El modelo elige las figuras
 
 Con `--figuras`, el modelo recibe la lista numerada de figuras (F9.1 es la primera de la
 página 9) y dice cuál usa cada diapositiva. Las de una página sin diapositiva reciben una propia.
 
 Si una página tiene más figuras que diapositivas, las que sobran reciben una diapositiva propia.
 
-## Máximo automático y revisión
+## 39. Máximo automático y revisión
 
 - **Máx. diapositivas → Automático** (o `--max-diapositivas 0`): el tope se ajusta a cada PDF
   (tres por página, mínimo 12). Con cualquier valor, no se recorta nada.
@@ -1320,7 +1320,7 @@ Si una página tiene más figuras que diapositivas, las que sobran reciben una d
   diapositivas sin título o con el mismo, y colores de la plantilla con poco contraste.
   Solo avisa; no cambia nada.
 
-## Unir, traducir y comparar
+## 40. Unir, traducir y comparar
 
 - **Unir varios PDF** (menú Archivo, o `uno.pdf --unir dos.pdf tres.pdf`): los junta en orden
   alfabético (en consola, en el orden escrito) con un marcador por fichero, y deja el unido como entrada.
@@ -1329,7 +1329,7 @@ Si una página tiene más figuras que diapositivas, las que sobran reciben una d
 - **Comparar dos modelos** (o `--comparar modelo1 modelo2`): dos conversiones completas, a dos
   ficheros, con diapositivas, coste y tiempo de cada una. Se pagan las dos.
 
-## Gasto de la sesión, texto como entrada y cambios con palabras
+## 41. Gasto de la sesión, texto como entrada y cambios con palabras
 
 - La barra de estado muestra el **gasto de la sesión** (en rojo): lo de las conversiones
   terminadas desde que abriste la app. Una cancelada o fallida puede haber costado algo que no suma.

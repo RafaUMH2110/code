@@ -3015,6 +3015,19 @@ def _revisar_exportar_importar_perfiles() -> None:
              QMessageBox.information, QMessageBox.warning) = originales
 
 
+def _revisar_numeracion_del_manual() -> None:
+    print("\n37 quinquies) Numeración del manual")
+    import re
+
+    texto = re.sub(r"(?ms)^```.*?^```", "", (APP / "MANUAL.md").read_text(encoding="utf-8"))
+    sueltos = [t for t in re.findall(r"(?m)^##+ (.+)$", texto) if t != "Índice" and not re.match(r"\d+\.", t)]
+    comprobar(not sueltos, f"todos los apartados van numerados ({sueltos[:4]})")
+    problemas = texto.split("## 16. Problemas frecuentes")[1].split("\n## ")[0]
+    numeros = [int(n) for n in re.findall(r"(?m)^### 16\.(\d+) ", problemas)]
+    comprobar(len(numeros) > 10 and numeros == list(range(1, len(numeros) + 1)),
+              f"cada problema tiene su título ({len(numeros)})")
+
+
 def _revisar_casilla_ecuaciones() -> None:
     print("\n37) Casilla «Ecuaciones editables»")
     import ajustes as aj_
@@ -3518,6 +3531,7 @@ _revisar_prevision_diapositivas()
 _revisar_desde_pptx()
 _revisar_asistente()
 _revisar_casilla_ecuaciones()
+_revisar_numeracion_del_manual()
 _revisar_exportar_importar_perfiles()
 _revisar_notas_empaquetada()
 _revisar_boton_repasar()
