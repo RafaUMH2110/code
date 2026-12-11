@@ -15,6 +15,7 @@ from .datos import (
 )
 from .previsiones import (
     convertir_diapositivas,
+    abrir_secciones,
     marcar_secciones,
 )
 from .utiles import (
@@ -90,6 +91,7 @@ def json_a_guion(datos: dict[str, Any]) -> Guion:
         origen=normalizar_texto(datos.get("origen")),
         preguntas=convertir_preguntas(datos.get("preguntas")),
     )
+    guion.diapositivas = abrir_secciones(guion.diapositivas)
     marcar_secciones(guion.diapositivas)
     return guion
 

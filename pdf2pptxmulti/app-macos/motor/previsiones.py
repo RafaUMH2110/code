@@ -4,6 +4,7 @@ Módulo `previsiones` del motor de PDF2PPTXMulti.
 
 from __future__ import annotations
 
+from dataclasses import replace
 import math
 import re
 from dataclasses import dataclass
@@ -319,6 +320,42 @@ def _codigo_limpio(crudo: Any) -> str:
     texto = re.sub(r"[\x00-\x08\x0b-\x1f]", "", texto)
     texto = re.sub(r"\A\s*```[\w+-]*\n|\n```\s*\Z", "", texto)
     return "\n".join(x.rstrip() for x in texto.split("\n")).strip("\n")
+
+
+def abrir_secciones(diapositivas: Iterable[Diapositiva]) -> list[Diapositiva]:
+    """
+    Un separador solo dibuja título y subtítulo: lo demás que traiga se perdería.
+
+    Sus puntos y su remate pasan a una diapositiva de contenido justo detrás.
+    """
+    resultado: list[Diapositiva] = []
+    for d in diapositivas:
+        if d.tipo != "seccion" or not (d.puntos or d.remate):
+            resultado.append(d)
+            continue
+        resultado.append(replace(d, puntos=[], remate="", notas=""))
+        resultado.append(replace(d, tipo="contenido", subtitulo=""))
+    return resultado
+
+
+def quitar_separadores_vacios(diapositivas: Sequence[Diapositiva]) -> tuple[list[Diapositiva], list[str]]:
+    """
+    Trata los separadores tras los que no viene nada del bloque.
+
+    Con subtítulo, pasan a ser una diapositiva que lo dice; sin él, se quitan.
+    Devuelve las diapositivas y los títulos quitados.
+    """
+    resultado: list[Diapositiva] = []
+    quitados: list[str] = []
+    for i, d in enumerate(diapositivas):
+        vacio = d.tipo == "seccion" and (i + 1 == len(diapositivas) or diapositivas[i + 1].tipo == "seccion")
+        if not vacio:
+            resultado.append(d)
+        elif d.subtitulo:
+            resultado.append(replace(d, tipo="contenido", subtitulo="", puntos=[Punto(texto=d.subtitulo)]))
+        else:
+            quitados.append(d.titulo)
+    return resultado, quitados
 
 
 def marcar_secciones(diapositivas: Sequence[Diapositiva]) -> None:

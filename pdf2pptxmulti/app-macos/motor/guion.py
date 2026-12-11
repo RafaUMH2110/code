@@ -66,7 +66,9 @@ from .pdf_origen import (
 from .previsiones import (
     convertir_diapositivas,
     dividir_largas,
+    abrir_secciones,
     marcar_secciones,
+    quitar_separadores_vacios,
     rangos,
     tope_de,
 )
@@ -464,6 +466,7 @@ def _pulir_guion(
 
 def _repartir_contenido(cfg: Config, guion: Guion, lotes: Sequence[tuple[int, int]]) -> None:
     """Coteja código y tablas, une lo pobre, parte lo que no cabe y marca secciones."""
+    guion.diapositivas = abrir_secciones(guion.diapositivas)
     ajustar_a_origen(guion.diapositivas, cfg)
     asignar_figuras(guion.diapositivas, cfg)
     guion.diapositivas = fusionar_pobres(guion.diapositivas, MAX_PUNTOS_POR_DIAPOSITIVA, cfg.figuras)
@@ -477,6 +480,15 @@ def _repartir_contenido(cfg: Config, guion: Guion, lotes: Sequence[tuple[int, in
     sueltas = colocar_huerfanas(guion.diapositivas, cfg, lotes)
     if sueltas:
         log.info("Añado %d diapositiva(s) con figuras que no tenían sitio.", sueltas)
+    guion.diapositivas, vacios = quitar_separadores_vacios(guion.diapositivas)
+    if vacios:
+        titulos = {t.casefold() for t in vacios}
+        guion.indice = [x for x in guion.indice if x.casefold() not in titulos]
+        log.warning(
+            "⚠ El modelo abrió bloque(s) sin contenido y he quitado su separador: %s. "
+            "Comprueba que no falte nada; «Regenerar» vuelve a pedir el guion.",
+            ", ".join(f"«{t}»" for t in vacios),
+        )
     marcar_secciones(guion.diapositivas)
     if 0 < cfg.max_diapositivas < len(guion.diapositivas):
         log.warning(

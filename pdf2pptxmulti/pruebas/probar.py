@@ -3328,6 +3328,65 @@ def prueba_ecuaciones_editables() -> None:
         app.llamar_modelo, app.crear_cliente, app._ruta_cache_ecuaciones = original
 
 
+def prueba_formulas_repetidas_y_separadores() -> None:
+    """La fórmula del texto no se repite como figura, y un separador no se queda sin su bloque."""
+    print("\n37 quater) Fórmulas repetidas y separadores sin contenido")
+    doble = (r"G(s)=\frac{4}{(s-5)}e^{-0.2s} \xrightarrow{T=0.2\ \text{seg.}} "
+             r"G_P(z)=\frac{1.375}{z(z-2.718)}")
+    continuo = r"Continuo: $G(s)=\frac{4}{s-5}e^{-0.2s}$"
+    discreto = r"Discreto: $G_p(z)=\frac{1.375}{z(z-2.718)}$"
+    comprobar(app.formula_ya_escrita(doble, [continuo, discreto]), "dos igualdades unidas por una flecha")
+    comprobar(not app.formula_ya_escrita(doble, [continuo]), "si falta una, la figura se queda")
+    comprobar(not app.formula_ya_escrita(r"G_p(z)=\frac{1.375}{z(z-2.7)}", [discreto]), "otra cifra es otra fórmula")
+
+    d = app.convertir_diapositivas([
+        {"titulo": "Objetivos", "tipo": "seccion", "puntos": ["Diseñar", "Comprobar"], "remate": "Fin"},
+        {"titulo": "Vacío", "tipo": "seccion"},
+        {"titulo": "Con subtítulo", "tipo": "seccion", "subtitulo": "Qué se busca"},
+    ])
+    abiertas = app.abrir_secciones(d)
+    comprobar([x.tipo for x in abiertas] == ["seccion", "contenido", "seccion", "seccion"]
+              and [p.texto for p in abiertas[1].puntos] == ["Diseñar", "Comprobar"] and abiertas[1].remate == "Fin",
+              "los puntos de un separador pasan a una diapositiva")
+    limpias, quitados = app.quitar_separadores_vacios(abiertas)
+    comprobar(quitados == ["Vacío"] and [x.titulo for x in limpias] == ["Objetivos", "Objetivos", "Con subtítulo"]
+              and limpias[-1].tipo == "contenido" and limpias[-1].puntos[0].texto == "Qué se busca",
+              f"el vacío se quita y el que dice algo lo conserva ({quitados})")
+    vuelta = app.json_a_guion(app.guion_a_json(app.Guion(titulo="t", diapositivas=d))).diapositivas
+    comprobar(len(vuelta) == 4, "al abrir un guion guardado tampoco se pierden")
+
+    ruta = SALIDAS / "ecuaciones-editables.pdf"
+    if not ruta.is_file():
+        print("  (sin la fuente DejaVuMath: se omite)")
+        return
+    llamadas: list[int] = []
+
+    def falso(cliente, cfg, *, sistema, contenido, esquema, etiqueta):  # noqa: ANN001
+        imagenes = sum(1 for b in contenido if b.get("type") == "image")
+        llamadas.append(imagenes)
+        return {"ecuaciones": [{"id": i, "latex": "E(z)=R(z)+M(z)", "legible": True} for i in range(imagenes)]}
+
+    original = (app.llamar_modelo, app.crear_cliente)
+    app.llamar_modelo, app.crear_cliente = falso, lambda clave="", modelo="": object()
+    try:
+        for texto, figuras in (("El error es $E(z)=R(z)+M(z)$.", 0), ("La salida es $Y(z)$.", 1)):
+            llamadas.clear()
+            c = app.ConstructorPptx(app.Config(pdf=ruta, figuras=True, ecuaciones_editables=True, cache=False,
+                                               indice=False, cierre=False))
+            c.construir(app.Guion(titulo="t", diapositivas=[
+                app.Diapositiva(titulo="Error", puntos=[app.Punto(texto=texto)], pagina=1)]))
+            comprobar(c.figuras_puestas == figuras and llamadas == [1],
+                      f"{figuras} figura(s) y una sola lectura ({c.figuras_puestas}, {llamadas})")
+        c = app.ConstructorPptx(app.Config(pdf=ruta, figuras=True, ecuaciones_editables=True, cache=False,
+                                           indice=False, cierre=False))
+        c.construir(app.Guion(titulo="t", diapositivas=[
+            app.Diapositiva(titulo="Objetivos", puntos=[app.Punto(texto="Ver el error")], pagina=1),
+            app.Diapositiva(titulo="Error", puntos=[app.Punto(texto="Es $E(z)=R(z)+M(z)$.")], pagina=1)]))
+        comprobar(c.figuras_puestas == 0, f"tampoco en otra diapositiva de esa página ({c.figuras_puestas})")
+    finally:
+        app.llamar_modelo, app.crear_cliente = original
+
+
 def prueba_formulas_en_el_texto() -> None:
     """Las fórmulas «$…$» del guion salen como ecuaciones dentro de la frase."""
     print("\n37 ter) Fórmulas dentro del texto y editor de ecuaciones antiguo")
@@ -4071,6 +4130,7 @@ if __name__ == "__main__":
     prueba_ecuaciones_editables()
     prueba_ecuaciones_en_conversion_normal()
     prueba_formulas_en_el_texto()
+    prueba_formulas_repetidas_y_separadores()
 
     print("\n" + "═" * 70)
     if FALLOS:

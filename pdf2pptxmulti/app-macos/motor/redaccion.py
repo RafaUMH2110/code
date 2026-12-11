@@ -92,6 +92,9 @@ REGLAS
    para comparaciones o antes/después, «cita» para una definición o una idea
    que deba quedar grabada.
 7 bis. {bloques}
+7 ter. «seccion» solo abre un bloque: lleva título y, si acaso, subtítulo, nunca
+   puntos ni remate, y siempre va seguida de al menos una diapositiva del bloque.
+   Todo lo que haya que contar (los objetivos, por ejemplo) va en una de contenido.
 8. {"Rellena SIEMPRE «notas» en las diapositivas de contenido, dos_columnas y cita: 2-4 frases con lo que el ponente dice en voz alta y no está escrito en la diapositiva (el porqué, un ejemplo, el error típico, con qué enlaza). No repitas los puntos. Déjalo vacío solo en las de tipo «seccion»." if cfg.notas else "Deja «notas» como cadena vacía."}
 9. Indica en «pagina» la página del PDF de la que procede cada diapositiva.
 10. {"Las figuras del PDF se recortarán y se pondrán en la diapositiva, así que NO las describas («el esquema muestra tres capas», «en la figura se ve…»): escribe directamente lo que enseñan, como afirmaciones que se sostengan solas." if cfg.figuras else "Si el PDF trae figuras o esquemas relevantes, cuenta lo que enseñan y lo que se concluye de ellos («el kernel es el único que accede al hardware»), no que existen («el esquema muestra tres capas»): quien lea la diapositiva no verá la imagen."}

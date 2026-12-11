@@ -516,6 +516,9 @@ una con sus fracciones, sus radicales y su recuadro. Valen como figura de una p�
 nada mejor: un esquema o una imagen de esa página siempre pasan por delante. Van como imagen
 (PNG), salvo que marques **Ecuaciones editables (usa el modelo)**, en el panel del PDF de entrada.
 
+Con esa casilla marcada, una figura que sea una fórmula **ya escrita en el texto de una
+diapositiva de la misma página** no se repite: el texto ocupa su sitio y el registro dice cuántas se han omitido.
+
 **Qué hace esa casilla en la conversión normal:**
 
 - **En el texto:** se pide al modelo que escriba cada expresión en LaTeX entre signos de dólar, y al
@@ -861,7 +864,7 @@ La casilla no se recuerda al cerrar la aplicación ni vale para «Convertir una 
 | **Índice** | Si lo pides: los bloques temáticos de la presentación. |
 | **Contenido** | El caso normal: título, subtítulo opcional, puntos con hasta tres niveles, remate y figura. |
 | **Dos columnas** | Comparaciones: «ventajas / inconvenientes», «antes / después». |
-| **Separador de sección** | Abre cada bloque temático. Su título es el que aparece como etiqueta sobre las diapositivas siguientes. |
+| **Separador de sección** | Abre cada bloque temático. Su título es el que aparece como etiqueta sobre las diapositivas siguientes. Solo lleva título y subtítulo: si el modelo le pone puntos, pasan a una diapositiva detrás; si no viene nada del bloque, se quita y el registro avisa. |
 | **Cita** | Definiciones y enunciados de norma, a cuerpo grande. |
 | **Cierre** | Si lo pides, la última: las ideas para recordar. |
 
@@ -1135,7 +1138,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 
 ### 16.12 ¿Qué versión estoy ejecutando?
 
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.8.0`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.8.1`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

@@ -282,46 +282,89 @@ PATRON_FORMULA: Final = re.compile(r"(?<![\\$\w])\$(?![\s$])([^$\n]{1,240}?)(?<!
 _NS_MATHML: Final[str] = "{http://www.w3.org/1998/Math/MathML}"
 
 
-def latex_a_texto(latex: str) -> str:
-    """La fórmula escrita en una línea, para los programas sin ecuaciones y como último recurso."""
+def _entre_parentesis(texto: str) -> bool:
+    """Un único paréntesis lo abarca todo: «(a)(b)» no cuenta."""
+    hondo = 0
+    for i, letra in enumerate(texto):
+        hondo += {"(": 1, ")": -1}.get(letra, 0)
+        if hondo == 0:
+            return i > 0 and i == len(texto) - 1
+    return False
+
+
+def _agrupado(texto: str) -> str:
+    simple = len(texto) <= 1 or texto.replace(".", "").isalnum()
+    return texto if simple or _entre_parentesis(texto) else f"({texto})"
+
+
+def _en_linea(nodo: Any) -> str:
+    """Un nodo de MathML escrito en una línea."""
+    hijos = [_en_linea(h) for h in nodo]
+    etiqueta = str(nodo.tag).replace(_NS_MATHML, "")
+    if etiqueta == "mfrac" and len(hijos) == 2:
+        return f"{_agrupado(hijos[0])}/{_agrupado(hijos[1])}"
+    if etiqueta == "msup" and len(hijos) == 2:
+        return f"{hijos[0]}^{_agrupado(hijos[1])}"
+    if etiqueta == "msub" and len(hijos) == 2:
+        return f"{hijos[0]}_{_agrupado(hijos[1])}"
+    if etiqueta == "msubsup" and len(hijos) == 3:
+        return f"{hijos[0]}_{_agrupado(hijos[1])}^{_agrupado(hijos[2])}"
+    if etiqueta == "msqrt":
+        return f"√({''.join(hijos)})"
+    return (nodo.text or "").strip() + "".join(hijos)
+
+
+def _mathml(latex: str) -> Any | None:
     herramientas = _herramientas_de_ecuaciones()
     if herramientas is None:
-        return latex
+        return None
     try:
-        raiz = etree.fromstring(herramientas[0].convert(latex))
-    except Exception as exc:  # noqa: BLE001 - se deja el LaTeX tal cual
+        return etree.fromstring(herramientas[0].convert(latex))
+    except Exception as exc:  # noqa: BLE001 - LaTeX que no se entiende
         log.debug("LaTeX que no se pasa a texto (%s): %r", exc, latex, exc_info=True)
-        return latex
+        return None
 
-    def agrupado(texto: str) -> str:
-        simple = len(texto) <= 1 or texto.replace(".", "").isalnum()
-        return texto if simple or entre_parentesis(texto) else f"({texto})"
 
-    def entre_parentesis(texto: str) -> bool:
-        """Un único paréntesis lo abarca todo: «(a)(b)» no cuenta."""
-        hondo = 0
-        for i, letra in enumerate(texto):
-            hondo += {"(": 1, ")": -1}.get(letra, 0)
-            if hondo == 0:
-                return i > 0 and i == len(texto) - 1
-        return False
+def latex_a_texto(latex: str) -> str:
+    """La fórmula escrita en una línea, para los programas sin ecuaciones y como último recurso."""
+    raiz = _mathml(latex)
+    return latex if raiz is None else _en_linea(raiz)
 
-    def leer(nodo: Any) -> str:
-        hijos = [leer(h) for h in nodo]
-        etiqueta = str(nodo.tag).replace(_NS_MATHML, "")
-        if etiqueta == "mfrac" and len(hijos) == 2:
-            return f"{agrupado(hijos[0])}/{agrupado(hijos[1])}"
-        if etiqueta == "msup" and len(hijos) == 2:
-            return f"{hijos[0]}^{agrupado(hijos[1])}"
-        if etiqueta == "msub" and len(hijos) == 2:
-            return f"{hijos[0]}_{agrupado(hijos[1])}"
-        if etiqueta == "msubsup" and len(hijos) == 3:
-            return f"{hijos[0]}_{agrupado(hijos[1])}^{agrupado(hijos[2])}"
-        if etiqueta == "msqrt":
-            return f"√({''.join(hijos)})"
-        return (nodo.text or "").strip() + "".join(hijos)
 
-    return str(leer(raiz))
+def _separa_formulas(nodo: Any) -> bool:
+    """Una flecha (con o sin rótulo) o un espacio ancho entre dos igualdades."""
+    etiqueta = str(nodo.tag).replace(_NS_MATHML, "")
+    if etiqueta == "mspace":
+        ancho = str(nodo.get("width") or "")
+        return ancho.endswith("em") and float(ancho[:-2] or 0) >= 1
+    if etiqueta in ("mover", "munder", "munderover") and len(nodo):
+        nodo = nodo[0]
+    return _en_linea(nodo) in ("→", "⟶", "⇒", "⟹", "↦", "⟼")
+
+
+def partes_de_formula(latex: str) -> list[str]:
+    """Las igualdades de una fórmula, normalizadas para poder compararlas."""
+    raiz = _mathml(latex)
+    if raiz is None:
+        return []
+    nodos = list(raiz)
+    while len(nodos) == 1 and str(nodos[0].tag).replace(_NS_MATHML, "") == "mrow":
+        nodos = list(nodos[0])
+    partes = [""]
+    for nodo in nodos:
+        if _separa_formulas(nodo):
+            partes.append("")
+        else:
+            partes[-1] += _en_linea(nodo)
+    limpias = (re.sub(r"[\s\u2061-\u2064]", "", p).replace("-", "−").strip(".,;:").casefold() for p in partes)
+    return [p for p in limpias if p]
+
+
+def formula_ya_escrita(latex: str, textos: Sequence[str]) -> bool:
+    """Si todas las igualdades de `latex` están ya en las fórmulas «$…$» de esos textos."""
+    escritas = {p for t in textos for h in PATRON_FORMULA.finditer(t) for p in partes_de_formula(h[1])}
+    partes = partes_de_formula(latex)
+    return bool(partes) and all("=" in p and p in escritas for p in partes)
 
 
 def _sin_dolares(texto: str) -> str:
