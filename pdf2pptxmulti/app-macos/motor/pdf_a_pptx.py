@@ -429,8 +429,10 @@ from .previsiones import (
     convertir_diapositivas,
     dividir_largas,
     estimar_tokens,
+    abrir_secciones,
     marcar_secciones,
     prever_diapositivas,
+    quitar_separadores_vacios,
     rangos,
     tope_de,
 )
@@ -553,7 +555,9 @@ from .ecuaciones import (
     transcribir_ecuaciones,
     PATRON_FORMULA,
     ecuaciones_en_el_texto,
+    formula_ya_escrita,
     latex_a_texto,
+    partes_de_formula,
 )
 from .copia_pptx import (
     _Copia,

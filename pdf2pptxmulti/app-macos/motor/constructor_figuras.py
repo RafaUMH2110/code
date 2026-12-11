@@ -14,11 +14,13 @@ from .configuracion import (
 )
 from .constructor_dibujo import Lienzo
 from .datos import (
+    Diapositiva,
     Cancelado,
     ErrorDeUso,
 )
 from .ecuaciones import (
     _herramientas_de_ecuaciones,
+    formula_ya_escrita,
     latex_a_omml,
     poner_ecuacion,
     transcribir_ecuaciones,
@@ -95,6 +97,11 @@ def disposicion_de_figuras(
     return area_columna, columna
 
 
+def _textos_de(d: Diapositiva) -> list[str]:
+    """Lo que se lee en una diapositiva y puede llevar fórmulas."""
+    return [d.titulo, d.subtitulo, d.remate, *(p.texto for p in d.puntos)]
+
+
 class _EcuacionPendiente(NamedTuple):
     """Una fórmula ya puesta como imagen que hay que intentar escribir como ecuación."""
 
@@ -110,6 +117,7 @@ class FigurasMixin(Lienzo):
 
     ecuaciones: int
     ecuaciones_pendientes: list[_EcuacionPendiente]
+    formulas_leidas: dict[bytes, str | None]  # LaTeX de cada imagen ya transcrita
 
     def _insertar_figuras(
         self,
@@ -182,6 +190,54 @@ class FigurasMixin(Lienzo):
                 _EcuacionPendiente(slide, imagen, datos, max(10.0, min(40.0, cuerpo)), alternativo)
             )
 
+    def _sin_formulas_repetidas(self, planes: list[tuple[Diapositiva, bytes | None, list[bytes]]]) -> None:
+        """
+        Quita las figuras que son una fórmula ya escrita en el texto de las diapositivas
+        de su misma página.
+
+        Se mira antes de dibujar, para que el texto ocupe el sitio que dejan.
+        """
+        if not self.cfg.ecuaciones_editables or self.cfg.figuras_hueco:
+            return
+        escrito: dict[int, list[str]] = {}  # textos de las diapositivas de cada página del PDF
+        for d, _, _ in planes:
+            escrito.setdefault(d.pagina, []).extend(_textos_de(d))
+        candidatas: list[bytes] = []
+        for d, figura, extras in planes:
+            if any("$" in t for t in escrito[d.pagina]):
+                candidatas += [f for f in (figura, *extras) if f and ecuacion_de_figura(f)]
+        if not candidatas or _herramientas_de_ecuaciones() is None:
+            return
+        self._leer_formulas([_aplanar(f) for f in candidatas])
+        quitadas = 0
+        for i, (d, figura, extras) in enumerate(planes):
+            quedan = []
+            for datos in (f for f in (figura, *extras) if f):
+                latex = self.formulas_leidas.get(_aplanar(datos)) if ecuacion_de_figura(datos) else None
+                if latex and formula_ya_escrita(latex, escrito[d.pagina]):
+                    quitadas += 1
+                else:
+                    quedan.append(datos)
+            planes[i] = (d, quedan[0] if quedan else None, quedan[1:])
+        if quitadas:
+            log.info("∑ %d fórmula(s) del PDF ya escritas en el texto: no se repiten como figura", quitadas)
+
+    def _leer_formulas(self, imagenes: Sequence[bytes]) -> None:
+        """Pide al modelo el LaTeX de las imágenes que aún no se hayan leído."""
+        nuevas = list(dict.fromkeys(i for i in imagenes if i not in self.formulas_leidas))
+        if not nuevas:
+            return
+        log.info("→ leyendo %d ecuación(es) con el modelo", len(nuevas))
+        try:
+            cliente = _cliente.crear_cliente(self.cfg.clave, self.cfg.modelo)
+            textos = transcribir_ecuaciones(cliente, self.cfg, nuevas)
+        except Cancelado:
+            raise
+        except ErrorDeUso as exc:
+            log.warning("⚠ No he podido leer las ecuaciones (%s): se quedan como imagen.", exc)
+            textos = [None] * len(nuevas)
+        self.formulas_leidas.update(zip(nuevas, textos, strict=True))
+
     def _convertir_ecuaciones(self) -> None:
         """
         Cambia por ecuaciones de PowerPoint las fórmulas puestas como imagen.
@@ -194,16 +250,10 @@ class FigurasMixin(Lienzo):
         herramientas = _herramientas_de_ecuaciones() if pendientes else None
         if herramientas is None:
             return
-        log.info("→ leyendo %d ecuación(es) con el modelo", len(pendientes))
-        try:
-            cliente = _cliente.crear_cliente(self.cfg.clave, self.cfg.modelo)
-            textos = transcribir_ecuaciones(cliente, self.cfg, [_aplanar(p.datos) for p in pendientes])
-        except Cancelado:
-            raise
-        except ErrorDeUso as exc:
-            log.warning("⚠ No he podido leer las ecuaciones (%s): se quedan como imagen.", exc)
-            return
-        for pendiente, latex in zip(pendientes, textos, strict=True):
+        imagenes = [_aplanar(p.datos) for p in pendientes]
+        self._leer_formulas(imagenes)
+        for pendiente, leida in zip(pendientes, imagenes, strict=True):
+            latex = self.formulas_leidas.get(leida)
             ecuacion = (
                 latex_a_omml(latex, pendiente.cuerpo, herramientas, self.p.color("texto"))
                 if latex else None

@@ -27,6 +27,7 @@ from .constructor_dibujo import _TIPOS_CUERPO, _TIPOS_SIN_CLONAR, _TIPOS_TITULO,
 from .constructor_figuras import FigurasMixin, disposicion_de_figuras  # noqa: F401
 from .datos import (
     Config,
+    Diapositiva,
     ErrorDeUso,
     Guion,
 )
@@ -111,6 +112,7 @@ class ConstructorPptx(PortadaMixin, SeccionMixin, ContenidoMixin, ColumnasMixin,
         self.figuras_svg: int = 0  # …y de ellas, las que llevan también su SVG
         self.ecuaciones: int = 0  # fórmulas que han salido como ecuación editable
         self.ecuaciones_pendientes = []
+        self.formulas_leidas = {}
         self.titulo_presentacion: str = ""  # para el pie; se fija en construir()
         self.fuera: list[str] = []  # contenido del PDF que no ha entrado; ídem
 
@@ -131,6 +133,7 @@ class ConstructorPptx(PortadaMixin, SeccionMixin, ContenidoMixin, ColumnasMixin,
             for huella in (d.figura, *d.figuras_extra):
                 if huella:
                     asignadas.setdefault(d.pagina, set()).add(huella)
+        planes: list[tuple[Diapositiva, bytes | None, list[bytes]]] = []
         for diapositiva in guion.diapositivas:
             figura = None
             mas_figuras: list[bytes] = []
@@ -174,6 +177,10 @@ class ConstructorPptx(PortadaMixin, SeccionMixin, ContenidoMixin, ColumnasMixin,
                         )
                     )
                 ]
+            planes.append((diapositiva, figura, mas_figuras))
+
+        self._sin_formulas_repetidas(planes)
+        for diapositiva, figura, mas_figuras in planes:
             if diapositiva.tipo == "seccion":
                 orden_seccion += 1
                 self.seccion(diapositiva, orden_seccion)
