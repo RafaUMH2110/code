@@ -892,7 +892,9 @@ Se hace solo, sin ninguna casilla:
 
 - **El código** del PDF (Python, C, MATLAB…) sale tal cual, con su sangría y coloreado.
   Los listados largos se reparten en varias diapositivas.
-- **Las tablas** salen como tablas de PowerPoint, editables.
+- **Las tablas** salen como tablas de PowerPoint, editables. Una tabla larga se reparte en
+  varias diapositivas con la cabecera repetida, y la última nunca se queda con una o dos filas
+  sueltas: se le pasan filas de la anterior (tres y dos, no cuatro y una).
 - Si el modelo se deja un listado o una tabla, se añade una diapositiva con ello, aunque
   se pase del máximo de diapositivas (que es orientativo).
 - **Para que no queden medio vacías**, las diapositivas con muy poco se unen, la letra
@@ -1159,7 +1161,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 
 ### 16.12 ¿Qué versión estoy ejecutando?
 
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.3`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.4`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

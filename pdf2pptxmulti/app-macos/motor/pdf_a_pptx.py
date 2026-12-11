@@ -361,6 +361,7 @@ from .cobertura import (
     informar_de_lo_que_falta,
     lo_que_queda_fuera,
     partir_codigo_y_tablas,
+    tamanos_de_las_partes,
 )
 from .redaccion import (
     ESQUEMA_DIAPOSITIVA,

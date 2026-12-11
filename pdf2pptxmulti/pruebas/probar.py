@@ -3827,6 +3827,16 @@ def prueba_tabla_con_texto_encima() -> None:
     comprobar([f for d in partes for f in d.tabla[1:]] == filas[1:], "y no se pierde ninguna fila")
     sola = app.convertir_diapositivas([{"titulo": "Puertos", "tabla": filas[:11]}])
     comprobar(len(app.partir_codigo_y_tablas(sola)) == 1, "sin texto encima caben diez filas")
+    # Una fila sola en la continuación se lee mal: se le pasan filas de la parte anterior.
+    cinco = [["k", "y"], *[[str(i), str(i)] for i in range(5)]]
+    tres_puntos = app.convertir_diapositivas([{"titulo": "Datos", "puntos": ["uno", "dos", "tres"], "tabla": cinco}])
+    cuantas = [len(d.tabla) - 1 for d in app.partir_codigo_y_tablas(tres_puntos)]
+    comprobar(cuantas == [3, 2], f"cinco filas con tres puntos encima: 3 y 2, no 4 y 1 ({cuantas})")
+    comprobar(app.tamanos_de_las_partes(5, 4, 10) == [3, 2], "ayudante: 4 y 1 pasa a 3 y 2")
+    comprobar(app.tamanos_de_las_partes(14, 4, 10) == [4, 10], "una última parte grande no se toca")
+    comprobar(app.tamanos_de_las_partes(11, 10, 10) == [8, 3], "11 filas con diez de sitio: 8 y 3")
+    comprobar(app.tamanos_de_las_partes(3, 3, 10) == [3], "una tabla que cabe no se parte")
+    comprobar(sum(app.tamanos_de_las_partes(23, 5, 10)) == 23, "nunca se pierde una fila")
 
 
 def prueba_varias_figuras() -> None:
