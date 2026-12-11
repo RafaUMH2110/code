@@ -41,6 +41,7 @@ class InfoPdf:
     megabytes: float
     caracteres: int
     titulo_metadatos: str = ""
+    encabezado: str = ""  # las primeras líneas de la primera página: el título propio del documento
 
     @property
     def caracteres_por_pagina(self) -> float:
@@ -104,6 +105,12 @@ def texto_de_pagina(lector: PdfReader, indice: int) -> str:
         return ""
 
 
+def encabezado_de_pagina(texto: str, lineas: int = 6, caracteres: int = 300) -> str:
+    """Las primeras líneas con texto de una página, para que el modelo vea el título del documento."""
+    utiles = [" ".join(linea.split()) for linea in texto.splitlines() if linea.strip()]
+    return " / ".join(utiles[:lineas])[:caracteres]
+
+
 def analizar_pdf(ruta: Path, contrasena: str | None = None) -> InfoPdf:
     """Recoge número de páginas, tamaño y cantidad de texto extraíble."""
     lector = abrir_pdf(ruta, contrasena)
@@ -125,6 +132,7 @@ def analizar_pdf(ruta: Path, contrasena: str | None = None) -> InfoPdf:
         megabytes=ruta.stat().st_size / 1_048_576,
         caracteres=caracteres,
         titulo_metadatos=titulo,
+        encabezado=encabezado_de_pagina(texto_de_pagina(lector, 0)),
     )
 
 

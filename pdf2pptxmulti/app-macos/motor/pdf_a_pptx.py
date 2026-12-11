@@ -226,6 +226,7 @@ from .pdf_origen import (
     _lectores,
     abrir_pdf,
     analizar_pdf,
+    encabezado_de_pagina,
     bloques_del_pdf,
     bloques_en_paginas,
     decidir_modo,

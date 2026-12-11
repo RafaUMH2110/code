@@ -3529,6 +3529,24 @@ def prueba_recortes_de_ecuaciones() -> None:
     comprobar(not frases, f"las fracciones dentro de una frase no llevan palabras de la frase ({frases})")
 
 
+def prueba_titulo_propio_y_figuras_sin_inventar() -> None:
+    """El modelo ve el título del documento, y de una figura cuenta solo lo que dice el texto."""
+    print("\n37 nonies) Título del documento y figuras sin interpretar")
+    pdf = RAIZ / "referencia" / "Referencia_pruebas_tecnologia.pdf"
+    if pdf.exists():
+        info = app.analizar_pdf(pdf)
+        comprobar("Sistemas electrónicos de control" in info.encabezado, f"el encabezado trae el título del documento ({info.encabezado!r})")
+        comprobar(len(info.encabezado) <= 300, "y no es largo")
+        cfg = app.Config(pdf=pdf, plantilla=app.cargar_plantilla(""))
+        peticion = app.prompt_marco(cfg, app.Guion(titulo="t", diapositivas=[app.Diapositiva(titulo="Un título")]), info)
+        comprobar("Sistemas electrónicos de control" in peticion and "tal cual" in peticion, "el prompt del marco le pasa el título y le pide usarlo")
+    comprobar(app.encabezado_de_pagina("\n\n  Título   uno \n\nSubtítulo\n" + "x\n" * 20, lineas=3) == "Título uno / Subtítulo / x", "el encabezado son las primeras líneas, sin huecos")
+    comprobar(app.encabezado_de_pagina("") == "", "una página sin texto no da encabezado")
+    for figuras in (True, False):
+        sistema = app.prompt_sistema(app.Config(figuras=figuras, plantilla=app.cargar_plantilla("")))
+        comprobar("no interpretes detalles de la imagen" in sistema, f"la regla de no interpretar la imagen está ({'con' if figuras else 'sin'} figuras)")
+
+
 def prueba_cambiar_ecuaciones_sin_repetir() -> None:
     """Marcar o desmarcar la casilla reaprovecha el guion guardado y solo toca las fórmulas."""
     print("\n37 sexies) «Ecuaciones editables» sin volver a pedir el guion")
@@ -4395,6 +4413,7 @@ if __name__ == "__main__":
     prueba_pares_banda_y_recortes()
     prueba_figuras_por_afinidad()
     prueba_recortes_de_ecuaciones()
+    prueba_titulo_propio_y_figuras_sin_inventar()
     prueba_cambiar_ecuaciones_sin_repetir()
     prueba_notas_que_faltan()
 
