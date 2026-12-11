@@ -169,6 +169,10 @@ class MensajesFalsos:
                 {"pagina": 1, "bloque": "Control", "titulo": "Idea del plan", "contenido": "la figura 1"},
                 {"pagina": 3, "bloque": "Control", "titulo": "Otra del plan", "contenido": "la tabla"},
             ]}, ensure_ascii=False))
+        if set(esquema["properties"]) == {"notas"}:  # las que faltan: una por diapositiva pedida
+            pedido = json.dumps(kwargs["messages"], ensure_ascii=False)
+            ids = [int(n) for n in re.findall(r'Diapositiva:\\n\{\\"id\\": (\d+)', pedido)]
+            return RespuestaFalsa(json.dumps({"notas": [{"id": i, "texto": "Nota añadida"} for i in ids]}))
         es_marco = "titulo" in esquema["properties"]
         self.padre.llamadas_marco += int(es_marco)
         if es_marco:
@@ -451,9 +455,9 @@ def prueba_conversion_completa() -> None:
     comprobar(any(d["notas"] for d in diapositivas), "notas del ponente")
     comprobar("Para recordar" in plano, "diapositiva de cierre")
 
-    # Los lotes: 5 páginas / 2 = 3 lotes + 1 llamada de marco
+    # Los lotes: 5 páginas / 2 = 3 lotes, las notas que faltan y el marco
     cliente = ClienteFalso.ultimo
-    comprobar(len(cliente.llamadas) == 4, f"4 llamadas a la API ({len(cliente.llamadas)})")
+    comprobar(len(cliente.llamadas) == 5, f"5 llamadas a la API ({len(cliente.llamadas)})")
     comprobar(cliente.llamadas_marco == 1, "una sola llamada para portada/índice/cierre")
 
     primera = cliente.llamadas[0]
@@ -789,7 +793,7 @@ def prueba_reintentos_y_truncado() -> None:
     )
     comprobar(codigo == 0, "se recupera de 429, 529 y truncado")
     cliente = ClienteFalso.ultimo
-    comprobar(len(cliente.llamadas) == 5, f"5 intentos en total ({len(cliente.llamadas)})")
+    comprobar(len(cliente.llamadas) == 6, f"6 intentos en total ({len(cliente.llamadas)})")
     comprobar(
         cliente.llamadas[3]["max_tokens"] == app.MAX_TOKENS * 2,
         f"duplica max_tokens tras el truncado ({cliente.llamadas[3]['max_tokens']})",
@@ -3457,6 +3461,56 @@ def prueba_cambiar_ecuaciones_sin_repetir() -> None:
         app.vaciar_cache()
 
 
+def prueba_notas_que_faltan() -> None:
+    """Se piden las notas que faltan, sin tocar las que hay; la de solo figura lleva su imagen."""
+    print("\n37 septies) Notas del ponente en todas las diapositivas")
+    pdf = ENTRADAS / "referencia.pdf"
+    figura = app.figuras_numeradas(pdf, 1, 3)["F1.1"]
+    cfg = app.Config(pdf=pdf, figuras=True)
+
+    def guion() -> "app.Guion":
+        return app.Guion(titulo="t", diapositivas=[
+            app.Diapositiva(titulo="Bloque", tipo="seccion"),
+            app.Diapositiva(titulo="Con notas", pagina=1, puntos=[app.Punto("a")], notas="Las mías"),
+            app.Diapositiva(titulo="Tabla (cont.)", pagina=1, tabla=[["a"], ["1"]]),
+            app.Diapositiva(titulo="Figura", pagina=1, figura=figura.huella),
+        ])
+
+    pedidos: list[list[dict]] = []
+
+    def falso(cliente, cfg, *, sistema, contenido, esquema, etiqueta):  # noqa: ANN001
+        pedidos.append(contenido)
+        return {"notas": [{"id": 0, "texto": "De la tabla"}, {"id": 1, "texto": "De la figura"}]}
+
+    original = app.llamar_modelo
+    app.llamar_modelo = falso
+    try:
+        guardadas: dict[str, str] = {}
+        g = guion()
+        hechas = app.completar_notas(object(), cfg, g, guardadas)
+        comprobar(hechas == 2 and [d.notas for d in g.diapositivas] == ["", "Las mías", "De la tabla", "De la figura"],
+                  f"completa las dos que faltaban ({[d.notas for d in g.diapositivas]})")
+        textos = " ".join(b.get("text", "") for b in pedidos[0])
+        comprobar(len(pedidos) == 1 and sum(b["type"] == "image" for b in pedidos[0]) == 1
+                  and "Las mías" in textos and "Texto de la página 1" in textos,
+                  "una llamada, con la imagen de la figura, la página y las notas anteriores")
+        comprobar(app.completar_notas(object(), cfg, guion(), guardadas) == 2 and len(pedidos) == 1,
+                  "lo ya pedido no se vuelve a pagar")
+        comprobar(app.completar_notas(object(), app.Config(pdf=pdf, notas=False), guion(), {}) == 0
+                  and len(pedidos) == 1, "sin notas activadas no se pide nada")
+
+        def falla(*_a, **_k):  # noqa: ANN002, ANN003
+            raise app.ErrorDeUso("sin red")
+
+        app.llamar_modelo = falla
+        g = guion()
+        vacias: dict[str, str] = {}
+        comprobar(app.completar_notas(object(), cfg, g, vacias) == 0 and not vacias,
+                  "si falla, hay guion y se reintentará")
+    finally:
+        app.llamar_modelo = original
+
+
 def prueba_formulas_en_el_texto() -> None:
     """Las fórmulas «$…$» del guion salen como ecuaciones dentro de la frase."""
     print("\n37 ter) Fórmulas dentro del texto y editor de ecuaciones antiguo")
@@ -4203,6 +4257,7 @@ if __name__ == "__main__":
     prueba_formulas_repetidas_y_separadores()
     prueba_figuras_de_formulas_y_rotulos()
     prueba_cambiar_ecuaciones_sin_repetir()
+    prueba_notas_que_faltan()
 
     print("\n" + "═" * 70)
     if FALLOS:
