@@ -54,7 +54,7 @@ case "${1:-}" in
       if [ -x "$CANDIDATO" ]; then PYTHON="$CANDIDATO"; break; fi
     done
     if [ -z "$PYTHON" ]; then
-      echo "No encuentro ningún .venv. Créalo antes (MANUAL_LINUX.md, apartado 5)." >&2
+      echo "No encuentro ningún .venv. Créalo antes (MANUAL_LINUX.md, apartado 6)." >&2
       exit 1
     fi
     mkdir -p "$(dirname "$LANZADOR")"

@@ -3016,16 +3016,26 @@ def _revisar_exportar_importar_perfiles() -> None:
 
 
 def _revisar_numeracion_del_manual() -> None:
-    print("\n37 quinquies) Numeración del manual")
+    print("\n37 quinquies) Numeración de los manuales")
     import re
 
-    texto = re.sub(r"(?ms)^```.*?^```", "", (APP / "MANUAL.md").read_text(encoding="utf-8"))
-    sueltos = [t for t in re.findall(r"(?m)^##+ (.+)$", texto) if t != "Índice" and not re.match(r"\d+\.", t)]
-    comprobar(not sueltos, f"todos los apartados van numerados ({sueltos[:4]})")
-    problemas = texto.split("## 16. Problemas frecuentes")[1].split("\n## ")[0]
-    numeros = [int(n) for n in re.findall(r"(?m)^### 16\.(\d+) ", problemas)]
-    comprobar(len(numeros) > 10 and numeros == list(range(1, len(numeros) + 1)),
-              f"cada problema tiene su título ({len(numeros)})")
+    def titulos(ruta, patron=r"(?m)^(##+) (.+)$"):
+        texto = re.sub(r"(?ms)^```.*?^```", "", ruta.read_text(encoding="utf-8"))
+        return re.findall(patron, texto)
+
+    for ruta in (APP / "MANUAL.md", APP / "MANUAL_VSCODE.md", APP.parent / "app-linux" / "MANUAL_LINUX.md"):
+        capitulo, sub, mal = 0, 0, []
+        for nivel, titulo in titulos(ruta):
+            if titulo == "Índice" or len(nivel) > 3:
+                continue
+            capitulo, sub = (capitulo + 1, 0) if nivel == "##" else (capitulo, sub + 1)
+            esperado = f"{capitulo}. " if nivel == "##" else f"{capitulo}.{sub} "
+            if not titulo.startswith(esperado):
+                mal.append(titulo)
+        comprobar(not mal, f"{ruta.name}: apartados numerados en orden ({mal[:3]})")
+    problemas = (APP / "MANUAL.md").read_text(encoding="utf-8").split("## 16. Problemas frecuentes\n")[1]
+    numeros = re.findall(r"(?m)^### 16\.\d+ ", problemas.split("\n## ")[0])
+    comprobar(len(numeros) > 10, f"cada problema tiene su título ({len(numeros)})")
 
 
 def _revisar_casilla_ecuaciones() -> None:
