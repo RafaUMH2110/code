@@ -73,18 +73,23 @@ def _figuras_pymupdf(ruta: Path, numero: int, contrasena: str | None) -> list[Fi
             png, ancho, alto, caja_figura = original
         else:
             dpi = _dpi_para(region)
-            datos = _rasterizar(pagina, region, dpi=dpi, margen=0.0 if tipo == "ecuación" else 4.0)
+            margen = 0.0 if tipo == "ecuación" else 4.0
+            datos = _rasterizar(pagina, region, dpi=dpi, margen=margen)
             limpia = _limpiar_con_marco(datos) if datos else None
             if limpia is None:
                 continue
             png, ancho, alto, conservado = limpia
             # Lo conservado está en píxeles de la región a «dpi»: de vuelta a puntos.
+            # La imagen empieza en la región menos su margen (sin salirse de la página): contar
+            # desde la región desplazaba la caja esos puntos hacia abajo y a la derecha, y con ella
+            # el SVG, que salía sin lo de arriba.
             punto = 72.0 / dpi
+            origen_x, origen_y = max(caja_pagina[0], region[0] - margen), max(caja_pagina[1], region[1] - margen)
             caja_figura = (
-                region[0] + conservado[0] * punto,
-                region[1] + conservado[1] * punto,
-                region[0] + conservado[2] * punto,
-                region[1] + conservado[3] * punto,
+                origen_x + conservado[0] * punto,
+                origen_y + conservado[1] * punto,
+                origen_x + conservado[2] * punto,
+                origen_y + conservado[3] * punto,
             )
         huella = _huella(png)
         if any(_parecidas(huella, membrete, tolerancia=4) for membrete in membretes):

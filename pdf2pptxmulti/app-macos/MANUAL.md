@@ -298,6 +298,11 @@ Y cuatro casillas:
   instrucciones al modelo, lo que tenías en la caché no se reutiliza: se vuelve a redactar.
   La cabecera que se repite en todas las páginas («Tecnologías de control · …») no se toma por
   título: se descarta, y se señala la línea de letra más grande de la portada.
+- **Figuras completas.** El SVG que lleva cada figura vectorial (el que enseñan Keynote y
+  PowerPoint en lugar del PNG) cubre ahora lo mismo que el PNG: antes perdía el borde de arriba, el
+  título de la gráfica y la mitad ráster de una figura doble. Y un esquema pequeño con su «Figura N»
+  debajo (un lazo de realimentación de una línea de alto) es una figura con su pie, con las etiquetas
+  de los extremos (`r(t)`, `y(k)`), no una ecuación.
 - **Figura de una diapositiva de columnas.** Una diapositiva de columnas o de tabla no lleva figura.
   Si la figura trata de una de ellas, va a una diapositiva propia justo detrás, en vez de a otra de
   la misma página que habla de otra cosa.
@@ -1171,7 +1176,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 
 ### 16.12 ¿Qué versión estoy ejecutando?
 
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.6`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.7`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

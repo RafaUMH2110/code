@@ -3517,6 +3517,47 @@ def prueba_figura_tras_la_que_la_comenta() -> None:
     comprobar(diapositivas[3].figura == catalogo["F3.2"].huella, "y la foto sigue con la suya")
 
 
+def prueba_figuras_completas_y_svg() -> None:
+    """Las figuras salen enteras, y el SVG (lo que enseñan Keynote y PowerPoint) cubre lo mismo que el PNG."""
+    print("\n37 undecies) Figuras completas y SVG igual que el PNG")
+    pdf = RAIZ / "referencia" / "Referencia_pruebas_tecnologia.pdf"
+    if not pdf.exists():
+        print("  (sin el PDF de referencia, se omite)")
+        return
+    import io
+    import pymupdf
+    from PIL import Image, ImageChops, ImageStat
+
+    catalogo = {}
+    for n in range(1, 8):
+        catalogo.update(app.figuras_numeradas(pdf, n, n))
+    lazo = catalogo.get("F2.1")
+    comprobar(lazo is not None and lazo.rotulo.startswith("Figura 1"), "el lazo de la página 2 es una figura con su «Figura 1», no una ecuación")
+    if lazo is not None:
+        palabras = pymupdf.open(str(pdf))[1].get_text("words", clip=pymupdf.Rect(150, 310, 445, 340))
+        fuera = [w[4] for w in palabras if w[0] < lazo.caja[0] - 1.5 or w[2] > lazo.caja[2] + 1.5]
+        comprobar(not fuera, f"y lleva sus etiquetas de los extremos, r(t) e y(k) ({fuera})")
+    for clave in ("F3.1", "F4.1", "F6.1"):
+        figura = catalogo.get(clave)
+        if figura is None:
+            comprobar(False, f"{clave} existe")
+            continue
+        svg = app.svg_de_region(pdf, figura.pagina, figura.caja)
+        comprobar(svg is not None, f"{clave} tiene SVG")
+        if svg is None:
+            continue
+        pm = pymupdf.open(stream=svg, filetype="svg")[0].get_pixmap(dpi=150)
+        a = Image.open(io.BytesIO(pm.tobytes("png"))).convert("L")
+        b = Image.open(io.BytesIO(figura.datos)).convert("L")
+        comprobar(abs((a.width / a.height) / (b.width / b.height) - 1) < 0.02, f"{clave}: el SVG tiene la proporción del PNG, o se deformaría")
+        dif = ImageStat.Stat(ImageChops.difference(a, b.resize(a.size))).mean[0]
+        comprobar(dif < 12, f"{clave}: el SVG se ve como el PNG, sin recortes (diferencia media {dif:.1f})")
+        if clave == "F3.1":
+            mitad = a.crop((0, 0, a.width // 2, a.height))
+            tinta = sum(1 for v in mitad.tobytes() if v < 200) / (mitad.width * mitad.height)
+            comprobar(tinta > 0.01, f"la mitad ráster de la figura doble sigue en el SVG ({tinta:.3f})")
+
+
 def prueba_recortes_de_ecuaciones() -> None:
     """Un recorte de ecuación lleva la ecuación entera y nada de las frases de al lado."""
     print("\n37 octies) Recortes de ecuaciones del PDF de referencia")
@@ -4365,7 +4406,7 @@ def prueba_fase_uno() -> None:
         sola = cambiar(cfg, pdf=referencia, figuras=True)
         fuera = app.lo_que_queda_fuera([app.Diapositiva(titulo=str(p), pagina=p) for p in range(1, 8)], sola, set())
         figuras_fuera = next((x for x in fuera if x.startswith("Figuras")), "")
-        comprobar(figuras_fuera.startswith("Figuras: 4 "), f"las ecuaciones no cuentan como figuras perdidas ({figuras_fuera!r})")
+        comprobar(figuras_fuera.startswith("Figuras: 5 "), f"las cinco figuras del PDF cuentan y las ecuaciones no ({figuras_fuera!r})")
         tablas_fuera = next((x for x in fuera if x.startswith("Tablas")), "")
         # El número de tablas de la p. 4 depende de la versión de PyMuPDF; lo que importa es la p. 1.
         comprobar("pág. 4" in tablas_fuera and not re.search(r"pág\. (?:\d+, )*1\b", tablas_fuera), f"ni el índice como tabla perdida ({tablas_fuera!r})")
@@ -4451,6 +4492,7 @@ if __name__ == "__main__":
     prueba_pares_banda_y_recortes()
     prueba_figuras_por_afinidad()
     prueba_figura_tras_la_que_la_comenta()
+    prueba_figuras_completas_y_svg()
     prueba_recortes_de_ecuaciones()
     prueba_titulo_propio_y_figuras_sin_inventar()
     prueba_cambiar_ecuaciones_sin_repetir()

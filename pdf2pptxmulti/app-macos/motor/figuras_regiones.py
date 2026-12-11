@@ -18,7 +18,9 @@ from .configuracion import (
     DOCUMENTOS_EN_CACHE,
     FIGURA_AREA_MAXIMA,
     FIGURA_AREA_MINIMA,
+    FIGURA_AREA_MINIMA_ROTULADA,
     FIGURA_LADO_MINIMO_PT,
+    FIGURA_LADO_MINIMO_ROTULADA_PT,
     FIGURA_MARGEN_CABECERA,
     FIGURA_PROPORCION,
     FIGURA_ZONA_TITULO,
@@ -752,10 +754,16 @@ def _con_sus_etiquetas(region: Caja, bloques: Sequence[tuple[Caja, str]], area_o
             # Un rótulo es corto y pequeño. Un párrafo del cuerpo, aunque esté
             # pegado a la figura, no forma parte de ella: absorberlo convierte
             # la figura en un recorte de la página con el texto partido.
-            if len(" ".join(texto.split())) > 80 or _area(caja) > area_original * 0.35:
+            if len(" ".join(texto.split())) > 80:
                 continue
+            grande = _area(caja) > area_original * 0.35
             if _solapan(region, caja) > 0:
-                crecida = _union(crecida, caja)
+                # Una fila de etiquetas («r(t)», «C(z)», «y(k)») es un solo bloque, ancho pero de una
+                # línea de alto: es de la figura. Un párrafo, de varias líneas, no.
+                if not grande or caja[3] - caja[1] <= 24:
+                    crecida = _union(crecida, caja)
+                continue
+            if grande:
                 continue
             # Pegada al lado y a la misma altura que la figura.
             alto_comun = min(region[3], caja[3]) - max(region[1], caja[1])
@@ -821,6 +829,17 @@ def titulo_de_rotulo(rotulo: str) -> str:
     return frase.strip(" .:")[:70]
 
 
+def _rotulo_cercano(region: Caja, bloques: Sequence[tuple[Caja, str]]) -> str:
+    """El rótulo («Figura 3: …») de una región: el que está justo debajo y, si no, encima."""
+    for caja, texto in bloques:
+        debajo = 0 <= caja[1] - region[3] <= 34
+        encima = 0 <= region[1] - caja[3] <= 24
+        horizontal = _solapan((region[0], caja[1], region[2], caja[3]), caja) > 0
+        if (debajo or encima) and horizontal and PATRON_ROTULO.match(texto):
+            return " ".join(texto.split())[:160]
+    return ""
+
+
 def _candidatas(pagina: Any, con_ecuaciones: bool = True) -> list[tuple[Caja, str, str]]:
     """
     Regiones de la página que pueden ser una figura: (caja, tipo, rótulo).
@@ -852,9 +871,14 @@ def _candidatas(pagina: Any, con_ecuaciones: bool = True) -> list[tuple[Caja, st
     for region in _fusionar([caja for caja, _ in trozos], holgura=12.0):
         area = _area(region)
         ancho, alto = region[2] - region[0], region[3] - region[1]
-        if area < area_pagina * FIGURA_AREA_MINIMA or area > area_pagina * FIGURA_AREA_MAXIMA:
+        # Un esquema pequeño pero con su «Figura N» pegado es una figura de verdad (un lazo de
+        # realimentación de una línea de alto): para eso se admite más pequeño.
+        rotulada = _rotulo_cercano(region, bloques) != ""
+        area_minima = FIGURA_AREA_MINIMA_ROTULADA if rotulada else FIGURA_AREA_MINIMA
+        lado_minimo = FIGURA_LADO_MINIMO_ROTULADA_PT if rotulada else FIGURA_LADO_MINIMO_PT
+        if area < area_pagina * area_minima or area > area_pagina * FIGURA_AREA_MAXIMA:
             continue
-        if min(ancho, alto) < FIGURA_LADO_MINIMO_PT:
+        if min(ancho, alto) < lado_minimo:
             continue
         proporcion = alto / ancho if ancho else 0.0
         if not FIGURA_PROPORCION[0] <= proporcion <= FIGURA_PROPORCION[1]:
@@ -886,6 +910,8 @@ def _candidatas(pagina: Any, con_ecuaciones: bool = True) -> list[tuple[Caja, st
             tope = 0.60  # imagen con su pie o sus etiquetas
         else:
             tope = 0.30  # cuatro trazos y mucho texto: un párrafo enmarcado
+        if rotulada:
+            tope = max(tope, 0.60)  # un esquema con su «Figura N» tiene las etiquetas dentro
         if cubierto > area * tope:
             continue
 
@@ -899,14 +925,7 @@ def _candidatas(pagina: Any, con_ecuaciones: bool = True) -> list[tuple[Caja, st
         region = _con_sus_etiquetas(region, bloques, area)
 
         # El rótulo («Figura 3: …») se busca justo debajo, y si no, encima.
-        rotulo = ""
-        for caja, texto in bloques:
-            debajo = 0 <= caja[1] - region[3] <= 34
-            encima = 0 <= region[1] - caja[3] <= 24
-            horizontal = _solapan((region[0], caja[1], region[2], caja[3]), caja) > 0
-            if (debajo or encima) and horizontal and PATRON_ROTULO.match(texto):
-                rotulo = " ".join(texto.split())[:160]
-                break
+        rotulo = _rotulo_cercano(region, bloques)
 
         candidatas.append((region, tipo, rotulo))
     candidatas = _unir_solapadas(candidatas)
