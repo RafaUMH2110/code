@@ -285,11 +285,6 @@ class FormularioMixin:
             self._programar_ajuste()
         return super().eventFilter(objeto, evento)
 
-    def _ver_ecuaciones(self, formulario: QFormLayout, marcada: bool) -> None:
-        formulario.setRowVisible(self.casilla_ecuaciones, marcada)
-        self._nivel_compacto = None
-        self._programar_ajuste()
-
     def _grupo_entrada(self) -> QGroupBox:
         grupo = QGroupBox("PDF de entrada")
         formulario = self._formulario()
@@ -345,11 +340,6 @@ class FormularioMixin:
             "lea con seguridad se queda como imagen)."
         )
         formulario.addRow(self.casilla_ecuaciones)
-        # Solo tiene sentido al copiar un PowerPoint: fuera de ahí ni se enseña.
-        formulario.setRowVisible(self.casilla_ecuaciones, False)
-        self.casilla_desde_pptx.toggled.connect(
-            lambda marcada: self._ver_ecuaciones(formulario, marcada)
-        )
         self._seccion(formulario, "entrada", "Páginas y contraseña",
                       (self.campo_paginas, self.campo_contrasena), self._resumen_paginas)
 
