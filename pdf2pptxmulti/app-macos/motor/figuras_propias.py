@@ -167,7 +167,9 @@ def texto_alternativo(datos: bytes, titulo: str = "") -> str:
     return texto if len(texto) <= ALT_MAXIMO else texto[: ALT_MAXIMO - 1].rstrip() + "…"
 
 
-def svg_de_region(ruta: Path, numero: int, caja: Caja, contrasena: str | None = None) -> bytes | None:
+def svg_de_region(
+    ruta: Path, numero: int, caja: Caja, contrasena: str | None = None, margen: float = 0.0
+) -> bytes | None:
     """
     La región de una página como SVG, con el texto convertido en trazos.
 
@@ -176,6 +178,11 @@ def svg_de_region(ruta: Path, numero: int, caja: Caja, contrasena: str | None = 
     se borra todo lo que queda fuera de la región, en una copia de la página
     en memoria. Queda en una quinta parte y se ve igual. El texto va como
     trazos para que no dependa de las fuentes del equipo donde se abra.
+
+    Keynote y PowerPoint enseñan el SVG en lugar del PNG, así que debe cubrir lo mismo: la
+    `caja` de la figura es la del PNG (`margen` es un añadido opcional). Las imágenes ráster se
+    recortan por píxeles, no se borran enteras: una que roza el borde (la mitad ráster de una
+    figura doble) se quedaba fuera.
 
     Devuelve None si PyMuPDF falla (la figura seguirá yendo como PNG).
     """
@@ -187,8 +194,9 @@ def svg_de_region(ruta: Path, numero: int, caja: Caja, contrasena: str | None = 
         copia = pymupdf.open()
         copia.insert_pdf(doc, from_page=numero - 1, to_page=numero - 1)
         pagina = copia[0]
-        region = pymupdf.Rect(*caja)
         pagina_rect = pagina.rect
+        region = pymupdf.Rect(*caja) + (-margen, -margen, margen, margen)
+        region &= pagina_rect
         # Un pequeño margen para que el borrado no roce los trazos del borde.
         conservar = pymupdf.Rect(region.x0 - 3, region.y0 - 3, region.x1 + 3, region.y1 + 3) & pagina_rect
         for fuera in (
@@ -200,7 +208,7 @@ def svg_de_region(ruta: Path, numero: int, caja: Caja, contrasena: str | None = 
             if fuera.width > 0 and fuera.height > 0:
                 pagina.add_redact_annot(fuera)
         pagina.apply_redactions(
-            images=pymupdf.PDF_REDACT_IMAGE_REMOVE,
+            images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
             graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
             text=pymupdf.PDF_REDACT_TEXT_REMOVE,
         )
