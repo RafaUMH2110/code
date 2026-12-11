@@ -355,6 +355,7 @@ from .cobertura import (
     _sin_espacios,
     _tabla_ya_puesta,
     ajustar_a_origen,
+    es_un_indice,
     anadir_lo_que_falta,
     fusionar_pobres,
     informar_de_lo_que_falta,

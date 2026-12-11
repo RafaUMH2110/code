@@ -4249,6 +4249,18 @@ def prueba_fase_uno() -> None:
     ]))
     comprobar(not any(x.startswith("Figuras") for x in todo.fuera), f"y si se colocan, no ({todo.fuera})")
 
+    comprobar(app.es_un_indice([["1", "Introducción", "2"], ["2", "Ecuaciones", "2"], ["3", "Figuras", "3"]]), "un índice con páginas no es una tabla de datos")
+    comprobar(not app.es_un_indice([["k", "y(k)", "u(k)"], ["0", "0.000", "1.000"], ["1", "0.632", "0.368"]]), "una tabla de datos no es un índice")
+    comprobar(not app.es_un_indice([["Ciudad", "Pais", "Año"], ["1", "Madrid", "9"], ["2", "Roma", "3"]]), "pasar de página hacia atrás no es un índice")
+    referencia = RAIZ / "referencia" / "Referencia_pruebas_tecnologia.pdf"
+    if referencia.exists():
+        sola = cambiar(cfg, pdf=referencia, figuras=True)
+        fuera = app.lo_que_queda_fuera([app.Diapositiva(titulo=str(p), pagina=p) for p in range(1, 8)], sola, set())
+        figuras_fuera = next((x for x in fuera if x.startswith("Figuras")), "")
+        comprobar(figuras_fuera.startswith("Figuras: 4 "), f"las ecuaciones no cuentan como figuras perdidas ({figuras_fuera!r})")
+        tablas_fuera = next((x for x in fuera if x.startswith("Tablas")), "")
+        comprobar(tablas_fuera.startswith("Tablas: 2 ") and "pág. 4" in tablas_fuera, f"ni el índice como tabla perdida ({tablas_fuera!r})")
+
     import referencia
 
     hallado = referencia.resumen(referencia.SINTETICO)
