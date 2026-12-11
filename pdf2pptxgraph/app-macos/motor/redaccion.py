@@ -40,6 +40,15 @@ from .utiles import (
     normalizar_texto,
 )
 
+# Solo con «Ecuaciones editables»: lo que vaya entre dólares sale como ecuación.
+REGLA_FORMULAS = (
+    "6 bis. Escribe TODA expresión matemática de «puntos», «subtitulo», «remate» y «tabla»\n"
+    "    en LaTeX y entre signos de dólar, por ejemplo $G_p(z)=\\frac{z+1}{z(z-2)}$ o $T=0.5$.\n"
+    "    La expresión entera en un solo par de dólares; las palabras y las unidades, fuera.\n"
+    "    No uses dólares en «titulo», «seccion», «notas» ni «codigo».\n"
+)
+
+
 def prompt_sistema(cfg: Config) -> str:
     """Instrucciones fijas. Se marcan para caché: se repiten en cada lote."""
     # El encargo del perfil va al final, donde pesa más, y con una regla propia
@@ -83,7 +92,7 @@ REGLAS
 6. Conserva literales los datos que importan: fórmulas, unidades, valores
    numéricos, nombres propios y referencias normativas. No inventes cifras ni
    rellenes huecos: si el PDF no lo dice, no lo pongas.
-7. Varía el tipo de diapositiva cuando el contenido lo pida: «dos_columnas»
+{REGLA_FORMULAS if cfg.ecuaciones_editables else ""}7. Varía el tipo de diapositiva cuando el contenido lo pida: «dos_columnas»
    para comparaciones o antes/después, «cita» para una definición o una idea
    que deba quedar grabada.
 7 bis. {bloques}

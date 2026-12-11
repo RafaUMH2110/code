@@ -509,11 +509,19 @@ Computer Modern, STIX…) se ofrecen también como figuras, con el tipo «ecuaci
 una con sus fracciones, sus radicales y su recuadro. Valen como figura de una página solo si no hay
 nada mejor: un esquema o una imagen de esa página siempre pasan por delante. Van como imagen
 (PNG), salvo que marques **Ecuaciones editables (usa el modelo)**, en el panel del PDF de entrada.
-Entonces el modelo lee cada fórmula que entra como figura y la escribe como ecuación de PowerPoint,
-en el mismo sitio, con su imagen de reserva para Keynote, Google Slides y LibreOffice. La casilla se
-activa al llevar las figuras (sin «dejar un hueco»). Cada fórmula leída tiene un coste pequeño. Se
-quedan como imagen las que no se lean con seguridad, las que formen parte de un esquema y las que
-hayas recortado o sustituido a mano. Si una página tiene varias, la galería las
+
+**Qué hace esa casilla en la conversión normal:**
+
+- **En el texto:** se pide al modelo que escriba cada expresión en LaTeX entre signos de dólar, y al
+  montar sale como ecuación de PowerPoint dentro de la frase. En el repaso del guion la verás como
+  `$T=0.5$`; puedes corregirla ahí. En las tablas queda como texto.
+- **En las figuras** (si las llevas): el modelo lee cada fórmula recortada del PDF y la escribe como
+  ecuación en el mismo sitio. Las que no lea con seguridad, las que formen parte de un esquema y las
+  recortadas o sustituidas a mano se quedan como imagen.
+- Keynote, Google Slides y LibreOffice enseñan la fórmula en texto o como imagen.
+- Al marcarla o desmarcarla, el guion se vuelve a pedir al modelo (no sirve el de la caché).
+
+Si una página tiene varias, la galería las
 enseña todas y se elige cuál usar. Los rectángulos invisibles que PowerPoint añade al exportar a
 PDF alrededor de los cuadros de texto no cuentan como dibujo: antes unían todo el contenido de la
 diapositiva en una sola región del 97 % de la página, que se descartaba, y por eso casi no se
@@ -1099,7 +1107,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 `MANUAL_VSCODE.md`, apartado 8.
 
 **¿Qué versión estoy ejecutando?**
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.6.1`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.7.0`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

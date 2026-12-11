@@ -177,7 +177,11 @@ def aclarar(hexadecimal: str, factor: float) -> str:
 
 def normalizar_texto(valor: Any) -> str:
     """Convierte a texto plano de una línea, sin espacios sobrantes."""
-    return re.sub(r"\s+", " ", str(valor or "")).strip()
+    texto = str(valor or "")
+    # Un «\frac» sin escapar la barra en el JSON llega como salto de página + «rac».
+    texto = texto.replace("\x0c", "\\f").replace("\x08", "\\b")
+    texto = re.sub(r"\t(?=(?:imes|heta|ext|au)\b|ext\{)", r"\\t", texto)
+    return re.sub(r"\s+", " ", texto).strip()
 
 
 def fundir(base: dict[str, Any], encima: dict[str, Any]) -> dict[str, Any]:

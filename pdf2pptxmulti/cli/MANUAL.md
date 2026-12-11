@@ -393,7 +393,8 @@ Computer Modern, STIX…) —y las de Word con MathType o el editor antiguo, que
 símbolo a símbolo con las fuentes Symbol y MT Extra, matrices incluidas— se ofrecen también como figuras, con el tipo «ecuación»: se recorta cada
 una con sus fracciones, sus radicales y su recuadro. Valen como figura de una página solo si no hay
 nada mejor: un esquema o una imagen de esa página siempre pasan por delante. Van como imagen
-(PNG), salvo con `--ecuaciones-editables` (junto a `--figuras`): entonces el modelo lee cada fórmula
+(PNG), salvo con `--ecuaciones-editables`: las expresiones del texto salen como ecuaciones de
+PowerPoint dentro de la frase y, con `--figuras`, el modelo lee además cada fórmula
 que entra como figura y la escribe como ecuación de PowerPoint, con su imagen de reserva. Las que no
 lea con seguridad y las que formen parte de un esquema siguen como imagen. Si una página tiene varias, la galería las
 enseña todas y se elige cuál usar. Los rectángulos invisibles que PowerPoint añade al exportar a
