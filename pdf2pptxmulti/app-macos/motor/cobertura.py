@@ -278,6 +278,27 @@ def _cortes_de_codigo(codigo: str, maximo: int) -> list[str]:
     return trozos
 
 
+def tamanos_de_las_partes(filas: int, primera: int, paso: int, minimo: int = 3) -> list[int]:
+    """
+    Cuántas filas de datos lleva cada diapositiva de una tabla partida.
+
+    La primera admite `primera` (los puntos de encima le quitan sitio) y las
+    demás `paso`. Si la última se quedaría con menos de `minimo` filas, se le
+    pasan filas de la anterior: tres y dos se leen mejor que cuatro y una.
+    """
+    tamanos: list[int] = []
+    resto = filas
+    capacidad = primera
+    while resto > 0:
+        tamanos.append(min(capacidad, resto))
+        resto -= tamanos[-1]
+        capacidad = paso
+    while len(tamanos) > 1 and tamanos[-1] < minimo and tamanos[-2] > minimo:
+        tamanos[-1] += 1
+        tamanos[-2] -= 1
+    return tamanos
+
+
 def partir_codigo_y_tablas(diapositivas: Sequence[Diapositiva]) -> list[Diapositiva]:
     """Reparte en varias diapositivas los listados y las tablas que no caben en una."""
     resultado: list[Diapositiva] = []
@@ -288,7 +309,9 @@ def partir_codigo_y_tablas(diapositivas: Sequence[Diapositiva]) -> list[Diaposit
             paso = TABLA_FILAS_POR_DIAPOSITIVA - 1
             # El subtítulo y los puntos van encima de la primera parte y le quitan sitio.
             primera = max(3, paso - 2 * len(d.puntos) - bool(d.subtitulo))
-            cortes = [1, *range(1 + primera, len(d.tabla), paso), len(d.tabla)]
+            cortes = [1]
+            for tamano in tamanos_de_las_partes(len(d.tabla) - 1, primera, paso):
+                cortes.append(cortes[-1] + tamano)
             tablas = [[d.tabla[0], *d.tabla[a:b]] for a, b in zip(cortes, cortes[1:], strict=False) if a < b]
         # Código y tabla juntos no caben: cada cosa en la suya.
         piezas: list[tuple[str, list[list[str]]]] = [(c, []) for c in codigos] + [("", x) for x in tablas]
