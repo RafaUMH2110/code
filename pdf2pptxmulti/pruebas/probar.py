@@ -4259,7 +4259,8 @@ def prueba_fase_uno() -> None:
         figuras_fuera = next((x for x in fuera if x.startswith("Figuras")), "")
         comprobar(figuras_fuera.startswith("Figuras: 4 "), f"las ecuaciones no cuentan como figuras perdidas ({figuras_fuera!r})")
         tablas_fuera = next((x for x in fuera if x.startswith("Tablas")), "")
-        comprobar(tablas_fuera.startswith("Tablas: 2 ") and "pág. 4" in tablas_fuera, f"ni el índice como tabla perdida ({tablas_fuera!r})")
+        # El número de tablas de la p. 4 depende de la versión de PyMuPDF; lo que importa es la p. 1.
+        comprobar("pág. 4" in tablas_fuera and not re.search(r"pág\. (?:\d+, )*1\b", tablas_fuera), f"ni el índice como tabla perdida ({tablas_fuera!r})")
 
     import referencia
 
