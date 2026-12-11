@@ -275,7 +275,11 @@ Y cuatro casillas:
 - **Llevar las figuras del PDF a las diapositivas** — busca esquemas, gráficas,
   tablas y fotos en la página de origen de cada diapositiva y lleva la mejor.
   Descarta logotipos, cabeceras y párrafos enmarcados, y no repite la misma
-  figura dos veces. Si el modelo pide varias de la misma página para una
+  figura dos veces. Una franja de título con logotipo no es figura; un par de
+  gráficas con un mismo pie (la versión en PNG y la vectorial) se lleva como una
+  sola; el recorte deja un pequeño margen para no cortar flechas ni etiquetas; y
+  el pie no entra en la imagen: si el pie es el título de la diapositiva, se usa
+  sin «Figura N.» y sin pasar de una frase. Si el modelo pide varias de la misma página para una
   diapositiva (por ejemplo «antes y después»), llevan hasta **tres** figuras,
   colocadas en fila o en columna según la forma del hueco, sin pisarse; en el
   JSON del guion van en `figuras_extra`.
@@ -1144,7 +1148,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 
 ### 16.12 ¿Qué versión estoy ejecutando?
 
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.9.0`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.9.1`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.

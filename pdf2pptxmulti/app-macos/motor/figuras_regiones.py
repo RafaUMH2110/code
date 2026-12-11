@@ -495,14 +495,18 @@ def _cajas_de_fraccion(pagina: Any) -> list[Caja]:
 
 def _es_banda_de_rotulo(region: Caja, dentro: Sequence[tuple[Caja, str]], palabras: Sequence[Caja]) -> bool:
     """
-    El fondo de color de un título: franjas y rayas de lado a lado con dos o tres renglones.
+    El fondo de color de un título: una franja de lado a lado con uno o dos renglones.
 
-    Con tantos rectángulos parece una tabla; lo que la distingue es que no hay
-    columnas: ningún renglón tiene dos textos separados.
+    Un logotipo pequeño pegado a la franja no la convierte en figura. Con
+    columnas (una tabla, un esquema con rótulos) hay huecos grandes entre
+    palabras de un mismo renglón, y eso lo distingue.
     """
-    ancho = region[2] - region[0]
-    if not dentro or any(tipo != "vectorial" or c[2] - c[0] < ancho * 0.95 for c, tipo in dentro):
+    ancho, alto = region[2] - region[0], region[3] - region[1]
+    franjas = [c for c, t in dentro if t == "vectorial" and c[2] - c[0] >= ancho * 0.7 and (c[3] - c[1] <= alto * 0.9 or c[3] - c[1] <= 80)]
+    if not franjas:
         return False
+    if any(t == "imagen" and _area(c) > _area(region) * 0.25 for c, t in dentro):
+        return False  # una imagen grande dentro es una figura, no un fondo
     renglones: list[list[Caja]] = []
     for caja in sorted((c for c in palabras if _solapan(region, c) > 0), key=lambda c: c[1] + c[3]):
         if renglones and (caja[1] + caja[3]) / 2 < renglones[-1][-1][3]:
@@ -623,9 +627,14 @@ def _candidatas_de_ecuacion(
     for base in _cajas_de_ecuacion(pagina):
         region = (base[0] - 6.0, base[1] - 4.0, base[2] + 6.0, base[3] + 4.0)
         # Barras de fracción, radicales, corchetes y el recuadro que la rodea.
-        for caja, tipo in trozos:
-            if tipo == "vectorial" and _area(caja) < area_pagina * 0.2 and _solapan(region, caja) > 0:
-                region = _union(region, caja)
+        cambio = True
+        while cambio:  # una pasada puede ampliar la región y tocar trozos que antes no tocaba
+            cambio = False
+            for caja, tipo in trozos:
+                if tipo == "vectorial" and _area(caja) < area_pagina * 0.2 and _solapan(region, caja) > 0:
+                    nueva = _union(region, caja)
+                    cambio = cambio or nueva != region
+                    region = nueva
         ancho, alto = region[2] - region[0], region[3] - region[1]
         if ancho < 40.0 or alto < 12.0 or _area(region) > area_pagina * 0.4:
             continue
@@ -672,6 +681,53 @@ def _con_sus_etiquetas(region: Caja, bloques: Sequence[tuple[Caja, str]], area_o
             break
         region = crecida
     return region
+
+
+def _son_mitades_de_par(una: Caja, otra: Caja, rotulo: str, rotulo_otra: str) -> bool:
+    """
+    ¿Son las dos mitades de un par de figuras (la PNG y la vectorial de la misma gráfica)?
+
+    Comparten pie, están a la misma altura y se pisan poco por los lados.
+    """
+    if not rotulo or rotulo != rotulo_otra:
+        return False
+    alto_comun = min(una[3], otra[3]) - max(una[1], otra[1])
+    if alto_comun <= 0.5 * min(una[3] - una[1], otra[3] - otra[1]):
+        return False
+    pisada = min(una[2], otra[2]) - max(una[0], otra[0])
+    return pisada <= 0.4 * min(una[2] - una[0], otra[2] - otra[0])
+
+
+def _unir_solapadas(candidatas: list[tuple[Caja, str, str]]) -> list[tuple[Caja, str, str]]:
+    """
+    Une las regiones que se pisan: dos mitades de un mismo par de figuras son una sola.
+
+    Si no se uniesen, cada recorte cortaría al otro. Se exige que la parte común
+    sea una porción grande de la más pequeña, para no juntar figuras vecinas.
+    """
+    resultado: list[tuple[Caja, str, str]] = []
+    for region, tipo, rotulo in candidatas:
+        for i, (ya, tipo_ya, rotulo_ya) in enumerate(resultado):
+            if _son_mitades_de_par(region, ya, rotulo, rotulo_ya) or _solapan(region, ya) > 0.25 * min(
+                _area(region), _area(ya)
+            ):
+                tipo_union = tipo if tipo == tipo_ya else "mixta"
+                resultado[i] = (_union(region, ya), tipo_union, rotulo_ya or rotulo)
+                break
+        else:
+            resultado.append((region, tipo, rotulo))
+    return resultado
+
+
+def titulo_de_rotulo(rotulo: str) -> str:
+    """
+    El texto de un pie como título de diapositiva: sin «Figura 2.», y hasta la primera frase.
+
+    «Figura 2. La misma gráfica en dos formatos, lado a lado.» → «La misma gráfica en dos formatos, lado a lado».
+    """
+    sin_prefijo = re.sub(r"^\s*(fig(?:\.|ura)?|tabla|cuadro|esquema|gr[áa]fic[ao]|imagen|diagrama)\s*\d*\s*[.:–-]?\s*", "", " ".join(rotulo.split()), flags=re.IGNORECASE)
+    frase = re.split(r"(?<=[a-záéíóúñ)\]])\.(?=\s|$)", sin_prefijo, maxsplit=1)[0]
+    return frase.strip(" .:")[:70]
 
 
 def _candidatas(pagina: Any, con_ecuaciones: bool = True) -> list[tuple[Caja, str, str]]:
@@ -759,11 +815,10 @@ def _candidatas(pagina: Any, con_ecuaciones: bool = True) -> list[tuple[Caja, st
             horizontal = _solapan((region[0], caja[1], region[2], caja[3]), caja) > 0
             if (debajo or encima) and horizontal and PATRON_ROTULO.match(texto):
                 rotulo = " ".join(texto.split())[:160]
-                if debajo:  # el rótulo forma parte de la figura: se incluye
-                    region = _union(region, caja)
                 break
 
         candidatas.append((region, tipo, rotulo))
+    candidatas = _unir_solapadas(candidatas)
     if con_ecuaciones:
         # Una ecuación no es mobiliario ni un esquema: va aparte, con menos
         # puntuación, para que un diagrama de la misma página gane siempre.
