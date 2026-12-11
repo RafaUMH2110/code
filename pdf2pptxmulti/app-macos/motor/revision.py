@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import re
 from typing import Final
-from typing import Mapping
-from typing import Sequence
+from collections.abc import Mapping
+from collections.abc import Sequence
 
 from .cobertura import (
     _lineas_utiles,

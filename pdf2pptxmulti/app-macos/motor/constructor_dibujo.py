@@ -6,7 +6,8 @@ Módulo `constructor_dibujo` del motor de PDF2PPTXMulti: primitivas de dibujo y 
 from __future__ import annotations
 
 import math
-from typing import Any, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 from .configuracion import (
     log,

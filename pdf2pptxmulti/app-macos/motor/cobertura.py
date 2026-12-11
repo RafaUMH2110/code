@@ -8,7 +8,7 @@ import re
 from dataclasses import replace
 from typing import Any
 from typing import Final
-from typing import Sequence
+from collections.abc import Sequence
 
 from .configuracion import (
     CODIGO_LINEAS_POR_DIAPOSITIVA,

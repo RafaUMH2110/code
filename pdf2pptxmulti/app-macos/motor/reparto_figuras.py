@@ -8,7 +8,7 @@ import logging
 import re
 import unicodedata
 from pathlib import Path
-from typing import Sequence
+from collections.abc import Sequence
 
 from .configuracion import (
     MAX_FIGURAS_POR_DIAPOSITIVA,
@@ -37,8 +37,7 @@ from .figuras_regiones import (
 log = logging.getLogger(__name__)
 
 _SIN_PESO = frozenset(
-    "para como entre donde sobre desde cuando tiene tienen esta este estos estas esto misma mismo "
-    "figura tabla pero porque cada solo mas muy tambien puede pueden segun otra otro".split()
+    ["para", "como", "entre", "donde", "sobre", "desde", "cuando", "tiene", "tienen", "esta", "este", "estos", "estas", "esto", "misma", "mismo", "figura", "tabla", "pero", "porque", "cada", "solo", "mas", "muy", "tambien", "puede", "pueden", "segun", "otra", "otro"]
 )
 
 

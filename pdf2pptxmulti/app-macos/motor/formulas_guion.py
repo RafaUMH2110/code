@@ -16,9 +16,9 @@ from collections import Counter
 from dataclasses import replace
 from functools import partial
 from typing import Any
-from typing import Callable
+from collections.abc import Callable
 from typing import Final
-from typing import Iterator
+from collections.abc import Iterator
 
 from . import cliente as _cliente
 from .cache import (

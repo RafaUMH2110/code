@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from typing import Sequence
+from collections.abc import Sequence
 
 from . import perfiles as _perfiles
 from .configuracion import (

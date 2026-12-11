@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from typing import Any
 from typing import Final
-from typing import Sequence
+from collections.abc import Sequence
 
 from . import cliente as _cliente
 from . import redaccion as _redaccion

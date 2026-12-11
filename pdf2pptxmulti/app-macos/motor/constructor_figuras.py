@@ -6,7 +6,8 @@ en una diapositiva (imagen, SVG o hueco).
 from __future__ import annotations
 
 import io
-from typing import Any, NamedTuple, Sequence
+from typing import Any, NamedTuple
+from collections.abc import Sequence
 
 from . import cliente as _cliente
 from .configuracion import (

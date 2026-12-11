@@ -7,7 +7,7 @@ from __future__ import annotations
 import io
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from collections.abc import Sequence
 
 from .terceros import (  # noqa: F401
     PdfReader,
@@ -183,7 +183,6 @@ def analizar_pdf(ruta: Path, contrasena: str | None = None) -> InfoPdf:
         titulo = normalizar_texto(str(getattr(lector.metadata, "title", None) or ""))
     except Exception:  # noqa: BLE001 - metadatos corruptos
         log.debug("Se ignora un fallo (metadatos corruptos)", exc_info=True)
-        pass
     return InfoPdf(
         ruta=ruta,
         paginas=total,

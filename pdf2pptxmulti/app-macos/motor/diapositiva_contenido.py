@@ -5,7 +5,7 @@ Módulo `diapositiva_contenido` del motor de PDF2PPTXMulti: diapositiva de conte
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 from .constructor_figuras import FigurasMixin, disposicion_de_figuras
 from .datos import (

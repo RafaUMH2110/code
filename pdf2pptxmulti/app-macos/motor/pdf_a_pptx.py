@@ -39,10 +39,10 @@ from datetime import date
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Callable
+from collections.abc import Callable
 from typing import Final
-from typing import Iterable
-from typing import Sequence
+from collections.abc import Iterable
+from collections.abc import Sequence
 from typing import cast
 from .terceros import (
     Emu,
