@@ -9,5 +9,5 @@ Para el modelo son la carpeta **`docs/`** (solo lectura): puede abrirlos con la 
 
 Ahora hay dos documentos:
 
-- `PDF2PPTX_posibles_mejoras.md`: lo pendiente en PDF2PPTXGraph y PDF2PPTXMulti (11-12-2026).
+- `PDF2PPTX_posibles_mejoras.md`: lo pendiente en PDF2PPTXMulti (11-12-2026).
 - `PDF2PPTXGraph_analisis_de_mejoras.md`: el análisis anterior (5-12-2026), con parte ya hecha.

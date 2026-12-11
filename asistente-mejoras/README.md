@@ -1,6 +1,6 @@
 # asistente-mejoras
 
-Programa de terminal, pensado para ejecutarse desde VS Code, que **lee el código de otro proyecto** (por defecto PDF2PPTXGraph, la segunda carpeta de su workspace), **analiza un documento de mejoras** y **propone y aplica modificaciones** con la API de Anthropic. Es el mismo en macOS, Windows y Linux.
+Programa de terminal, pensado para ejecutarse desde VS Code, que **lee el código de otro proyecto** (por defecto PDF2PPTXMulti, la segunda carpeta de su workspace), **analiza un documento de mejoras** y **propone y aplica modificaciones** con la API de Anthropic. Es el mismo en macOS, Windows y Linux.
 
 - **Diálogo y salidas en la terminal:** respuesta del modelo en directo, diffs en color y preguntas de confirmación.
 - **Modelo configurable:** nombre, `max_tokens` y esfuerzo, en `asistente.toml`, por argumentos o en caliente (`/modelo`, `/tokens`, `/esfuerzo`).
