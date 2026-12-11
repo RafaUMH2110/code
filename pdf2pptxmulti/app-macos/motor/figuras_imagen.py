@@ -48,11 +48,11 @@ def _pillow() -> Any:
         return None
 
 
-def _rasterizar(pagina: Any, region: Caja, dpi: int) -> bytes | None:
+def _rasterizar(pagina: Any, region: Caja, dpi: int, margen: float = 4.0) -> bytes | None:
     """Dibuja la región tal como se ve (vectorial incluido) y la devuelve en PNG."""
     try:
-        # Un margen de 4 puntos: el recorte exacto corta los bordes de las flechas y las etiquetas pegadas.
-        margen = 4.0
+        # Un margen: el recorte exacto corta los bordes de las flechas y las etiquetas pegadas.
+        # Las ecuaciones ya llevan el suyo, medido para no tocar las líneas vecinas (margen = 0).
         pagina_caja = tuple(pagina.rect)
         recorte = (
             max(pagina_caja[0], region[0] - margen), max(pagina_caja[1], region[1] - margen),

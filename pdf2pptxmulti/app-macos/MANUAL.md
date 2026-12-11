@@ -284,6 +284,8 @@ Y cuatro casillas:
   las figuras que el modelo no ha asignado a ninguna diapositiva van a la libre de su
   página con la que más palabras comparten (el pie y el texto del propio dibujo,
   como los títulos de ejes y las leyendas), y solo si no hay afinidad, por orden;
+  los recortes de ecuación llevan la fórmula entera (sumatorios con sus límites, integrales)
+  y nada de las frases de al lado;
   el pie no entra en la imagen: si el pie es el título de la diapositiva, se usa
   sin «Figura N.» y sin pasar de una frase. Si el modelo pide varias de la misma página para una
   diapositiva (por ejemplo «antes y después»), llevan hasta **tres** figuras,
@@ -1157,7 +1159,7 @@ Si quieres que se abra con doble clic, hace falta cuenta de desarrollador; está
 
 ### 16.12 ¿Qué versión estoy ejecutando?
 
-La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.2`.
+La primera línea del registro, al empezar cada conversión: `PDF2PPTXMulti 1.10.3`.
 Si has reconstruido la app y ahí sigue saliendo la versión de antes, estás
 abriendo otra copia —normalmente la de `~/Applications`— y no la que acabas de
 construir.
