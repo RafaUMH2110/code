@@ -858,6 +858,115 @@ def _rotulo_cercano(region: Caja, bloques: Sequence[tuple[Caja, str]]) -> str:
     return ""
 
 
+def _palabras_de(pagina: Any) -> list[Caja]:
+    """Cajas de las palabras de la página (vacío si no tiene texto extraíble)."""
+    try:
+        return [cast(Caja, tuple(float(v) for v in p[:4])) for p in pagina.get_text("words")]
+    except Exception as exc:  # noqa: BLE001 - página sin texto extraíble
+        log.debug("Sin palabras en una página: %s", exc, exc_info=True)
+        return []
+
+
+def _tamano_admisible(region: Caja, area_pagina: float, rotulada: bool) -> bool:
+    """¿Tienen la región un área, un lado y una proporción de figura?"""
+    area = _area(region)
+    ancho, alto = region[2] - region[0], region[3] - region[1]
+    # Un esquema pequeño pero con su «Figura N» pegado es una figura de verdad (un lazo de
+    # realimentación de una línea de alto): para eso se admite más pequeño.
+    area_minima = FIGURA_AREA_MINIMA_ROTULADA if rotulada else FIGURA_AREA_MINIMA
+    lado_minimo = FIGURA_LADO_MINIMO_ROTULADA_PT if rotulada else FIGURA_LADO_MINIMO_PT
+    if area < area_pagina * area_minima or area > area_pagina * FIGURA_AREA_MAXIMA:
+        return False
+    if min(ancho, alto) < lado_minimo:
+        return False
+    proporcion = alto / ancho if ancho else 0.0
+    return FIGURA_PROPORCION[0] <= proporcion <= FIGURA_PROPORCION[1]
+
+
+def _tope_de_texto(vectoriales: int, rasteres: int, rotulada: bool) -> float:
+    """
+    Cuánto de la región puede ser texto. Depende de lo que haya dibujado: una tabla
+    es casi todo texto y aun así es una figura, pero un párrafo dentro de un marco
+    no lo es. Lo que los distingue es el número de trazos: una rejilla lleva unos
+    cuantos; un recuadro, cuatro.
+    """
+    if vectoriales >= 5:
+        tope = 1.30  # tabla o esquema rotulado: el texto vive dentro
+    elif rasteres:
+        tope = 0.60  # imagen con su pie o sus etiquetas
+    else:
+        tope = 0.30  # cuatro trazos y mucho texto: un párrafo enmarcado
+    if rotulada:
+        tope = max(tope, 0.60)  # un esquema con su «Figura N» tiene las etiquetas dentro
+    return tope
+
+
+def _candidata_de_region(
+    region: Caja,
+    trozos: list[tuple[Caja, str]],
+    bloques: list[tuple[Caja, str]],
+    palabras: list[Caja],
+    area_pagina: float,
+    cabecera: Caja,
+    pie: Caja,
+) -> tuple[Caja, str, str] | None:
+    """La candidata (caja, tipo, rótulo) de una región de trazos, o None si no es una figura."""
+    area = _area(region)
+    rotulada = _rotulo_cercano(region, bloques) != ""
+    if not _tamano_admisible(region, area_pagina, rotulada):
+        return None
+    # Lo que vive casi entero en la cabecera o en el pie es membrete.
+    if (_solapan(region, cabecera) + _solapan(region, pie)) > area * 0.7:
+        return None
+    # Una raya no tiene área, así que se mira por su centro y no por el solape.
+    dentro = [
+        (caja, tipo) for caja, tipo in trozos
+        if region[0] - 1 <= (caja[0] + caja[2]) / 2 <= region[2] + 1
+        and region[1] - 1 <= (caja[1] + caja[3]) / 2 <= region[3] + 1
+    ]
+    if _es_banda_de_rotulo(region, dentro, palabras):
+        return None
+    dentro = [(caja, tipo) for caja, tipo in trozos if _solapan(region, caja) > 0]
+    vectoriales = sum(1 for _, tipo in dentro if tipo == "vectorial")
+    cubierto = sum(_solapan(region, caja) for caja, _ in bloques)
+    if cubierto > area * _tope_de_texto(vectoriales, len(dentro) - vectoriales, rotulada):
+        return None
+
+    tipos = {tipo for _, tipo in dentro}
+    tipo = "mixta" if len(tipos) > 1 else next(iter(tipos), "imagen")
+
+    # Las etiquetas de un esquema («Nivel de Usuario», «Llamadas del
+    # Sistema») son bloques de texto, no trazos, así que quedan fuera de la
+    # región y el recorte las parte por la mitad. Se absorben: las que toca
+    # la región y las que están pegadas a su lado, a la misma altura.
+    region = _con_sus_etiquetas(region, bloques, area)
+    # El rótulo («Figura 3: …») se busca justo debajo, y si no, encima.
+    return region, tipo, _rotulo_cercano(region, bloques)
+
+
+def _anadir_ecuaciones(
+    candidatas: list[tuple[Caja, str, str]],
+    pagina: Any,
+    trozos: list[tuple[Caja, str]],
+    cabecera: Caja,
+    pie: Caja,
+) -> None:
+    """
+    Añade las ecuaciones a las candidatas. Una ecuación no es mobiliario ni un
+    esquema: va aparte, con menos puntuación, para que un diagrama de la misma
+    página gane siempre.
+    """
+    for region, tipo, rotulo in _candidatas_de_ecuacion(pagina, trozos, cabecera, pie):
+        for i, (ya, tipo_ya, rotulo_ya) in enumerate(candidatas):
+            if _solapan(region, ya) > _area(region) * 0.3:
+                # La fórmula es parte de ese esquema (sus resultados, sus
+                # etiquetas): se incorpora, no se ofrece aparte.
+                candidatas[i] = (_union(ya, region), tipo_ya, rotulo_ya)
+                break
+        else:
+            candidatas.append((region, tipo, rotulo))
+
+
 def _candidatas(pagina: Any, con_ecuaciones: bool = True) -> list[tuple[Caja, str, str]]:
     """
     Regiones de la página que pueden ser una figura: (caja, tipo, rótulo).
@@ -879,86 +988,16 @@ def _candidatas(pagina: Any, con_ecuaciones: bool = True) -> list[tuple[Caja, st
     if not trozos and not con_ecuaciones:
         return []
     bloques = _bloques_de_texto(pagina)
+    palabras = _palabras_de(pagina)
 
     candidatas: list[tuple[Caja, str, str]] = []
-    try:
-        palabras = [cast(Caja, tuple(float(v) for v in p[:4])) for p in pagina.get_text("words")]
-    except Exception as exc:  # noqa: BLE001 - página sin texto extraíble
-        log.debug("Sin palabras en una página: %s", exc, exc_info=True)
-        palabras = []
     for region in _fusionar([caja for caja, _ in trozos], holgura=12.0):
-        area = _area(region)
-        ancho, alto = region[2] - region[0], region[3] - region[1]
-        # Un esquema pequeño pero con su «Figura N» pegado es una figura de verdad (un lazo de
-        # realimentación de una línea de alto): para eso se admite más pequeño.
-        rotulada = _rotulo_cercano(region, bloques) != ""
-        area_minima = FIGURA_AREA_MINIMA_ROTULADA if rotulada else FIGURA_AREA_MINIMA
-        lado_minimo = FIGURA_LADO_MINIMO_ROTULADA_PT if rotulada else FIGURA_LADO_MINIMO_PT
-        if area < area_pagina * area_minima or area > area_pagina * FIGURA_AREA_MAXIMA:
-            continue
-        if min(ancho, alto) < lado_minimo:
-            continue
-        proporcion = alto / ancho if ancho else 0.0
-        if not FIGURA_PROPORCION[0] <= proporcion <= FIGURA_PROPORCION[1]:
-            continue
-        # Lo que vive casi entero en la cabecera o en el pie es membrete.
-        if (_solapan(region, cabecera) + _solapan(region, pie)) > area * 0.7:
-            continue
-        # Una raya no tiene área, así que se mira por su centro y no por el solape.
-        dentro = [
-            (caja, tipo) for caja, tipo in trozos
-            if region[0] - 1 <= (caja[0] + caja[2]) / 2 <= region[2] + 1
-            and region[1] - 1 <= (caja[1] + caja[3]) / 2 <= region[3] + 1
-        ]
-        if _es_banda_de_rotulo(region, dentro, palabras):
-            continue
-        dentro = [(caja, tipo) for caja, tipo in trozos if _solapan(region, caja) > 0]
-        vectoriales = sum(1 for _, tipo in dentro if tipo == "vectorial")
-        rasteres = len(dentro) - vectoriales
-
-        # Cuánto de la región es texto. Cuánto se admite depende de lo que
-        # haya dibujado: una tabla es casi todo texto y aun así es una figura
-        # que merece ir a la diapositiva, pero un párrafo dentro de un marco
-        # no lo es. Lo que los distingue es el número de trazos: una rejilla
-        # lleva unos cuantos; un recuadro, cuatro.
-        cubierto = sum(_solapan(region, caja) for caja, _ in bloques)
-        if vectoriales >= 5:
-            tope = 1.30  # tabla o esquema rotulado: el texto vive dentro
-        elif rasteres:
-            tope = 0.60  # imagen con su pie o sus etiquetas
-        else:
-            tope = 0.30  # cuatro trazos y mucho texto: un párrafo enmarcado
-        if rotulada:
-            tope = max(tope, 0.60)  # un esquema con su «Figura N» tiene las etiquetas dentro
-        if cubierto > area * tope:
-            continue
-
-        tipos = {tipo for _, tipo in dentro}
-        tipo = "mixta" if len(tipos) > 1 else next(iter(tipos), "imagen")
-
-        # Las etiquetas de un esquema («Nivel de Usuario», «Llamadas del
-        # Sistema») son bloques de texto, no trazos, así que quedan fuera de la
-        # región y el recorte las parte por la mitad. Se absorben: las que toca
-        # la región y las que están pegadas a su lado, a la misma altura.
-        region = _con_sus_etiquetas(region, bloques, area)
-
-        # El rótulo («Figura 3: …») se busca justo debajo, y si no, encima.
-        rotulo = _rotulo_cercano(region, bloques)
-
-        candidatas.append((region, tipo, rotulo))
+        candidata = _candidata_de_region(region, trozos, bloques, palabras, area_pagina, cabecera, pie)
+        if candidata is not None:
+            candidatas.append(candidata)
     candidatas = _unir_solapadas(candidatas)
     if con_ecuaciones:
-        # Una ecuación no es mobiliario ni un esquema: va aparte, con menos
-        # puntuación, para que un diagrama de la misma página gane siempre.
-        for region, tipo, rotulo in _candidatas_de_ecuacion(pagina, trozos, cabecera, pie):
-            for i, (ya, tipo_ya, rotulo_ya) in enumerate(candidatas):
-                if _solapan(region, ya) > _area(region) * 0.3:
-                    # La fórmula es parte de ese esquema (sus resultados, sus
-                    # etiquetas): se incorpora, no se ofrece aparte.
-                    candidatas[i] = (_union(ya, region), tipo_ya, rotulo_ya)
-                    break
-            else:
-                candidatas.append((region, tipo, rotulo))
+        _anadir_ecuaciones(candidatas, pagina, trozos, cabecera, pie)
     return candidatas
 
 
