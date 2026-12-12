@@ -123,10 +123,37 @@ class ConstructorPptx(PortadaMixin, SeccionMixin, ContenidoMixin, ColumnasMixin,
         if self.cfg.indice:
             self.indice(guion.indice)
 
-        orden_seccion = 0
         # Miniaturas de las figuras ya colocadas: si dos diapositivas salen de la
         # misma página, la segunda recibe la siguiente figura, no la misma.
         usadas: set[tuple[int, bytes]] = set()
+        planes = self._planificar_figuras(guion, usadas)
+        self._sin_formulas_repetidas(planes)
+        self._montar_diapositivas(planes)
+
+        if self.cfg.cierre:
+            self.cierre(guion.cierre_titulo, guion.cierre_puntos)
+
+        self._convertir_ecuaciones()
+        self._limpiar_marcadores(self.presentacion)
+        self._ecuaciones_del_texto()
+        self.fuera = informar_de_lo_que_falta(guion.diapositivas, self.cfg, usadas)
+        self._informar_de_figuras(usadas)
+
+    def _pide_figuras_del_pdf(self, diapositiva: Diapositiva) -> bool:
+        """¿Debe buscarse una figura del PDF para esta diapositiva?"""
+        return bool(
+            self.cfg.figuras
+            and self.cfg.pdf
+            and diapositiva.pagina
+            and not diapositiva.sin_figura
+            and diapositiva.tipo == "contenido"
+            and not (diapositiva.codigo or diapositiva.tabla)
+        )
+
+    def _planificar_figuras(
+        self, guion: Guion, usadas: set[tuple[int, bytes]]
+    ) -> list[tuple[Diapositiva, bytes | None, list[bytes]]]:
+        """Elige la figura (y las extra) de cada diapositiva antes de montar ninguna."""
         repartos = Counter(d.pagina for d in guion.diapositivas if pide_figura(d))
         asignadas: dict[int, set[int]] = {}
         for d in guion.diapositivas:
@@ -134,52 +161,67 @@ class ConstructorPptx(PortadaMixin, SeccionMixin, ContenidoMixin, ColumnasMixin,
                 if huella:
                     asignadas.setdefault(d.pagina, set()).add(huella)
         planes: list[tuple[Diapositiva, bytes | None, list[bytes]]] = []
+        pdf = self.cfg.pdf
         for diapositiva in guion.diapositivas:
             figura = None
             mas_figuras: list[bytes] = []
-            if (
-                self.cfg.figuras
-                and self.cfg.pdf
-                and diapositiva.pagina
-                and not diapositiva.sin_figura
-                and diapositiva.tipo == "contenido"
-                and not (diapositiva.codigo or diapositiva.tabla)
-            ):
-                figura = imagen_de_pagina(
-                    self.cfg.pdf,
-                    diapositiva.pagina,
-                    self.cfg.contrasena,
-                    usadas,
-                    # La que otra diapositiva tiene asignada no se reparte.
-                    self.cfg.figuras_excluidas
-                    | (set() if diapositiva.figura else asignadas.get(diapositiva.pagina, set())),
-                    diapositiva.figura or self.cfg.figuras_elegidas.get(diapositiva.pagina),
-                    diapositiva.figura_propia
-                    or self.cfg.figuras_propias.get(diapositiva.pagina, ""),
-                    diapositiva.recorte,
-                    vectorial=self.cfg.figuras_vectoriales and not self.cfg.figuras_hueco,
-                    reparto=repartos[diapositiva.pagina],
-                )
-                mas_figuras = [
-                    extra
-                    for huella in diapositiva.figuras_extra[:MAX_FIGURAS_POR_DIAPOSITIVA - 1]
-                    if figura
-                    and (
-                        extra := imagen_de_pagina(
-                            self.cfg.pdf,
-                            diapositiva.pagina,
-                            self.cfg.contrasena,
-                            usadas,
-                            self.cfg.figuras_excluidas,
-                            huella,
-                            vectorial=False,
-                            reparto=1,
-                        )
-                    )
-                ]
+            if pdf is not None and self._pide_figuras_del_pdf(diapositiva):
+                figura = self._figura_de(pdf, diapositiva, usadas, repartos, asignadas)
+                mas_figuras = self._figuras_extra_de(pdf, diapositiva, figura, usadas)
             planes.append((diapositiva, figura, mas_figuras))
+        return planes
 
-        self._sin_formulas_repetidas(planes)
+    def _figura_de(
+        self,
+        pdf: Path,
+        diapositiva: Diapositiva,
+        usadas: set[tuple[int, bytes]],
+        repartos: Counter[int],
+        asignadas: dict[int, set[int]],
+    ) -> bytes | None:
+        """La figura principal de la diapositiva."""
+        return imagen_de_pagina(
+            pdf,
+            diapositiva.pagina,
+            self.cfg.contrasena,
+            usadas,
+            # La que otra diapositiva tiene asignada no se reparte.
+            self.cfg.figuras_excluidas
+            | (set() if diapositiva.figura else asignadas.get(diapositiva.pagina, set())),
+            diapositiva.figura or self.cfg.figuras_elegidas.get(diapositiva.pagina),
+            diapositiva.figura_propia or self.cfg.figuras_propias.get(diapositiva.pagina, ""),
+            diapositiva.recorte,
+            vectorial=self.cfg.figuras_vectoriales and not self.cfg.figuras_hueco,
+            reparto=repartos[diapositiva.pagina],
+        )
+
+    def _figuras_extra_de(
+        self, pdf: Path, diapositiva: Diapositiva, figura: bytes | None, usadas: set[tuple[int, bytes]]
+    ) -> list[bytes]:
+        """Las figuras adicionales de la diapositiva (solo si tiene la principal)."""
+        if not figura:
+            return []
+        extras: list[bytes] = []
+        for huella in diapositiva.figuras_extra[:MAX_FIGURAS_POR_DIAPOSITIVA - 1]:
+            extra = imagen_de_pagina(
+                pdf,
+                diapositiva.pagina,
+                self.cfg.contrasena,
+                usadas,
+                self.cfg.figuras_excluidas,
+                huella,
+                vectorial=False,
+                reparto=1,
+            )
+            if extra:
+                extras.append(extra)
+        return extras
+
+    def _montar_diapositivas(
+        self, planes: list[tuple[Diapositiva, bytes | None, list[bytes]]]
+    ) -> None:
+        """Dibuja cada diapositiva según su tipo."""
+        orden_seccion = 0
         for diapositiva, figura, mas_figuras in planes:
             if diapositiva.tipo == "seccion":
                 orden_seccion += 1
@@ -191,32 +233,32 @@ class ConstructorPptx(PortadaMixin, SeccionMixin, ContenidoMixin, ColumnasMixin,
             else:
                 self.contenido(diapositiva, figura, mas_figuras)
 
-        if self.cfg.cierre:
-            self.cierre(guion.cierre_titulo, guion.cierre_puntos)
+    def _ecuaciones_del_texto(self) -> None:
+        """Convierte en ecuaciones editables las fórmulas que van dentro del texto."""
+        if not self.cfg.ecuaciones_editables:
+            return
+        letra_codigo = str(self.p.datos.get("tipografia", {}).get("codigo") or FUENTE_CODIGO)
+        en_texto = ecuaciones_en_el_texto(self.presentacion, letra_codigo)
+        if en_texto:
+            self.ecuaciones += en_texto
+            log.info("∑ Ecuaciones editables dentro del texto: %d", en_texto)
 
-        self._convertir_ecuaciones()
-        self._limpiar_marcadores(self.presentacion)
-        if self.cfg.ecuaciones_editables:
-            letra_codigo = str(self.p.datos.get("tipografia", {}).get("codigo") or FUENTE_CODIGO)
-            en_texto = ecuaciones_en_el_texto(self.presentacion, letra_codigo)
-            if en_texto:
-                self.ecuaciones += en_texto
-                log.info("∑ Ecuaciones editables dentro del texto: %d", en_texto)
-        self.fuera = informar_de_lo_que_falta(guion.diapositivas, self.cfg, usadas)
-
-        if self.cfg.figuras:
-            que = "hueco(s) de figura" if self.cfg.figuras_hueco else "figura(s) del PDF"
-            if self.figuras_puestas:
-                vectoriales = f" ({self.figuras_svg} también como SVG)" if self.figuras_svg else ""
-                log.info("   %d %s en las diapositivas%s", self.figuras_puestas, que, vectoriales)
-            elif usadas:
-                log.info(
-                    "   Se han encontrado %d figura(s), pero ninguna diapositiva de contenido "
-                    "venía de esas páginas",
-                    len(usadas),
-                )
-            else:
-                log.info("   Sin figuras aprovechables en las páginas de origen")
+    def _informar_de_figuras(self, usadas: set[tuple[int, bytes]]) -> None:
+        """Deja en el registro cuántas figuras han entrado."""
+        if not self.cfg.figuras:
+            return
+        que = "hueco(s) de figura" if self.cfg.figuras_hueco else "figura(s) del PDF"
+        if self.figuras_puestas:
+            vectoriales = f" ({self.figuras_svg} también como SVG)" if self.figuras_svg else ""
+            log.info("   %d %s en las diapositivas%s", self.figuras_puestas, que, vectoriales)
+        elif usadas:
+            log.info(
+                "   Se han encontrado %d figura(s), pero ninguna diapositiva de contenido "
+                "venía de esas páginas",
+                len(usadas),
+            )
+        else:
+            log.info("   Sin figuras aprovechables en las páginas de origen")
 
     def _aplicar_idioma(self) -> int:
         """
