@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 from typing import Final
 from collections.abc import Sequence
@@ -36,6 +37,7 @@ from .figuras_imagen import (
     _parecidas,
 )
 from .figuras_regiones import (
+    Extracto,
     _solapan,
 )
 from .pdf_origen import (
@@ -190,6 +192,51 @@ def _rangos(numeros: Sequence[int]) -> str:
 TEXTO_QUE_CUENTA: Final[int] = 300
 
 
+def _hay_listado_sin_poner(extracto: Extracto, en_codigo: set[str]) -> bool:
+    """¿Es un listado del que menos de la mitad de las líneas está en alguna diapositiva?"""
+    lineas = _lineas_utiles(extracto.codigo)
+    return sum(x in en_codigo for x in lineas) < len(lineas) / 2
+
+
+def _hay_tabla_sin_poner(extracto: Extracto, diapositivas: Sequence[Diapositiva]) -> bool:
+    """¿Es una tabla (no un índice) que no está en ninguna diapositiva?"""
+    return not es_un_indice(extracto.filas) and not _tabla_ya_puesta(extracto.filas, diapositivas)
+
+
+def _figuras_sin_poner(
+    cfg: Config, ruta: Path, numero: int, extractos: Sequence[Extracto], usadas: set[tuple[int, bytes]]
+) -> int:
+    """Cuántas figuras de la página no se han colocado ni están ya escritas o descartadas."""
+    sin_poner = 0
+    for f in figuras_de_pagina(ruta, numero, cfg.contrasena):
+        # Las ecuaciones van escritas en el texto de la diapositiva (o como ecuación de
+        # PowerPoint): no son figuras que se hayan quedado fuera, y contarlas daba
+        # avisos como «Figuras: 18» en un PDF con cuatro.
+        if f.tipo == "ecuación":
+            continue
+        if f.caja and any(_solapan(f.caja, e.caja) > 0.6 for e in extractos):
+            continue
+        if any(_parecidas(f.huella, fuera) for fuera in cfg.figuras_excluidas):
+            continue
+        miniatura = _miniatura(f.datos)
+        if not any(_identicas(miniatura, previa) for previa in usadas):
+            sin_poner += 1
+    return sin_poner
+
+
+def _informe_de_lo_que_falta(
+    figuras: Sequence[int], tablas: Sequence[int], listados: Sequence[int], paginas: Sequence[int]
+) -> list[str]:
+    """Una línea por cada cosa que ha quedado fuera, con sus páginas."""
+    lineas = []
+    for nombre, hallados in (("Figuras", figuras), ("Tablas", tablas), ("Listados", listados)):
+        if hallados:
+            lineas.append(f"{nombre}: {len(hallados)} (pág. {_rangos(hallados)})")
+    if paginas:
+        lineas.append(f"Páginas con texto sin ninguna diapositiva: {_rangos(paginas)}")
+    return lineas
+
+
 def lo_que_queda_fuera(
     diapositivas: Sequence[Diapositiva], cfg: Config, usadas: set[tuple[int, bytes]]
 ) -> list[str]:
@@ -215,34 +262,15 @@ def lo_que_queda_fuera(
         extractos = extractos_de_pagina(cfg.pdf, numero, cfg.contrasena)
         for e in extractos:
             if e.tipo == "codigo":
-                lineas = _lineas_utiles(e.codigo)
-                if sum(x in en_codigo for x in lineas) < len(lineas) / 2:
+                if _hay_listado_sin_poner(e, en_codigo):
                     listados.append(numero)
-            elif not es_un_indice(e.filas) and not _tabla_ya_puesta(e.filas, diapositivas):
+            elif _hay_tabla_sin_poner(e, diapositivas):
                 tablas.append(numero)
         if cfg.figuras:
-            for f in figuras_de_pagina(cfg.pdf, numero, cfg.contrasena):
-                # Las ecuaciones van escritas en el texto de la diapositiva (o como ecuación de
-                # PowerPoint): no son figuras que se hayan quedado fuera, y contarlas daba
-                # avisos como «Figuras: 18» en un PDF con cuatro.
-                if f.tipo == "ecuación":
-                    continue
-                if f.caja and any(_solapan(f.caja, e.caja) > 0.6 for e in extractos):
-                    continue
-                if any(_parecidas(f.huella, fuera) for fuera in cfg.figuras_excluidas):
-                    continue
-                miniatura = _miniatura(f.datos)
-                if not any(_identicas(miniatura, previa) for previa in usadas):
-                    figuras.append(numero)
+            figuras += [numero] * _figuras_sin_poner(cfg, cfg.pdf, numero, extractos, usadas)
         if numero not in citadas and len(texto_de_pagina(lector, numero - 1)) >= TEXTO_QUE_CUENTA:
             paginas.append(numero)
-    lineas = []
-    for nombre, hallados in (("Figuras", figuras), ("Tablas", tablas), ("Listados", listados)):
-        if hallados:
-            lineas.append(f"{nombre}: {len(hallados)} (pág. {_rangos(hallados)})")
-    if paginas:
-        lineas.append(f"Páginas con texto sin ninguna diapositiva: {_rangos(paginas)}")
-    return lineas
+    return _informe_de_lo_que_falta(figuras, tablas, listados, paginas)
 
 
 def informar_de_lo_que_falta(
