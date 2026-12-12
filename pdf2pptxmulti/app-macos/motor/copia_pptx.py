@@ -113,24 +113,17 @@ class _Copia:
         finally:
             copia.close()
 
-    def _montar(self, modulo: Any, pagina: Any, numero: int, girada: bool) -> None:
-        enlaces = [(tuple(x["from"]), str(x["uri"])) for x in pagina.get_links() if x.get("uri")]
-        if girada:
-            pagina.remove_rotation()
+    def _encajar_en_la_diapositiva(self, pagina: Any) -> tuple[float, float]:
+        """Calcula la escala y el desplazamiento de la página; devuelve su (ancho, alto)."""
         ancho, alto = float(pagina.rect.width), float(pagina.rect.height)
         self.escala = min(self.ancho / ancho, self.alto / alto)
         self.dx = (self.ancho - ancho * self.escala) / 2
         self.dy = (self.alto - alto * self.escala) / 2
+        return ancho, alto
 
-        assert self.cfg.pdf is not None
-        extractos = [] if girada else extractos_de_pagina(self.cfg.pdf, numero, self.cfg.contrasena)
-        tablas = [e for e in extractos if e.tipo == "tabla"]
-        codigos = [e for e in extractos if e.tipo == "codigo"]
-        filas, como_imagen, formulas = _renglones(pagina, [e.caja for e in extractos])
-
-        self.con_texto = self.con_texto or bool(filas or extractos)
-
-        # Rectángulos del texto que se va a escribir: se borra de la copia.
+    @staticmethod
+    def _borrar_el_texto_escrito(modulo: Any, pagina: Any, filas: Sequence[_Fila], extractos: Sequence[Extracto]) -> None:
+        """Borra de la copia de la página el texto que se va a escribir como texto."""
         escritos = [s["bbox"] for f in filas for s in f.trozos]
         for bloque in pagina.get_text("dict").get("blocks", []):
             for linea in bloque.get("lines", []):
@@ -138,8 +131,6 @@ class _Copia:
                     s["bbox"] for s in linea.get("spans", [])
                     if any(_dentro(s["bbox"], e.caja) for e in extractos)
                 ]
-        celdas = self._celdas(pagina, tablas)
-        self._originales = {e.caja: self._trozos_en(pagina, e.caja) for e in extractos}
         for x0, y0, x1, y1 in escritos:
             margen = (y1 - y0) * 0.35
             pagina.add_redact_annot(
@@ -150,22 +141,16 @@ class _Copia:
                 images=modulo.PDF_REDACT_IMAGE_NONE, graphics=modulo.PDF_REDACT_LINE_ART_NONE
             )
 
-        tiene_titulo = self._elegir_titulo(filas, alto)
-        diseno = self.presentacion.slide_layouts[5 if tiene_titulo else 6]
-        slide = self.presentacion.slides.add_slide(diseno)
-        regiones = self._regiones_de_ecuacion(modulo, pagina, formulas)
-        hechas = self._ecuaciones_editables(modulo, pagina, slide, regiones, ancho)
-        # Lo que no se pudo convertir se queda como imagen, como siempre.
-        como_imagen = [*como_imagen, *(r[0] for r in regiones if r[0] not in hechas)]
-        self._graficos(modulo, pagina, slide, como_imagen, [e.caja for e in tablas], hechas)
-        for extracto in tablas:
-            self._tabla(slide, extracto, celdas.get(extracto.caja), pagina)
-        for extracto in codigos:
-            self._codigo(slide, extracto, pagina)
-
-        if tiene_titulo:  # encima de las imágenes, no debajo
-            slide.shapes._spTree.append(slide.shapes.title._element)
-
+    def _poner_los_textos(
+        self,
+        slide: Any,
+        filas: Sequence[_Fila],
+        tiene_titulo: bool,
+        ancho: float,
+        alto: float,
+        enlaces: Sequence[tuple[Any, str]],
+    ) -> None:
+        """Escribe el título (en su marcador) y el resto de cuadros de texto."""
         cuadros = _cuadros(filas)
         titulo = None
         if tiene_titulo:
@@ -186,6 +171,58 @@ class _Copia:
             forma = slide.shapes.add_textbox(0, 0, Pt(10), Pt(10))
             self._texto(forma.text_frame, cuadro, ancho, enlaces)
             self._colocar(forma, cuadro, ancho)
+
+    def _poner_lo_grafico(
+        self,
+        modulo: Any,
+        pagina: Any,
+        slide: Any,
+        formulas: Sequence[tuple[Caja, float]],
+        como_imagen: Sequence[Caja],
+        tablas: Sequence[Extracto],
+        codigos: Sequence[Extracto],
+        celdas: dict[Caja, Any],
+        ancho: float,
+    ) -> None:
+        """Ecuaciones, imágenes y gráficos, tablas y código de la página."""
+        regiones = self._regiones_de_ecuacion(modulo, pagina, formulas)
+        hechas = self._ecuaciones_editables(modulo, pagina, slide, regiones, ancho)
+        # Lo que no se pudo convertir se queda como imagen, como siempre.
+        como_imagen = [*como_imagen, *(r[0] for r in regiones if r[0] not in hechas)]
+        self._graficos(modulo, pagina, slide, como_imagen, [e.caja for e in tablas], hechas)
+        for extracto in tablas:
+            self._tabla(slide, extracto, celdas.get(extracto.caja), pagina)
+        for extracto in codigos:
+            self._codigo(slide, extracto, pagina)
+
+    def _montar(self, modulo: Any, pagina: Any, numero: int, girada: bool) -> None:
+        enlaces = [(tuple(x["from"]), str(x["uri"])) for x in pagina.get_links() if x.get("uri")]
+        if girada:
+            pagina.remove_rotation()
+        ancho, alto = self._encajar_en_la_diapositiva(pagina)
+
+        assert self.cfg.pdf is not None
+        extractos = [] if girada else extractos_de_pagina(self.cfg.pdf, numero, self.cfg.contrasena)
+        tablas = [e for e in extractos if e.tipo == "tabla"]
+        codigos = [e for e in extractos if e.tipo == "codigo"]
+        filas, como_imagen, formulas = _renglones(pagina, [e.caja for e in extractos])
+
+        self.con_texto = self.con_texto or bool(filas or extractos)
+
+        # Antes de borrar el texto de la copia se leen las celdas y la letra original.
+        celdas = self._celdas(pagina, tablas)
+        self._originales = {e.caja: self._trozos_en(pagina, e.caja) for e in extractos}
+        self._borrar_el_texto_escrito(modulo, pagina, filas, extractos)
+
+        tiene_titulo = self._elegir_titulo(filas, alto)
+        diseno = self.presentacion.slide_layouts[5 if tiene_titulo else 6]
+        slide = self.presentacion.slides.add_slide(diseno)
+        self._poner_lo_grafico(modulo, pagina, slide, formulas, como_imagen, tablas, codigos, celdas, ancho)
+
+        if tiene_titulo:  # encima de las imágenes, no debajo
+            slide.shapes._spTree.append(slide.shapes.title._element)
+
+        self._poner_los_textos(slide, filas, tiene_titulo, ancho, alto, enlaces)
 
     # ── Ecuaciones editables ────────────────────────────────────────────────
 
