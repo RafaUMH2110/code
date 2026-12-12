@@ -386,6 +386,133 @@ def _ejecutar(cfg: Config) -> int:
     return 0
 
 
+def _orden_que_no_necesita_pdf(args: argparse.Namespace) -> int | None:
+    """Las órdenes que se resuelven solas (listar, comprobar, crear plantilla); None si no es una."""
+    if args.listar_claves:
+        return listar_claves()
+    if args.listar_perfiles:
+        return listar_perfiles()
+    if args.guardar_perfil:
+        return guardar_perfil_desde_argumentos(args)
+    if args.comprobar_clave:
+        return comprobar_clave_elegida(args.clave)
+    if args.listar_modelos:
+        return listar_modelos(args.clave)
+    if args.listar_plantillas:
+        return listar_plantillas()
+    if args.crear_plantilla:
+        return crear_plantilla_desde_pptx(args.crear_plantilla, args.nombre_plantilla, None)
+    return None
+
+
+def _preparar_el_pdf(cfg: Config, args: argparse.Namespace) -> None:
+    """Une los PDF que se pidan y convierte en PDF el texto que se haya dado como entrada."""
+    if args.unir:
+        if cfg.pdf is None:
+            raise ErrorDeUso("--unir necesita además el primer PDF.")
+        cfg.pdf = unir_pdfs([cfg.pdf, *args.unir], cfg.pdf.with_name(f"{cfg.pdf.stem}-unido.pdf"))
+        log.info("PDF unido: %s", cfg.pdf)
+    if cfg.pdf is not None and cfg.pdf.is_file() and cfg.pdf.suffix.lower() in SUFIJOS_DE_TEXTO:
+        cfg.pdf = texto_a_pdf(cfg.pdf)
+        log.info("Texto convertido a PDF: %s", cfg.pdf)
+
+
+def _orden_sobre_el_pdf(cfg: Config, args: argparse.Namespace) -> int | None:
+    """Las órdenes que trabajan sobre el PDF sin convertirlo; None si no es ninguna."""
+    if args.comparar:
+        if cfg.pdf is None:
+            raise ErrorDeUso("--comparar necesita un PDF.")
+        comparar_conversion(cfg, args.comparar)
+        return 0
+    if args.listar_bloques:
+        return listar_bloques(cfg)
+    if args.historial:
+        return listar_historial()
+    if args.borrar_historial:
+        return vaciar_historial()
+    if cfg.pdf is not None and cfg.pdf.is_dir():
+        return ejecutar_carpeta(cfg, args)
+    if args.limpiar_cache:
+        cuantas = vaciar_cache()
+        print(
+            f"\nCaché vaciada: {cuantas} conversión(es) guardadas en {_cache.carpeta_cache()}.\n"
+            if cuantas
+            else "\nLa caché ya estaba vacía.\n"
+        )
+        return 0
+    if args.rehacer:
+        return rehacer_desde_argumentos(cfg, args)
+    if args.estimar:
+        return estimar_desde_argumentos(cfg)
+    if args.listar_figuras or args.exportar_figuras:
+        return listar_figuras(cfg, args.exportar_figuras)
+    return None
+
+
+def _reconstruir_desde_guion(cfg: Config, args: argparse.Namespace) -> int:
+    """Reconstruye la presentación desde un guion ya revisado: no se llama a la API."""
+    guion = cargar_guion(args.desde_guion)
+    origen = args.desde_guion
+    if args.modificar:
+        hechas = modificar_guion(_cliente.crear_cliente(cfg.clave, cfg.modelo), cfg, guion, args.modificar)
+        origen = guardar_guion(guion, origen.with_name(f"{origen.stem}-mod.json"))
+        log.info("Guion modificado (%d diapositivas): %s", hechas, origen)
+    if args.traducir:
+        traducir_guion(_cliente.crear_cliente(cfg.clave, cfg.modelo), cfg, guion, args.traducir)
+        origen = guardar_guion(guion, origen.with_name(f"{origen.stem}-{args.traducir}.json"))
+        log.info("Guion traducido: %s", origen)
+    constructor = ConstructorPptx(cfg)
+    constructor.construir(guion)
+    salida = constructor.guardar(resolver_salida(cfg.salida, origen.with_suffix(".pptx")))
+    log.info(
+        "✓ %s · plantilla «%s» (desde %s)\n  %s",
+        salida.name,
+        cfg.plantilla.nombre,
+        args.desde_guion.name,
+        salida.parent,
+    )
+    return 0
+
+
+def _copiar_desde_pptx(cfg: Config) -> int:
+    """Copia las páginas de un PDF que venía de un PowerPoint, sin usar la API."""
+    if cfg.pdf is None:
+        raise ErrorDeUso("--desde-pptx necesita un PDF.")
+    hecho = convertir_desde_pptx(cfg)
+    log.info(
+        "✓ %s · %d diapositivas · %d imágenes · sin usar la API\n  %s",
+        hecho.salida.name, hecho.diapositivas, hecho.imagenes, hecho.salida.parent,
+    )
+    return 0
+
+
+def _ejecutar_orden(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    """Resuelve la orden pedida: de las que se resuelven solas a la conversión completa."""
+    resultado = _orden_que_no_necesita_pdf(args)
+    if resultado is not None:
+        return resultado
+
+    cfg = configurar(args)
+    _preparar_el_pdf(cfg, args)
+    if (args.traducir or args.modificar) and not args.desde_guion:
+        raise ErrorDeUso("--traducir y --modificar trabajan sobre un guion: añade --desde-guion GUION.json")
+    resultado = _orden_sobre_el_pdf(cfg, args)
+    if resultado is not None:
+        return resultado
+    if args.desde_guion:
+        return _reconstruir_desde_guion(cfg, args)
+    if args.desde_pptx:
+        return _copiar_desde_pptx(cfg)
+
+    # Sin argumentos (caso típico del botón ▶ de VS Code): preguntamos.
+    if cfg.pdf is None:
+        if not sys.stdin or not sys.stdin.isatty():
+            parser.print_help()
+            return 2
+        cfg = menu_interactivo(cfg)
+    return ejecutar(cfg)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Punto de entrada: argumentos, modo interactivo y gestión de errores."""
     # El `.env` va junto al script que se lanzó (cli/pdf_a_pptx.py), no junto a este módulo.
@@ -395,108 +522,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     configurar_registro(args.verbose)
 
     try:
-        if args.listar_claves:
-            return listar_claves()
-        if args.listar_perfiles:
-            return listar_perfiles()
-        if args.guardar_perfil:
-            return guardar_perfil_desde_argumentos(args)
-        if args.comprobar_clave:
-            return comprobar_clave_elegida(args.clave)
-        if args.listar_modelos:
-            return listar_modelos(args.clave)
-        if args.listar_plantillas:
-            return listar_plantillas()
-        if args.crear_plantilla:
-            return crear_plantilla_desde_pptx(args.crear_plantilla, args.nombre_plantilla, None)
-
-        cfg = configurar(args)
-        if args.unir:
-            if cfg.pdf is None:
-                raise ErrorDeUso("--unir necesita además el primer PDF.")
-            cfg.pdf = unir_pdfs([cfg.pdf, *args.unir], cfg.pdf.with_name(f"{cfg.pdf.stem}-unido.pdf"))
-            log.info("PDF unido: %s", cfg.pdf)
-        if cfg.pdf is not None and cfg.pdf.is_file() and cfg.pdf.suffix.lower() in SUFIJOS_DE_TEXTO:
-            cfg.pdf = texto_a_pdf(cfg.pdf)
-            log.info("Texto convertido a PDF: %s", cfg.pdf)
-        if (args.traducir or args.modificar) and not args.desde_guion:
-            raise ErrorDeUso("--traducir y --modificar trabajan sobre un guion: añade --desde-guion GUION.json")
-        if args.comparar:
-            if cfg.pdf is None:
-                raise ErrorDeUso("--comparar necesita un PDF.")
-            comparar_conversion(cfg, args.comparar)
-            return 0
-
-        if args.listar_bloques:
-            return listar_bloques(cfg)
-        if args.historial:
-            return listar_historial()
-        if args.borrar_historial:
-            return vaciar_historial()
-        if cfg.pdf is not None and cfg.pdf.is_dir():
-            return ejecutar_carpeta(cfg, args)
-        if args.limpiar_cache:
-            cuantas = vaciar_cache()
-            print(
-                f"\nCaché vaciada: {cuantas} conversión(es) guardadas en {_cache.carpeta_cache()}.\n"
-                if cuantas
-                else "\nLa caché ya estaba vacía.\n"
-            )
-            return 0
-        if args.rehacer:
-            return rehacer_desde_argumentos(cfg, args)
-        if args.estimar:
-            return estimar_desde_argumentos(cfg)
-        if args.listar_figuras or args.exportar_figuras:
-            return listar_figuras(cfg, args.exportar_figuras)
-
-        # Reconstrucción desde un guion ya revisado: no se llama a la API.
-        if args.desde_guion:
-            guion = cargar_guion(args.desde_guion)
-            origen = args.desde_guion
-            if args.modificar:
-                hechas = modificar_guion(_cliente.crear_cliente(cfg.clave, cfg.modelo), cfg, guion, args.modificar)
-                origen = guardar_guion(guion, origen.with_name(f"{origen.stem}-mod.json"))
-                log.info("Guion modificado (%d diapositivas): %s", hechas, origen)
-            if args.traducir:
-                traducir_guion(_cliente.crear_cliente(cfg.clave, cfg.modelo), cfg, guion, args.traducir)
-                origen = guardar_guion(
-                    guion, origen.with_name(f"{origen.stem}-{args.traducir}.json")
-                )
-                log.info("Guion traducido: %s", origen)
-            constructor = ConstructorPptx(cfg)
-            constructor.construir(guion)
-            salida = constructor.guardar(
-                resolver_salida(cfg.salida, origen.with_suffix(".pptx"))
-            )
-            log.info(
-                "✓ %s · plantilla «%s» (desde %s)\n  %s",
-                salida.name,
-                cfg.plantilla.nombre,
-                args.desde_guion.name,
-                salida.parent,
-            )
-            return 0
-
-        if args.desde_pptx:
-            if cfg.pdf is None:
-                raise ErrorDeUso("--desde-pptx necesita un PDF.")
-            hecho = convertir_desde_pptx(cfg)
-            log.info(
-                "✓ %s · %d diapositivas · %d imágenes · sin usar la API\n  %s",
-                hecho.salida.name, hecho.diapositivas, hecho.imagenes, hecho.salida.parent,
-            )
-            return 0
-
-        # Sin argumentos (caso típico del botón ▶ de VS Code): preguntamos.
-        if cfg.pdf is None:
-            if not sys.stdin or not sys.stdin.isatty():
-                parser.print_help()
-                return 2
-            cfg = menu_interactivo(cfg)
-
-        return ejecutar(cfg)
-
+        return _ejecutar_orden(parser, args)
     except Cancelado as exc:
         log.warning("\n■ %s", exc)
         return 130
@@ -506,4 +532,3 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         log.error("\nInterrumpido.")
         return 130
-
