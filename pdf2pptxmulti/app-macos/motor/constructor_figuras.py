@@ -193,6 +193,41 @@ class FigurasMixin(Lienzo):
                 _EcuacionPendiente(slide, imagen, datos, max(10.0, min(40.0, cuerpo)), alternativo)
             )
 
+    @staticmethod
+    def _formulas_candidatas(
+        planes: list[tuple[Diapositiva, bytes | None, list[bytes]]], escrito: dict[int, list[str]]
+    ) -> list[bytes]:
+        """Las figuras que son una fórmula, en diapositivas cuya página ya escribe alguna en el texto."""
+        candidatas: list[bytes] = []
+        for d, figura, extras in planes:
+            if any("$" in t for t in escrito[d.pagina]):
+                candidatas += [f for f in (figura, *extras) if f and ecuacion_de_figura(f)]
+        return candidatas
+
+    @staticmethod
+    def _se_queda_vacia(d: Diapositiva) -> bool:
+        """¿Era una diapositiva solo para su fórmula? Sin ella no queda nada."""
+        return d.tipo == "contenido" and not (d.subtitulo or d.remate or d.puntos or d.codigo or d.tabla)
+
+    def _quitar_las_ya_escritas(
+        self, planes: list[tuple[Diapositiva, bytes | None, list[bytes]]], escrito: dict[int, list[str]]
+    ) -> tuple[int, list[int]]:
+        """Quita de cada plan las fórmulas ya escritas; devuelve cuántas y qué diapositivas se quedan vacías."""
+        quitadas = 0
+        vacias: list[int] = []
+        for i, (d, figura, extras) in enumerate(planes):
+            quedan = []
+            for datos in (f for f in (figura, *extras) if f):
+                latex = self.formulas_leidas.get(_aplanar(datos)) if ecuacion_de_figura(datos) else None
+                if latex and formula_ya_escrita(latex, escrito[d.pagina]):
+                    quitadas += 1
+                else:
+                    quedan.append(datos)
+            planes[i] = (d, quedan[0] if quedan else None, quedan[1:])
+            if figura and not quedan and self._se_queda_vacia(d):
+                vacias.append(i)
+        return quitadas, vacias
+
     def _sin_formulas_repetidas(self, planes: list[tuple[Diapositiva, bytes | None, list[bytes]]]) -> None:
         """
         Quita las figuras que son una fórmula ya escrita en el texto de las diapositivas
@@ -205,28 +240,11 @@ class FigurasMixin(Lienzo):
         escrito: dict[int, list[str]] = {}  # textos de las diapositivas de cada página del PDF
         for d, _, _ in planes:
             escrito.setdefault(d.pagina, []).extend(_textos_de(d))
-        candidatas: list[bytes] = []
-        for d, figura, extras in planes:
-            if any("$" in t for t in escrito[d.pagina]):
-                candidatas += [f for f in (figura, *extras) if f and ecuacion_de_figura(f)]
+        candidatas = self._formulas_candidatas(planes, escrito)
         if not candidatas or _herramientas_de_ecuaciones() is None:
             return
         self._leer_formulas([_aplanar(f) for f in candidatas])
-        quitadas = 0
-        vacias: list[int] = []
-        for i, (d, figura, extras) in enumerate(planes):
-            quedan = []
-            for datos in (f for f in (figura, *extras) if f):
-                latex = self.formulas_leidas.get(_aplanar(datos)) if ecuacion_de_figura(datos) else None
-                if latex and formula_ya_escrita(latex, escrito[d.pagina]):
-                    quitadas += 1
-                else:
-                    quedan.append(datos)
-            planes[i] = (d, quedan[0] if quedan else None, quedan[1:])
-            # Era una diapositiva solo para esa fórmula: sin ella queda vacía.
-            if (figura and not quedan and d.tipo == "contenido"
-                    and not (d.subtitulo or d.remate or d.puntos or d.codigo or d.tabla)):
-                vacias.append(i)
+        quitadas, vacias = self._quitar_las_ya_escritas(planes, escrito)
         for i in reversed(vacias):
             del planes[i]
         if quitadas:
