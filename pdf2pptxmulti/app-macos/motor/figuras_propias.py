@@ -35,6 +35,7 @@ from .figuras_imagen import (
 )
 from .figuras_regiones import (
     Caja,
+    Figura,
     _ECUACION_DE_PNG,
     _ROTULO_DE_PNG,
     _SVG_DE_PNG,
@@ -278,6 +279,34 @@ def imagen_de_pagina(
         datos = cargar_figura_propia(propia)
         return recortar_imagen(datos, recorte) if recorte else datos
 
+    candidatas = _candidatas_de_la_pagina(ruta, pagina, contrasena, excluidas, preferida, reparto)
+    for figura in candidatas:
+        if usadas is not None:
+            miniatura = _miniatura(figura.datos)
+            if any(_identicas(miniatura, previa) for previa in usadas):
+                continue
+            usadas.add(miniatura)
+        log.debug(
+            "Figura %s de la página %d (%d×%d px)%s",
+            figura.tipo,
+            figura.pagina,
+            figura.ancho,
+            figura.alto,
+            f" · {figura.rotulo}" if figura.rotulo else "",
+        )
+        return _entregar_figura(ruta, figura, contrasena, recorte, vectorial)
+    return None
+
+
+def _candidatas_de_la_pagina(
+    ruta: Path,
+    pagina: int,
+    contrasena: str | None,
+    excluidas: set[int] | None,
+    preferida: int | None,
+    reparto: int,
+) -> list[Figura]:
+    """Las figuras de la página en el orden en que se ofrecen: sin lo ya escrito ni lo excluido."""
     candidatas = figuras_de_pagina(ruta, pagina, contrasena)
     if not preferida:
         # La foto de un listado o de una tabla sobra: ya van escritos.
@@ -295,31 +324,23 @@ def imagen_de_pagina(
         candidatas = sorted(
             candidatas, key=lambda f: (f.huella != preferida, not _parecidas(f.huella, preferida))
         )
-    for figura in candidatas:
-        if usadas is not None:
-            miniatura = _miniatura(figura.datos)
-            if any(_identicas(miniatura, previa) for previa in usadas):
-                continue
-            usadas.add(miniatura)
-        log.debug(
-            "Figura %s de la página %d (%d×%d px)%s",
-            figura.tipo,
-            figura.pagina,
-            figura.ancho,
-            figura.alto,
-            f" · {figura.rotulo}" if figura.rotulo else "",
+    return candidatas
+
+
+def _entregar_figura(
+    ruta: Path, figura: Figura, contrasena: str | None, recorte: Sequence[float], vectorial: bool
+) -> bytes:
+    """La imagen de la figura (recortada si se pide), dejando a mano su SVG, rótulo y tamaño de ecuación."""
+    if vectorial and not recorte and figura.caja and figura.tipo in ("vectorial", "mixta", "ecuación"):
+        svg = svg_de_region(ruta, figura.pagina, figura.caja, contrasena)
+        if svg:
+            _SVG_DE_PNG[_clave_png(figura.datos)] = svg
+    entregada = recortar_imagen(figura.datos, recorte) if recorte else figura.datos
+    if figura.rotulo:
+        _ROTULO_DE_PNG[_clave_png(entregada)] = figura.rotulo
+    if figura.tipo == "ecuación" and not recorte and figura.caja:
+        _ECUACION_DE_PNG[_clave_png(entregada)] = (
+            figura.caja[2] - figura.caja[0],
+            _cuerpo_de_letra(ruta, figura.pagina, figura.caja, contrasena),
         )
-        if vectorial and not recorte and figura.caja and figura.tipo in ("vectorial", "mixta", "ecuación"):
-            svg = svg_de_region(ruta, figura.pagina, figura.caja, contrasena)
-            if svg:
-                _SVG_DE_PNG[_clave_png(figura.datos)] = svg
-        entregada = recortar_imagen(figura.datos, recorte) if recorte else figura.datos
-        if figura.rotulo:
-            _ROTULO_DE_PNG[_clave_png(entregada)] = figura.rotulo
-        if figura.tipo == "ecuación" and not recorte and figura.caja:
-            _ECUACION_DE_PNG[_clave_png(entregada)] = (
-                figura.caja[2] - figura.caja[0],
-                _cuerpo_de_letra(ruta, figura.pagina, figura.caja, contrasena),
-            )
-        return entregada
-    return None
+    return entregada
