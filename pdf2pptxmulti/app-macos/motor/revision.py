@@ -254,25 +254,8 @@ def revisar_accesibilidad(guion: Guion, plantilla: Plantilla) -> list[str]:
     return avisos
 
 
-def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tuple[int, int]]) -> None:
-    """
-    Avisa de lo que el guion se ha dejado por el camino.
-
-    El peor fallo de una herramienta así es el silencioso: que se salte cuatro
-    páginas del tema y no lo diga. Estos avisos no arreglan nada por su cuenta,
-    pero convierten un problema invisible en una línea que se lee al terminar.
-    """
-    if not lotes:
-        return
-    repetidas = diapositivas_repetidas(guion.diapositivas)
-    if repetidas:
-        log.warning(
-            "⚠ Diapositivas que parecen repetidas: %s",
-            "; ".join(f"{a} y {b}" for a, b in repetidas[:6]),
-        )
-    accesibilidad = revisar_accesibilidad(guion, cfg.plantilla)
-    if accesibilidad:
-        log.warning("⚠ Accesibilidad:\n%s", "\n".join(f"   {a}" for a in accesibilidad))
+def _avisar_de_paginas_sin_cubrir(guion: Guion, lotes: Sequence[tuple[int, int]]) -> None:
+    """Avisa si una parte apreciable de las páginas pedidas no ha dado ninguna diapositiva."""
     pedidas = {p for desde, hasta in lotes for p in range(desde, hasta + 1)}
     cubiertas = {d.pagina for d in guion.diapositivas if d.pagina}
     sin_cubrir = sorted(pedidas - cubiertas)
@@ -288,7 +271,9 @@ def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tupl
             rangos(sin_cubrir),
         )
 
-    cuerpo = [d for d in guion.diapositivas if d.tipo != "seccion"]
+
+def _avisar_de_bloques(guion: Guion, cfg: Config, cuerpo: Sequence[Diapositiva]) -> None:
+    """Avisa de los bloques temáticos: si no se respetan los pedidos o si todo cae en uno."""
     secciones = {d.seccion for d in cuerpo if d.seccion}
     if cfg.bloques:
         # Con los bloques decididos de antemano, el aviso útil es otro: saber
@@ -314,6 +299,50 @@ def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tupl
             "la etiqueta de sección se repetirá en todas."
         )
 
+
+def _avisar_de_lo_no_verificado(guion: Guion, cfg: Config) -> None:
+    """Avisa de las cifras y siglas que no aparecen en el PDF de origen."""
+    señaladas = verificar_contra_origen(guion, cfg)
+    if not señaladas:
+        return
+    log.warning(
+        "⚠ %d diapositiva(s) con cifras o siglas que no aparecen en el PDF:",
+        señaladas,
+    )
+    for numero, titulo, avisos in avisos_del_guion(guion)[:MAX_AVISOS_MOSTRADOS]:
+        log.warning("   %d. %s", numero, titulo or "(sin título)")
+        for aviso in avisos[:4]:
+            log.warning("      %s", aviso)
+    restantes = len(avisos_del_guion(guion)) - MAX_AVISOS_MOSTRADOS
+    if restantes > 0:
+        log.warning("   … y %d más.", restantes)
+    log.warning("   Puede ser un error del modelo o una cita de otra parte: compruébalo.")
+
+
+def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tuple[int, int]]) -> None:
+    """
+    Avisa de lo que el guion se ha dejado por el camino.
+
+    El peor fallo de una herramienta así es el silencioso: que se salte cuatro
+    páginas del tema y no lo diga. Estos avisos no arreglan nada por su cuenta,
+    pero convierten un problema invisible en una línea que se lee al terminar.
+    """
+    if not lotes:
+        return
+    repetidas = diapositivas_repetidas(guion.diapositivas)
+    if repetidas:
+        log.warning(
+            "⚠ Diapositivas que parecen repetidas: %s",
+            "; ".join(f"{a} y {b}" for a, b in repetidas[:6]),
+        )
+    accesibilidad = revisar_accesibilidad(guion, cfg.plantilla)
+    if accesibilidad:
+        log.warning("⚠ Accesibilidad:\n%s", "\n".join(f"   {a}" for a in accesibilidad))
+    _avisar_de_paginas_sin_cubrir(guion, lotes)
+
+    cuerpo = [d for d in guion.diapositivas if d.tipo != "seccion"]
+    _avisar_de_bloques(guion, cfg, cuerpo)
+
     if cfg.notas:
         sin_notas = sum(1 for d in cuerpo if not d.notas.strip())
         if cuerpo and sin_notas > len(cuerpo) / 2:
@@ -324,17 +353,4 @@ def revisar_guion(guion: Guion, cfg: Config, info: InfoPdf, lotes: Sequence[tupl
             )
 
     if cfg.verificar:
-        señaladas = verificar_contra_origen(guion, cfg)
-        if señaladas:
-            log.warning(
-                "⚠ %d diapositiva(s) con cifras o siglas que no aparecen en el PDF:",
-                señaladas,
-            )
-            for numero, titulo, avisos in avisos_del_guion(guion)[:MAX_AVISOS_MOSTRADOS]:
-                log.warning("   %d. %s", numero, titulo or "(sin título)")
-                for aviso in avisos[:4]:
-                    log.warning("      %s", aviso)
-            restantes = len(avisos_del_guion(guion)) - MAX_AVISOS_MOSTRADOS
-            if restantes > 0:
-                log.warning("   … y %d más.", restantes)
-            log.warning("   Puede ser un error del modelo o una cita de otra parte: compruébalo.")
+        _avisar_de_lo_no_verificado(guion, cfg)
