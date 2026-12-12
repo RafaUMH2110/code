@@ -31,3 +31,6 @@ cache/
 
 # Carpeta de preparación de construir_app.sh (plantillas que van dentro del .app)
 .empaquetado/
+
+# Icono de macOS que genera construir_app.sh a partir de icono.png (derivado, no se versiona)
+pdf2pptx*/app-macos/recursos/icono.icns
