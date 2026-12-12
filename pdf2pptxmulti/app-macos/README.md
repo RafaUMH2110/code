@@ -54,6 +54,7 @@ Manual completo, paso a paso: [`MANUAL_VSCODE.md`](MANUAL_VSCODE.md). Arquitectu
 - Se puede cancelar una conversión en marcha en el siguiente punto de control del motor.
 - La previsión añade el **tiempo estimado** con tu historial, durante la conversión dice cuánto **queda**, y dos **avisos de coste** (por conversión y por mes) piden confirmación antes de gastar si se superan.
 - **Ayuda → Copiar diagnóstico** deja en el portapapeles versiones, sistema, estado de las notas del orador y registro (sin claves), para pedir ayuda sin teclear nada.
+- Las funciones grandes del motor están troceadas en piezas pequeñas (media de complejidad A, ninguna de nivel E): mapa y método para tocarlas sin romperlas en [`docs/GUIA_APP_MACOS.md`](docs/GUIA_APP_MACOS.md), sección 34.
 - Las pruebas están en [`pruebas/`](../pruebas/) y GitHub Actions las ejecuta en cada PR (`.github/workflows/pdf2pptxmulti.yml`), junto con `ruff` y `mypy` (configuración en `ruff.toml` y `mypy.ini`).
 
 ## Convención: app autocontenida
