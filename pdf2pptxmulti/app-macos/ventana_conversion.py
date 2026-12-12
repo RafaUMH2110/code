@@ -47,17 +47,15 @@ def _para_shell(texto: str) -> str:
 class ConversionMixin:
     """Lanzar una conversión, seguirla por señales y recoger su resultado."""
 
-    def _orden_equivalente(self) -> str:
-        """La misma conversión, escrita para la línea de órdenes."""
+    def _orden_de_entrada_y_salida(self) -> list[str]:
+        """Las partes de la orden sobre qué se convierte y dónde se guarda."""
         partes = ["python -m motor"]
         pdf = self.campo_pdf.text().strip()
         if pdf:
             partes.append(f'"{pdf}"')
         if self.casilla_desde_pptx.isChecked():
             partes.append("--desde-pptx")
-            if self.casilla_ecuaciones.isChecked():
-                partes.append("--ecuaciones-editables")
-        elif self.casilla_ecuaciones.isChecked():
+        if self.casilla_ecuaciones.isChecked():
             partes.append("--ecuaciones-editables")
         nombre = self.campo_nombre.text().strip()
         carpeta = self.campo_carpeta.text().strip()
@@ -68,7 +66,11 @@ class ConversionMixin:
         if self.combo_clave.count() > 1 and self.combo_clave.currentIndex() > 0 \
                 and not self._clave_elegida().startswith("llavero"):
             partes.append(f"--clave {self._clave_elegida()}")
-        partes += [
+        return partes
+
+    def _orden_del_modelo(self) -> list[str]:
+        """Las partes de la orden sobre el modelo y sus parámetros."""
+        partes = [
             f"--modelo {self.combo_modelo.currentText().strip()}",
             f"--effort {voc.valor(self.combo_effort)}",
             f"--max-tokens {self.spin_tokens.value()}",
@@ -85,6 +87,11 @@ class ConversionMixin:
             partes.append(f"--servicio {propios['servicio']}")
         if propios["modo_pro"]:
             partes.append("--modo-pro")
+        return partes
+
+    def _orden_del_aspecto_y_el_texto(self) -> list[str]:
+        """Las partes de la orden sobre páginas, plantilla, idioma, público y tono."""
+        partes: list[str] = []
         if self.campo_paginas.text().strip():
             partes.append(f"--paginas {self.campo_paginas.text().strip()}")
         if self._plantilla_elegida():
@@ -98,6 +105,11 @@ class ConversionMixin:
         ):
             if texto:
                 partes.append(f'{opcion} "{_para_shell(texto)}"')
+        return partes
+
+    def _orden_de_las_casillas(self) -> list[str]:
+        """Las partes de la orden que salen de las casillas (notas, figuras, plan, verificación…)."""
+        partes: list[str] = []
         for casilla, opcion in (
             (self.casilla_notas, "--sin-notas"),
             (self.casilla_indice, "--sin-indice"),
@@ -113,6 +125,11 @@ class ConversionMixin:
             partes.append("--planificar")
         if not self.casilla_verificar.isChecked():
             partes.append("--sin-verificar")
+        return partes
+
+    def _orden_de_los_ajustes(self) -> list[str]:
+        """Las partes de la orden que salen de los ajustes, las instrucciones y el guion."""
+        partes: list[str] = []
         if int(self.ajustes.obtener("lotes_paralelo")) > 0:
             partes.append(f"--lotes-a-la-vez {int(self.ajustes.obtener('lotes_paralelo'))}")
         instrucciones = self.campo_instrucciones.toPlainText().strip()
@@ -123,6 +140,18 @@ class ConversionMixin:
             partes.append(f"--tope-coste {tope:g}")
         if self.casilla_guion.isChecked():
             partes.append("--guion-salida guion.json")
+        return partes
+
+    def _orden_equivalente(self) -> str:
+        """La misma conversión, escrita para la línea de órdenes."""
+        entrada = self._orden_de_entrada_y_salida()
+        partes = [
+            *entrada,
+            *self._orden_del_modelo(),
+            *self._orden_del_aspecto_y_el_texto(),
+            *self._orden_de_las_casillas(),
+            *self._orden_de_los_ajustes(),
+        ]
         return " \\\n  ".join(partes)
 
     def _peticion_base(self) -> Peticion:
