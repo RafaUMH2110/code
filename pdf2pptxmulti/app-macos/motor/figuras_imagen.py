@@ -106,13 +106,11 @@ def _aplanar(datos: bytes) -> bytes:
         return datos
 
 
-def _unica_imagen(pagina: Any, region: Caja) -> tuple[dict[str, Any], Caja] | None:
+def _imagen_sin_deformar(pagina: Any, region: Caja) -> tuple[dict[str, Any], Caja] | None:
     """
-    La imagen incrustada que, ella sola, forma la figura de esa región.
+    La única imagen que toca la región, si está derecha, sin deformar y dentro de la página.
 
-    Devuelve None si hay otra imagen, un trazo o un texto encima o al lado
-    (salvo el rótulo «Figura N»), o si está girada, volteada, deformada o se
-    sale de la página: en todos esos casos lo fiel es re-dibujar la región.
+    Devuelve None si hay otra imagen, o si está girada, volteada, deformada o se sale.
     """
     tocan = []
     for info in pagina.get_image_info(xrefs=True):
@@ -131,21 +129,40 @@ def _unica_imagen(pagina: Any, region: Caja) -> tuple[dict[str, Any], Caja] | No
     ancho, alto = caja[2] - caja[0], caja[3] - caja[1]
     if ancho <= 0 or alto <= 0 or abs((info["height"] / info["width"]) / (alto / ancho) - 1) > 0.01:
         return None
+    return info, caja
 
+
+def _hay_algo_mas_en_la_region(pagina: Any, region: Caja, caja: Caja) -> bool:
+    """¿Hay un texto o un trazo junto a la imagen (salvo el rótulo «Figura N» y su fondo)?"""
     for bloque in pagina.get_text("blocks"):
         zona: Caja = tuple(float(v) for v in bloque[:4])  # type: ignore[assignment]
         texto = str(bloque[4]).strip()
         if bloque[6] != 0 or not texto or _solapan(region, zona) <= 0:
             continue
         if _solapan(caja, zona) > 0 or not PATRON_ROTULO.match(texto):
-            return None
+            return True
+    limite = pagina.rect
     for dibujo in pagina.get_drawings():
         r = dibujo["rect"]
         zona = (float(r.x0), float(r.y0), float(r.x1), float(r.y1))
         fondo = zona[0] <= caja[0] and zona[1] <= caja[1] and zona[2] >= caja[2] and zona[3] >= caja[3]
         if not fondo and _se_tocan(region, zona, 0.0) and not _es_marco_fantasma(dibujo, _area(tuple(limite))):
-            return None
-    return info, caja
+            return True
+    return False
+
+
+def _unica_imagen(pagina: Any, region: Caja) -> tuple[dict[str, Any], Caja] | None:
+    """
+    La imagen incrustada que, ella sola, forma la figura de esa región.
+
+    Devuelve None si hay otra imagen, un trazo o un texto encima o al lado
+    (salvo el rótulo «Figura N»), o si está girada, volteada, deformada o se
+    sale de la página: en todos esos casos lo fiel es re-dibujar la región.
+    """
+    hallada = _imagen_sin_deformar(pagina, region)
+    if hallada is None or _hay_algo_mas_en_la_region(pagina, region, hallada[1]):
+        return None
+    return hallada
 
 
 def _original(pagina: Any, region: Caja) -> tuple[bytes, int, int, Caja] | None:
