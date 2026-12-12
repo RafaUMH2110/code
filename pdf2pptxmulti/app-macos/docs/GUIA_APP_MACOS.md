@@ -711,3 +711,36 @@ a tomarse del PDF. La prueba 38 de `probar_app.py` lo comprueba.
 - `errores.py` pone `sys.excepthook` y `threading.excepthook`. La ventana del fallo se abre
   siempre en el hilo de la interfaz (señal en cola) y no se apila si el fallo se repite.
 - `MACOS_MINIMO` (en `requisitos.py`) y `construir_app.sh` tienen que decir lo mismo.
+
+## 34. Funciones grandes: cómo se trocearon y cómo mantenerlas pequeñas
+
+Entre la 1.10.12 y la 1.10.25 se refactorizaron las catorce funciones más complejas del motor y de la app (complejidad ciclomática de 23 a 70), sin cambiar su comportamiento. Quedan como orquestadoras que llaman a funciones pequeñas con un nombre que dice lo que hacen. La media del código es A (4,6) y no queda ninguna función de nivel E (30 o más); las once de nivel D (21–30) se dejaron como están a propósito, porque son geometría de PDF donde un cambio sutil pasa sin verse.
+
+| Función | Fichero | Antes → después | Piezas nuevas |
+|---|---|---|---|
+| `crear_plantilla_desde_pptx` | `motor/plantillas.py` | 70 → 9 | `_abrir_presentacion`, `_colores_deducidos`, `_tamanos_deducidos`, `_pie_deducido`, `_portada_oscura`, `_datos_de_plantilla` |
+| `_candidatas` | `motor/figuras_regiones.py` | 38 → 9 | `_palabras_de`, `_tamano_admisible`, `_tope_de_texto`, `_candidata_de_region`, `_anadir_ecuaciones` |
+| `ConstructorPptx.construir` | `motor/constructor.py` | 35 → 3 | `_planificar_figuras`, `_figura_de`, `_figuras_extra_de`, `_montar_diapositivas`, `_ecuaciones_del_texto`, `_informar_de_figuras` |
+| `generar_guion` | `motor/guion.py` | 34 → 13 | `_Cronometro`, `_lo_ya_generado`, `_planificar`, `_datos_del_lote`, `_adelantar_si_toca`, `_sumar_diapositivas`, `_rematar_guion` |
+| `_componer_listado` | `motor/extractos.py` | 31 → 7 | `_ancho_de_letra`, `_lineas_del_listado`, `_sin_numeros_de_linea` |
+| `imagen_de_pagina` | `motor/figuras_propias.py` | 29 → 8 | `_candidatas_de_la_pagina`, `_entregar_figura` |
+| `completar_notas` | `motor/notas.py` | 23 → 9 | `_sin_notas`, `_textos_de_las_paginas`, `_pedir_las_nuevas` |
+| `_Copia._montar` | `motor/copia_pptx.py` | 40 → 16 | `_encajar_en_la_diapositiva`, `_borrar_el_texto_escrito`, `_poner_lo_grafico`, `_poner_los_textos` |
+| `main` (línea de órdenes) | `motor/ejecucion.py` | 40 → 4 | `_orden_que_no_necesita_pdf`, `_preparar_el_pdf`, `_orden_sobre_el_pdf`, `_reconstruir_desde_guion`, `_copiar_desde_pptx`, `_ejecutar_orden` |
+| `revisar_guion` | `motor/revision.py` | 38 → 14 | `_avisar_de_paginas_sin_cubrir`, `_avisar_de_bloques`, `_avisar_de_lo_no_verificado` |
+| `_unica_imagen` | `motor/figuras_imagen.py` | 32 → 3 | `_imagen_sin_deformar`, `_hay_algo_mas_en_la_region` |
+| `_orden_equivalente` | `ventana_conversion.py` | 31 → 1 | `_orden_de_entrada_y_salida`, `_orden_del_modelo`, `_orden_del_aspecto_y_el_texto`, `_orden_de_las_casillas`, `_orden_de_los_ajustes` |
+| `_sin_formulas_repetidas` | `motor/constructor_figuras.py` | 31 → 9 | `_formulas_candidatas`, `_quitar_las_ya_escritas`, `_se_queda_vacia` |
+| `lo_que_queda_fuera` | `motor/cobertura.py` | 31 → 17 | `_hay_listado_sin_poner`, `_hay_tabla_sin_poner`, `_figuras_sin_poner`, `_informe_de_lo_que_falta` |
+
+(`_renglones` de `texto_pptx.py` y `colocar_huerfanas` de `reparto_figuras.py` se troceaban ya en la 1.10.10 y la 1.10.11: complejidad 56 → 1 y 56 → 9.)
+
+**Medirlo.** Con `radon` (no es dependencia de la app; se instala aparte): `radon cc -s -n C motor *.py` lista lo que pasa de 15, y `radon cc -a motor *.py` da la media. Criterio práctico: una función por encima de 30 se trocea al tocarla; por encima de 20, se mira.
+
+**Cambiar una función grande sin romperla.** Las baterías de `pruebas/` no bastan para refactorizar: pasan aunque cambie un detalle que no comprueban. El método que se usó, una función por PR:
+
+1. Antes de tocar nada, un script que ejecuta la función sobre muchas entradas (todos los PDF de `pruebas/entradas/` y `pruebas/referencia/`, más entradas aleatorias con semilla fija) y saca un hash de lo que devuelve y de lo que registra. Se ejecuta dos veces: si no sale igual, la entrada no es determinista y hay que fijarla antes de seguir. Lo que depende de un modelo se simula (`ClienteFalso` de `probar.py`, o una sustitución de `llamar_modelo`).
+2. Se trocea, y el hash tiene que salir idéntico. Si cambia, el cambio es del refactor, no de la prueba.
+3. Después, las tres baterías, `ruff`, `mypy` y la auditoría del repositorio.
+
+Los lotes en paralelo de `generar_guion` y la conversión de una carpeta entera no son deterministas ni antes del refactor; en esos casos se comparó solo lo estable (código de salida, o el conjunto de resultados).
