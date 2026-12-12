@@ -103,18 +103,26 @@ def _renglon_de_codigo(grupo: list[dict[str, Any]]) -> list[dict[str, Any]] | No
     return grupo if total and mono / total >= 0.85 else None
 
 
-def _componer_listado(renglones: list[tuple[float, list[dict[str, Any]]]]) -> tuple[str, Caja]:
-    """El texto de un listado, con la sangría deducida de la posición."""
+_Renglones = list[tuple[float, list[dict[str, Any]]]]
+
+
+def _ancho_de_letra(renglones: _Renglones) -> float:
+    """El ancho típico (la mediana) de una letra del listado, en puntos."""
     anchos = sorted(
         (s["bbox"][2] - s["bbox"][0]) / len(s["text"]) for _, g in renglones for s in g if len(s["text"]) > 1
     )
-    ancho = anchos[len(anchos) // 2] if anchos else 6.0
+    return anchos[len(anchos) // 2] if anchos else 6.0
 
-    def inicio(trozo: dict[str, Any]) -> float:
-        texto = trozo["text"]
-        return float(trozo["bbox"][0]) + (len(texto) - len(texto.lstrip())) * ancho
 
-    izquierda = min(inicio(g[0]) for _, g in renglones)
+def _inicio_de_trozo(trozo: dict[str, Any], ancho: float) -> float:
+    """Dónde empieza el texto de un trozo, contando como letras los espacios de la izquierda."""
+    texto = trozo["text"]
+    return float(trozo["bbox"][0]) + (len(texto) - len(texto.lstrip())) * ancho
+
+
+def _lineas_del_listado(renglones: _Renglones, ancho: float) -> list[str]:
+    """Una línea de texto por renglón, con la sangría deducida y las líneas en blanco que lo separan."""
+    izquierda = min(_inicio_de_trozo(g[0], ancho) for _, g in renglones)
     saltos = sorted(b2 - b1 for (b1, _), (b2, _) in zip(renglones, renglones[1:], strict=False))
     paso = saltos[len(saltos) // 4] if saltos else 12.0
     lineas: list[str] = []
@@ -125,20 +133,31 @@ def _componer_listado(renglones: list[tuple[float, list[dict[str, Any]]]]) -> tu
         previa = base
         linea = ""
         for trozo in grupo:
-            columna = max(0, round((inicio(trozo) - izquierda) / ancho))
+            columna = max(0, round((_inicio_de_trozo(trozo, ancho) - izquierda) / ancho))
             linea += " " * max(0, columna - len(linea)) + trozo["text"].strip()
             if trozo["text"].endswith(" "):
                 linea += " "
         lineas.append(linea.rstrip())
-    # Números de línea escritos en la misma letra monoespaciada.
+    return lineas
+
+
+def _sin_numeros_de_linea(lineas: list[str]) -> list[str]:
+    """Quita los números de línea escritos en la misma letra monoespaciada, si los hay."""
     con_texto = [x for x in lineas if x.strip()]
     numeros = [re.match(r"\s*(\d{1,4})(\s|$)", x) for x in con_texto]
-    if len(con_texto) > 2 and all(numeros):
-        valores = [int(m.group(1)) for m in numeros if m]
-        if valores == list(range(valores[0], valores[0] + len(valores))):
-            lineas = [re.sub(r"^\s*\d{1,4} ?", "", x) for x in lineas]
-            sobra = min(len(x) - len(x.lstrip()) for x in lineas if x.strip())
-            lineas = [x[sobra:] for x in lineas]
+    if len(con_texto) <= 2 or not all(numeros):
+        return lineas
+    valores = [int(m.group(1)) for m in numeros if m]
+    if valores != list(range(valores[0], valores[0] + len(valores))):
+        return lineas
+    lineas = [re.sub(r"^\s*\d{1,4} ?", "", x) for x in lineas]
+    sobra = min(len(x) - len(x.lstrip()) for x in lineas if x.strip())
+    return [x[sobra:] for x in lineas]
+
+
+def _componer_listado(renglones: _Renglones) -> tuple[str, Caja]:
+    """El texto de un listado, con la sangría deducida de la posición."""
+    lineas = _sin_numeros_de_linea(_lineas_del_listado(renglones, _ancho_de_letra(renglones)))
     cajas = [s["bbox"] for _, g in renglones for s in g]
     caja = (
         min(c[0] for c in cajas), min(c[1] for c in cajas),
