@@ -127,6 +127,46 @@ def _pedir(
     }
 
 
+def _sin_notas(guion: Guion) -> list[tuple[Diapositiva, str]]:
+    """Las diapositivas que no tienen notas, con las de la anterior si continúan en la misma página."""
+    faltan: list[tuple[Diapositiva, str]] = []
+    for i, d in enumerate(guion.diapositivas):
+        if d.tipo in TIPOS_CON_NOTAS and not d.notas.strip():
+            previa = guion.diapositivas[i - 1] if i else None
+            continua = previa is not None and previa.pagina == d.pagina
+            faltan.append((d, previa.notas if previa is not None and continua else ""))
+    return faltan
+
+
+def _textos_de_las_paginas(cfg: Config, nuevas: list[tuple[Diapositiva, str]]) -> dict[int, str]:
+    """El texto de las páginas de origen de esas diapositivas."""
+    paginas: dict[int, str] = {}
+    if cfg.pdf:
+        lector = abrir_pdf(cfg.pdf, cfg.contrasena)
+        for numero in {d.pagina for d, _ in nuevas if 0 < d.pagina <= len(lector.pages)}:
+            paginas[numero] = texto_de_pagina(lector, numero - 1)[:LETRAS_DE_PAGINA]
+    return paginas
+
+
+def _pedir_las_nuevas(
+    cliente: Any,
+    cfg: Config,
+    nuevas: list[tuple[Diapositiva, str]],
+    huellas: dict[int, str],
+    guardadas: dict[str, str],
+) -> None:
+    """Pide las notas de las diapositivas nuevas por grupos y las apunta en `guardadas`."""
+    log.info("→ notas del ponente para %d diapositiva(s) que no las tenían", len(nuevas))
+    paginas = _textos_de_las_paginas(cfg, nuevas)
+    for desde in range(0, len(nuevas), DIAPOSITIVAS_POR_LLAMADA):
+        comprobar_cancelacion(cfg)
+        grupo = nuevas[desde : desde + DIAPOSITIVAS_POR_LLAMADA]
+        respuesta = _pedir(cliente, cfg, grupo, paginas)
+        if respuesta is not None:
+            for i, (d, _) in enumerate(grupo):
+                guardadas[huellas[id(d)]] = respuesta.get(i, "")
+
+
 def completar_notas(cliente: Any, cfg: Config, guion: Guion, guardadas: dict[str, str]) -> int:
     """
     Pone notas a las diapositivas que no las tienen. Devuelve cuántas ha completado.
@@ -136,30 +176,13 @@ def completar_notas(cliente: Any, cfg: Config, guion: Guion, guardadas: dict[str
     """
     if not cfg.notas:
         return 0
-    faltan: list[tuple[Diapositiva, str]] = []
-    for i, d in enumerate(guion.diapositivas):
-        if d.tipo in TIPOS_CON_NOTAS and not d.notas.strip():
-            previa = guion.diapositivas[i - 1] if i else None
-            continua = previa is not None and previa.pagina == d.pagina
-            faltan.append((d, previa.notas if previa is not None and continua else ""))
+    faltan = _sin_notas(guion)
     if not faltan:
         return 0
     huellas = {id(d): _huella(d) for d, _ in faltan}
     nuevas = [(d, a) for d, a in faltan if huellas[id(d)] not in guardadas]
     if nuevas:
-        log.info("→ notas del ponente para %d diapositiva(s) que no las tenían", len(nuevas))
-        paginas: dict[int, str] = {}
-        if cfg.pdf:
-            lector = abrir_pdf(cfg.pdf, cfg.contrasena)
-            for numero in {d.pagina for d, _ in nuevas if 0 < d.pagina <= len(lector.pages)}:
-                paginas[numero] = texto_de_pagina(lector, numero - 1)[:LETRAS_DE_PAGINA]
-        for desde in range(0, len(nuevas), DIAPOSITIVAS_POR_LLAMADA):
-            comprobar_cancelacion(cfg)
-            grupo = nuevas[desde : desde + DIAPOSITIVAS_POR_LLAMADA]
-            respuesta = _pedir(cliente, cfg, grupo, paginas)
-            if respuesta is not None:
-                for i, (d, _) in enumerate(grupo):
-                    guardadas[huellas[id(d)]] = respuesta.get(i, "")
+        _pedir_las_nuevas(cliente, cfg, nuevas, huellas, guardadas)
     hechas = 0
     for d, _ in faltan:
         if texto := guardadas.get(huellas[id(d)], ""):
