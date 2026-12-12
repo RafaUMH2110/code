@@ -283,117 +283,120 @@ def _adelantar_lotes(
     return {apartado for apartado, _, _ in preparados}
 
 
-def generar_guion(cliente: Any, cfg: Config, info: InfoPdf, modo: str) -> Guion:
-    """Recorre el PDF por lotes y devuelve el guion completo."""
-    assert cfg.pdf is not None
-    lotes = partir_en_lotes(info.paginas, cfg.paginas_por_lote, cfg.paginas)
-    cupo = max(2, math.ceil(tope_de(cfg) / len(lotes)))
-    sistema = _redaccion.prompt_sistema(cfg)
-    guion = Guion(origen=info.ruta.name)
-    # Las páginas de cada bloque salen de los marcadores del PDF, si los trae:
-    # con ellas se le dice a cada lote qué bloques le tocan y no todos.
-    indice_bloques = bloques_del_pdf(cfg.pdf, cfg.contrasena) if cfg.bloques else []
-    if cfg.bloques:
-        log.info("Bloques temáticos fijados: %s", " · ".join(cfg.bloques))
+class _Cronometro:
+    """Cuánto tarda cada fase de la conversión."""
 
-    # Lo ya generado de esta misma conversión, si la hubo: una que se cortó a
-    # medias, o la misma repetida con otra plantilla.
-    clave = clave_de_conversion(cfg, info, modo) if cfg.cache else ""
+    def __init__(self) -> None:
+        self.tiempos: dict[str, float] = {}
+        self._marca = time.monotonic()
+
+    def __call__(self, fase: str) -> None:
+        ahora = time.monotonic()
+        self.tiempos[fase] = ahora - self._marca
+        self._marca = ahora
+
+    def resumen(self) -> str:
+        return " · ".join(f"{fase} {s:.1f} s" for fase, s in self.tiempos.items())
+
+
+def _lo_ya_generado(cliente: Any, cfg: Config, info: InfoPdf, modo: str, clave: str) -> dict[str, Any]:
+    """
+    Lo ya generado de esta misma conversión, si la hubo: una que se cortó a medias,
+    o la misma repetida con otra plantilla.
+    """
     guardado = leer_cache(clave) if clave else {}
     if clave and not guardado:
         guardado = aprovechar_la_otra_forma(cliente, cfg, info, modo)
         if guardado:
             escribir_cache(clave, guardado)
-    hechos: dict[str, Any] = dict(guardado.get("lotes") or {})
-    _anunciar_conversion(cfg, info, modo, lotes, hechos)
+    return guardado
 
-    tiempos: dict[str, float] = {}
-    marca = time.monotonic()
 
-    def cronometrar(fase: str) -> None:
-        nonlocal marca
-        ahora = time.monotonic()
-        tiempos[fase] = ahora - marca
-        marca = ahora
+def _planificar(
+    cliente: Any,
+    cfg: Config,
+    info: InfoPdf,
+    modo: str,
+    lotes: list[tuple[int, int]],
+    sistema: str,
+    clave: str,
+    guardado: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """El plan de la presentación (pedido o de la caché) y la caché actualizada."""
+    if not cfg.planificar:
+        return [], guardado
+    plan: list[dict[str, Any]] = guardado.get("plan") or pedir_plan(cliente, cfg, info, modo, lotes, sistema)
+    anunciar_plan(plan)
+    if clave and plan:
+        guardado = {**guardado, "plan": plan, "pdf": info.ruta.name}
+        escribir_cache(clave, guardado)
+    return plan, guardado
 
-    plan: list[dict[str, Any]] = []
-    if cfg.planificar:
-        plan = guardado.get("plan") or pedir_plan(cliente, cfg, info, modo, lotes, sistema)
-        anunciar_plan(plan)
-        if clave and plan:
-            guardado = {**guardado, "plan": plan, "pdf": info.ruta.name}
-            escribir_cache(clave, guardado)
-        cronometrar("plan")
 
-    # En paralelo se piden de golpe los lotes que faltan y el bucle de abajo los recoge en orden.
-    recien: set[str] = set()
-    a_la_vez = lotes_a_la_vez(cfg, sum(1 for d, h in lotes if f"{d}-{h}" not in hechos), bool(plan))
-    if a_la_vez > 1:
-        if not plan:
-            log.warning("⚠ Sin plan, los lotes a la vez no saben qué cuentan los demás: puede haber repetidas.")
+def _datos_del_lote(
+    cliente: Any,
+    cfg: Config,
+    info: InfoPdf,
+    modo: str,
+    guion: Guion,
+    lote: tuple[int, int],
+    etiqueta: str,
+    *,
+    cupo: int,
+    sistema: str,
+    indice_bloques: list[Any],
+    plan: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Pide un lote al modelo."""
+    desde, hasta = lote
+    instrucciones = prompt_lote(
+        cfg,
+        desde,
+        hasta,
+        info.paginas,
+        cupo,
+        [d.titulo for d in guion.diapositivas],
+        bloques_en_paginas(cfg.bloques, indice_bloques, desde, hasta) if cfg.bloques else (),
+        plan,
+    )
+    contenido = construir_contenido(cfg, modo, desde, hasta, instrucciones)
 
-        def guardar() -> None:
-            if clave:
-                escribir_cache(clave, {**guardado, "lotes": hechos, "pdf": info.ruta.name})
+    gastado = cfg.contador.coste(cfg.modelo) if cfg.contador.llamadas else None
+    log.info("→ %s%s", etiqueta, f" · van {gastado:.2f} $".replace(".", ",") if gastado else "")
+    return _cliente.llamar_modelo(
+        cliente,
+        cfg,
+        sistema=sistema,
+        contenido=contenido,
+        esquema=ESQUEMA_LOTE,
+        etiqueta=etiqueta,
+    )
 
-        recien = _adelantar_lotes(
-            cliente, cfg, info, modo, lotes, hechos,
-            simultaneos=a_la_vez, cupo=cupo, sistema=sistema,
-            indice_bloques=indice_bloques, plan=plan, guardar=guardar,
-        )
-        cronometrar("lotes en paralelo")
 
-    for n, (desde, hasta) in enumerate(lotes, 1):
-        comprobar_cancelacion(cfg)
-        etiqueta = f"lote {n}/{len(lotes)} (págs. {desde}-{hasta})"
-        apartado = f"{desde}-{hasta}"
-        if apartado in hechos:
-            if apartado not in recien:
-                log.info("→ %s · ⚡ de la caché, sin llamar a la API", etiqueta)
-            datos = hechos[apartado]
-        else:
-            instrucciones = prompt_lote(
-                cfg,
-                desde,
-                hasta,
-                info.paginas,
-                cupo,
-                [d.titulo for d in guion.diapositivas],
-                bloques_en_paginas(cfg.bloques, indice_bloques, desde, hasta)
-                if cfg.bloques
-                else (),
-                plan,
-            )
-            contenido = construir_contenido(cfg, modo, desde, hasta, instrucciones)
+def _sumar_diapositivas(guion: Guion, datos: dict[str, Any]) -> None:
+    """Añade al guion las diapositivas de un lote."""
+    nuevas = convertir_diapositivas(datos.get("diapositivas"))
+    if not nuevas:
+        log.info("   (sin contenido aprovechable en estas páginas)")
+    else:
+        log.info("   %d diapositiva(s)", len(nuevas))
+    guion.diapositivas.extend(nuevas)
 
-            gastado = cfg.contador.coste(cfg.modelo) if cfg.contador.llamadas else None
-            log.info("→ %s%s", etiqueta, f" · van {gastado:.2f} $".replace(".", ",") if gastado else "")
-            datos = _cliente.llamar_modelo(
-                cliente,
-                cfg,
-                sistema=sistema,
-                contenido=contenido,
-                esquema=ESQUEMA_LOTE,
-                etiqueta=etiqueta,
-            )
-            if clave:
-                # Se guarda en cuanto llega: si esto se corta en el lote
-                # siguiente, lo de este ya no se vuelve a pagar.
-                hechos[apartado] = datos
-                escribir_cache(clave, {**guardado, "lotes": hechos, "pdf": info.ruta.name})
-        nuevas = convertir_diapositivas(datos.get("diapositivas"))
-        if not nuevas:
-            log.info("   (sin contenido aprovechable en estas páginas)")
-        else:
-            log.info("   %d diapositiva(s)", len(nuevas))
-        guion.diapositivas.extend(nuevas)
 
-    if not guion.diapositivas:
-        raise ErrorDeUso(
-            "No se ha podido extraer contenido del PDF. Si es un PDF escaneado, "
-            "prueba --modo documento con un modelo más capaz."
-        )
-
+def _rematar_guion(
+    cliente: Any,
+    cfg: Config,
+    info: InfoPdf,
+    modo: str,
+    guion: Guion,
+    lotes: list[tuple[int, int]],
+    sistema: str,
+    clave: str,
+    guardado: dict[str, Any],
+    hechos: dict[str, Any],
+    cronometrar: _Cronometro,
+) -> None:
+    """Lo que viene tras los lotes: revisión, marco (portada, índice, cierre) y preguntas."""
     cronometrar("lotes")
     notas: dict[str, str] = dict(guardado.get("notas") or {})
     _pulir_guion(cliente, cfg, info, modo, guion, lotes, notas)
@@ -413,7 +416,99 @@ def generar_guion(cliente: Any, cfg: Config, info: InfoPdf, modo: str) -> Guion:
         guardado = _poner_preguntas(cliente, cfg, guion, clave, guardado)
         cronometrar("preguntas")
 
-    log.info("Tiempos: %s", " · ".join(f"{fase} {s:.1f} s" for fase, s in tiempos.items()))
+
+def _adelantar_si_toca(
+    cliente: Any,
+    cfg: Config,
+    info: InfoPdf,
+    modo: str,
+    lotes: list[tuple[int, int]],
+    hechos: dict[str, Any],
+    plan: list[dict[str, Any]],
+    *,
+    cupo: int,
+    sistema: str,
+    indice_bloques: list[Any],
+    clave: str,
+    guardado: dict[str, Any],
+) -> set[str]:
+    """Pide a la vez los lotes que faltan, si procede; devuelve los que acaba de pedir."""
+    a_la_vez = lotes_a_la_vez(cfg, sum(1 for d, h in lotes if f"{d}-{h}" not in hechos), bool(plan))
+    if a_la_vez <= 1:
+        return set()
+    if not plan:
+        log.warning("⚠ Sin plan, los lotes a la vez no saben qué cuentan los demás: puede haber repetidas.")
+
+    def guardar() -> None:
+        if clave:
+            escribir_cache(clave, {**guardado, "lotes": hechos, "pdf": info.ruta.name})
+
+    return _adelantar_lotes(
+        cliente, cfg, info, modo, lotes, hechos,
+        simultaneos=a_la_vez, cupo=cupo, sistema=sistema,
+        indice_bloques=indice_bloques, plan=plan, guardar=guardar,
+    )
+
+
+def generar_guion(cliente: Any, cfg: Config, info: InfoPdf, modo: str) -> Guion:
+    """Recorre el PDF por lotes y devuelve el guion completo."""
+    assert cfg.pdf is not None
+    lotes = partir_en_lotes(info.paginas, cfg.paginas_por_lote, cfg.paginas)
+    cupo = max(2, math.ceil(tope_de(cfg) / len(lotes)))
+    sistema = _redaccion.prompt_sistema(cfg)
+    guion = Guion(origen=info.ruta.name)
+    # Las páginas de cada bloque salen de los marcadores del PDF, si los trae:
+    # con ellas se le dice a cada lote qué bloques le tocan y no todos.
+    indice_bloques = bloques_del_pdf(cfg.pdf, cfg.contrasena) if cfg.bloques else []
+    if cfg.bloques:
+        log.info("Bloques temáticos fijados: %s", " · ".join(cfg.bloques))
+
+    clave = clave_de_conversion(cfg, info, modo) if cfg.cache else ""
+    guardado = _lo_ya_generado(cliente, cfg, info, modo, clave)
+    hechos: dict[str, Any] = dict(guardado.get("lotes") or {})
+    _anunciar_conversion(cfg, info, modo, lotes, hechos)
+
+    cronometrar = _Cronometro()
+    plan, guardado = _planificar(cliente, cfg, info, modo, lotes, sistema, clave, guardado)
+    if cfg.planificar:
+        cronometrar("plan")
+
+    # En paralelo se piden de golpe los lotes que faltan y el bucle de abajo los recoge en orden.
+    recien = _adelantar_si_toca(
+        cliente, cfg, info, modo, lotes, hechos, plan,
+        cupo=cupo, sistema=sistema, indice_bloques=indice_bloques, clave=clave, guardado=guardado,
+    )
+    if recien:
+        cronometrar("lotes en paralelo")
+
+    for n, lote in enumerate(lotes, 1):
+        comprobar_cancelacion(cfg)
+        etiqueta = f"lote {n}/{len(lotes)} (págs. {lote[0]}-{lote[1]})"
+        apartado = f"{lote[0]}-{lote[1]}"
+        if apartado in hechos:
+            if apartado not in recien:
+                log.info("→ %s · ⚡ de la caché, sin llamar a la API", etiqueta)
+            datos = hechos[apartado]
+        else:
+            datos = _datos_del_lote(
+                cliente, cfg, info, modo, guion, lote, etiqueta,
+                cupo=cupo, sistema=sistema, indice_bloques=indice_bloques, plan=plan,
+            )
+            if clave:
+                # Se guarda en cuanto llega: si esto se corta en el lote
+                # siguiente, lo de este ya no se vuelve a pagar.
+                hechos[apartado] = datos
+                escribir_cache(clave, {**guardado, "lotes": hechos, "pdf": info.ruta.name})
+        _sumar_diapositivas(guion, datos)
+
+    if not guion.diapositivas:
+        raise ErrorDeUso(
+            "No se ha podido extraer contenido del PDF. Si es un PDF escaneado, "
+            "prueba --modo documento con un modelo más capaz."
+        )
+
+    _rematar_guion(cliente, cfg, info, modo, guion, lotes, sistema, clave, guardado, hechos, cronometrar)
+    log.info("Tiempos: %s", cronometrar.resumen())
     return guion
 
 
