@@ -50,6 +50,23 @@ Cada repo aparece en el resumen final con su estado (`✓` correcto, `↻` simul
 
 Al terminar crea `~/RafaUMH2110/rafaumh2110.code-workspace` (en la carpeta de destino), con una carpeta por repo clonado (`code`, `apps`…), rutas relativas y los ajustes habituales (ocultar `__pycache__` y `.venv`, formateo con Ruff). Ábrelo en VS Code con **File → Open Workspace from File…**. Si ya existe **no se toca**, así que puedes personalizarlo; `-W` no lo crea. Dentro de `code`, `code.code-workspace` y `pdf2pptxgraph/pdf2pptxgraph.code-workspace` abren las apps por separado.
 
+## En lorca.umh.es: `clonar-todo-lorca.sh`
+
+Para el servidor lorca, donde los repos viven en `/home/rpuerto/RafaUMH2110`. Es el primer paso antes de `instalar-todo-lorca.sh`, y también sirve para ponerlos al día.
+
+```bash
+# En lorca, como rpuerto (basta con copiar este fichero; no necesita nada más que git)
+chmod +x clonar-todo-lorca.sh && ./clonar-todo-lorca.sh
+cd /home/rpuerto/RafaUMH2110/code/scripts/instalar-todo && ./instalar-todo-lorca.sh -h
+```
+
+Hace dos cosas: clona `code` si aún no está (trae `clonar-todo.sh`) y ejecuta el `clonar-todo.sh` del propio repo con `-o /home/rpuerto/RafaUMH2110`, que clona `apps` y actualiza los dos sin pisar cambios locales. Así la lógica es la de este mismo script y no hay dos copias que mantener.
+
+- Las opciones se pasan tal cual a `clonar-todo.sh`: `-n` (simulación), `-p` (subir commits locales), `-r "code"` (solo ese repo), `-W` (sin espacio de trabajo de VS Code).
+- Si se ejecuta con `sudo` o como root, se repite como `rpuerto`, para que los ficheros no queden a nombre de root.
+- Otro usuario o carpeta: `USUARIO_LORCA=otro DESTINO=/ruta ./clonar-todo-lorca.sh`.
+- Hace falta que lorca llegue a `github.com` por HTTPS; la restricción de lorca a http solo afecta a cómo se sirve la web.
+
 ## Notas
 
 - Reescribir con rebase afecta solo a tus commits locales **no subidos**. Si ya los habías subido, usa `git pull` normal.

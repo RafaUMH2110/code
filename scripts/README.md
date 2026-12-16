@@ -28,7 +28,8 @@ Scripts para clonar los repos públicos de `RafaUMH2110`, desplegar sus apps web
 | | `clonar-code-linux.sh` | Versión corta para Linux: clona o actualiza `code` en `~/RafaUMH2110/code` y cambia a la rama indicada (def.: `main`). Completa un clon parcial y no borra cambios locales |
 | | `instrucciones-clonar-code.md` | Guía de `clonar-code.sh` y `clonar-code-linux.sh` |
 | `clonar-todo/` | `clonar-todo.sh` | Clona o actualiza varios repos completos de `RafaUMH2110` (por defecto `code` y `apps`) en `~/RafaUMH2110/`. Con cambios locales no se rinde: guarda tus cambios (autostash), actualiza con rebase y los reaplica; avisa de commits sin subir (`-p` los sube) y de conflictos; `-n` simula |
-| | `instrucciones-clonar-todo.md` | Guía de `clonar-todo.sh` |
+| | `clonar-todo-lorca.sh` | Para lorca.umh.es: deja `code` y `apps` en `/home/rpuerto/RafaUMH2110/`. Clona `code` si falta y ejecuta su `clonar-todo.sh`, que clona `apps` y actualiza los dos. Con sudo se repite como `rpuerto` para que los ficheros no queden a nombre de root |
+| | `instrucciones-clonar-todo.md` | Guía de `clonar-todo.sh` y `clonar-todo-lorca.sh` |
 | `mac/` | `clonar-repo.sh` | Para macOS: clona (o actualiza con `git pull --ff-only`) un repo de GitHub en `/Users/rafa/Repos`. Por defecto `RafaUMH2110/code`; admite otro como argumento (`./clonar-repo.sh RafaUMH2110/apps`). Usa `gh` si está autenticado y, si no, `git` por HTTPS |
 | `mantenimiento-repos/` | `auditar-repos.py` | Revisa los repos de `RafaUMH2110` (secretos, ramas sin integrar, ficheros grandes y duplicados, workflows, enlaces rotos) sin modificar nada. Ver su README y el artifact de mantenimiento |
 | | `README.md` | Guía de uso y de la rutina de mantenimiento |
