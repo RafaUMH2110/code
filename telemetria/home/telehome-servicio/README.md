@@ -340,8 +340,10 @@ ofrecer un desplegable al dar de alta o editar un dispositivo, en vez de tener q
   Desde 0.9.1 el servicio solo envía el reto `WWW-Authenticate` (el diálogo nativo del navegador) a las *navegaciones*
   (`Sec-Fetch-Dest: document`, `iframe`…); a las peticiones `fetch` de las apps responde 401 sin reto, de modo que el
   navegador no abre su ventana por sorpresa. La interfaz del propio servicio, si recibe un 401, recarga la página una vez
-  para que el navegador pida la contraseña. Los navegadores que no envían `Sec-Fetch-Dest` (Safari anterior a 16.4)
-  conservan el comportamiento anterior.
+  para que el navegador pida la contraseña. Desde 0.14.1 una petición con la cabecera `X-TeleHome: 1` (la ponen todas
+  las apps y una navegación no puede) tampoco recibe el reto: por **http** los navegadores no envían `Sec-Fetch-Dest`, y
+  en lorca.umh.es las apps de iPhone y iPad abrían el diálogo de iOS en cada arranque, que no se guarda; ahora usan su
+  propia hoja de contraseña, que sí se recuerda. Sin ninguna de las dos señales (curl, navegación) el reto se mantiene.
 
 ## API (JSON)
 

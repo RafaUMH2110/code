@@ -221,8 +221,10 @@ def test_reto_de_contrasena_solo_en_navegacion(cloud_app):
     base, cfg, fake, tmp = cloud_app
     cfg.set_password("secreto-largo")
 
-    def reto(destino):
-        h = {"X-TeleHome": "1"}
+    def reto(destino=None, app=False):
+        h = {}
+        if app:
+            h["X-TeleHome"] = "1"
         if destino:
             h["Sec-Fetch-Dest"] = destino
         try:
@@ -231,9 +233,12 @@ def test_reto_de_contrasena_solo_en_navegacion(cloud_app):
             return e.code, e.headers.get("WWW-Authenticate")
         raise AssertionError("debería pedir contraseña")
 
-    assert reto(None)[0] == 401 and reto(None)[1].startswith("Basic")        # sin cabecera: como siempre
+    assert reto()[0] == 401 and reto()[1].startswith("Basic")                # sin cabeceras: como siempre
     assert reto("document")[1].startswith("Basic")                           # navegación: diálogo
     assert reto("empty") == (401, None)                                      # fetch de una app: sin diálogo
+    # Por http los navegadores no mandan Sec-Fetch-Dest: la cabecera de la app basta para no abrir el diálogo
+    assert reto(app=True) == (401, None)
+    assert reto("document", app=True) == (401, None)
 
 
 def test_virtual_device_error_says_so():
