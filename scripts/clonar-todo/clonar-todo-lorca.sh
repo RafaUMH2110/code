@@ -63,7 +63,20 @@ fi
 
 SCRIPT="$CODE/scripts/clonar-todo/clonar-todo.sh"
 if [ ! -f "$SCRIPT" ]; then
-  echo "No encuentro $SCRIPT. Comprueba que el clon de code está completo y en la rama main." >&2
+  # Un clon hecho antes (p. ej. por instalar-todo-lorca.sh) puede ser parcial (solo algunas carpetas)
+  # o estar atrasado y no traer todavía clonar-todo.sh: se completa y se actualiza.
+  echo "▶ A $CODE le falta clonar-todo.sh: se completa y se actualiza"
+  if [ "$(git -C "$CODE" config --get core.sparseCheckout || true)" = "true" ]; then
+    git -C "$CODE" sparse-checkout disable
+  fi
+  git -C "$CODE" fetch --quiet origin
+  if ! git -C "$CODE" pull --ff-only --quiet; then
+    echo "No se pudo actualizar $CODE (cambios locales o ramas distintas). Revisa:  git -C $CODE status" >&2
+    exit 1
+  fi
+fi
+if [ ! -f "$SCRIPT" ]; then
+  echo "Sigue sin existir $SCRIPT. Comprueba la rama de $CODE (debe ser main):  git -C $CODE branch" >&2
   exit 1
 fi
 
