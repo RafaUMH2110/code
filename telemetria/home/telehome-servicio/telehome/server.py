@@ -221,10 +221,15 @@ class Handler(BaseHTTPRequestHandler):
         """Cabecera que hace que el navegador abra su diálogo de contraseña.
 
         Solo se envía cuando es una navegación (la página, que no sabe pedirla ella misma). Las
-        peticiones de las apps (fetch/XHR, ``Sec-Fetch-Dest: empty``) reciben 401 a secas: así el
-        navegador no lanza su diálogo y la app usa su propio campo de contraseña. Sin la cabecera
-        ``Sec-Fetch-Dest`` (navegadores antiguos, curl) se mantiene el comportamiento de siempre.
+        peticiones de las apps reciben 401 a secas: así el navegador no lanza su diálogo y la app usa
+        su propio campo de contraseña, que sí recuerda. Una petición es de una app si lleva la cabecera
+        ``X-TeleHome`` (una navegación no puede ponerla) o si el navegador dice que es fetch/XHR
+        (``Sec-Fetch-Dest: empty``). La segunda señal no basta: por http los navegadores no envían
+        ``Sec-Fetch-*``, y sin la primera lorca.umh.es abría el diálogo del sistema en cada arranque,
+        que en iOS no se guarda. Sin ninguna de las dos señales (curl, navegación) se mantiene el reto.
         """
+        if self.headers.get("X-TeleHome") == "1":
+            return {}
         destino = (self.headers.get("Sec-Fetch-Dest") or "").strip().lower()
         if destino in ("", "document", "iframe", "frame", "embed", "object"):
             return {"WWW-Authenticate": 'Basic realm="TeleHome", charset="UTF-8"'}
