@@ -63,6 +63,7 @@ cd /home/rpuerto/RafaUMH2110/code/scripts/instalar-todo && ./instalar-todo-lorca
 Hace dos cosas: clona `code` si aún no está (trae `clonar-todo.sh`) y ejecuta el `clonar-todo.sh` del propio repo con `-o /home/rpuerto/RafaUMH2110`, que clona `apps` y actualiza los dos sin pisar cambios locales. Así la lógica es la de este mismo script y no hay dos copias que mantener.
 
 - Las opciones se pasan tal cual a `clonar-todo.sh`: `-n` (simulación), `-p` (subir commits locales), `-r "code"` (solo ese repo), `-W` (sin espacio de trabajo de VS Code).
+- Si ya hay un clon de `code` hecho antes (p. ej. por `instalar-todo-lorca.sh`, que a veces es parcial: solo algunas carpetas) y no trae `clonar-todo.sh`, lo completa y lo actualiza antes de seguir.
 - Si se ejecuta con `sudo` o como root, se repite como `rpuerto`, para que los ficheros no queden a nombre de root.
 - Otro usuario o carpeta: `USUARIO_LORCA=otro DESTINO=/ruta ./clonar-todo-lorca.sh`.
 - Hace falta que lorca llegue a `github.com` por HTTPS; la restricción de lorca a http solo afecta a cómo se sirve la web.
