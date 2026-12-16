@@ -944,7 +944,10 @@ instalar_telehome() {
   local hosts=() args=()
   inst="$(find "$ORIGEN" -type f -path '*/telemetria/home/telehome-servicio/linux/instalar-linux.sh' 2>/dev/null | head -1)"
   if [ -z "$inst" ]; then
-    [ "$TELEHOME" = 1 ] && log "AVISO: no se encontró telehome-servicio en los repos clonados (¿está seleccionado code/telemetria?)"
+    # Con --telehome, o si el servicio ya está instalado (se quedaría sin actualizar), no se calla
+    if [ "$TELEHOME" = 1 ] || [ -f /etc/systemd/system/telehome.service ]; then
+      log "AVISO: no se encontró telehome-servicio en los repos clonados (¿está seleccionado code/telemetria?): el servicio telehome NO se ha actualizado"
+    fi
     return 0
   fi
   ruta="${ENTRADA}telehome/"

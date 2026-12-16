@@ -33,6 +33,7 @@ chmod +x instalar-todo-lorca.sh
 
 - El resto de opciones (`-u`, `-o`, `-d`, `--docroot`, `--repos`, `--excluir`, `--listar`, `--sin-indice`, `--colector`, `--cron`, `--forzar`) funcionan como en la variante isa.
 - **TeleHome** se instala por defecto si `code/telemetria/home` está entre los repos clonados (`--sin-telehome` para omitirlo) y queda en `http://lorca.umh.es/rafa/telehome/`.
+  Si el servicio ya está instalado pero el instalador no encuentra su código, avisa de que **no se ha actualizado** (compruébalo en el pie de Ajustes de la app: «servicio X.Y.Z»). Usa siempre el script del repo (`~/RafaUMH2110/code/scripts/instalar-todo/`) y no una copia antigua.
 - La plantilla `index.html` (y los iconos) deben estar junto al script; si no, se usa la del repo `code` ya clonado y, en último caso, se genera un índice simple.
 - Las apps meteorológicas de `apps` están en `telemetria/meteo/` y aparecen en la categoría **Meteo** del portal.
 - El **catálogo** del repo `apps` (`.../rafa/apps/appindex/`) enlaza en relativo: desde este servidor abre las apps de este servidor, no las de GitHub Pages. Si solo se despliega parte del repo, el instalador quita de esa copia las entradas cuya app no está aquí y avisa en el registro de los enlaces rotos que queden en las portadas escritas a mano.
