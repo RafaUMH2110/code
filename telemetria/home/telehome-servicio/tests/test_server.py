@@ -607,26 +607,41 @@ def test_api_lugar_y_sol(app):
     assert call(base, "/api/sun")[1]["lat"] == 40.4
 
 
-def test_las_programaciones_son_cosa_de_administradores(app):
+def test_las_programaciones_el_usuario_solo_encendidos_y_apagados(app):
+    """Desde 0.15.0 el usuario de confianza ve y gestiona los horarios de encender/apagar; el resto es del administrador."""
     base, cfg, mon = app
     dev0 = cfg.devices[0]["id"]
     cfg.add_schedule({"name": "Mañanas", "device": dev0, "action": "switch", "value": True,
                       "when": {"kind": "clock", "time": "07:00"}})
+    cfg.add_schedule({"name": "Brillo noche", "device": dev0, "action": "level", "value": 20,
+                      "when": {"kind": "clock", "time": "22:00"}})
     cfg.set_admin_password("clave-admin-1")
     cfg.set_user_password("clave-usuario-1")
-    # el usuario de confianza no las ve ni las toca
     utok = call(base, "/api/login", "POST", {"password": "clave-usuario-1"})[1]["token"]
-    assert call(base, "/api/state", headers={"X-TeleHome-Admin": utok})[1]["schedules"] == []
-    for metodo, ruta, cuerpo in (("POST", "/api/schedules", {"name": "x"}),
-                                 ("PUT", "/api/schedules/mananas", {"enabled": False}),
-                                 ("DELETE", "/api/schedules/mananas", None),
-                                 ("POST", "/api/schedules/mananas/run", {}),
-                                 ("PUT", "/api/place", {"lat": 1, "lon": 1})):
-        assert call(base, ruta, metodo, cuerpo, headers={"X-TeleHome-Admin": utok})[0] == 403, ruta
-    # el administrador sí
+    H = {"X-TeleHome-Admin": utok}
+    # ve solo los de encender/apagar
+    assert [x["id"] for x in call(base, "/api/state", headers=H)[1]["schedules"]] == ["mananas"]
+    # crea, cambia y borra los suyos
+    nuevo = {"name": "Noche", "device": dev0, "action": "switch", "value": False,
+             "when": {"kind": "clock", "time": "23:30"}, "days": [1, 2, 3, 4, 5, 6, 7]}
+    st, r = call(base, "/api/schedules", "POST", nuevo, headers=H)
+    assert st == 201 and r["action"] == "switch"
+    assert call(base, "/api/schedules/mananas", "PUT", {"enabled": False}, headers=H)[0] == 200
+    assert call(base, "/api/schedules/noche", "DELETE", headers=H)[0] == 200
+    # no puede crear otras órdenes, ni convertir una suya en otra, ni tocar las del administrador
+    assert call(base, "/api/schedules", "POST", {**nuevo, "action": "level", "value": 50}, headers=H)[0] == 403
+    assert call(base, "/api/schedules/mananas", "PUT", {"action": "level", "value": 50}, headers=H)[0] == 403
+    assert call(base, "/api/schedules/brillo-noche", "PUT", {"enabled": False}, headers=H)[0] == 403
+    assert call(base, "/api/schedules/brillo-noche", "DELETE", headers=H)[0] == 403
+    # probar y el lugar del amanecer siguen siendo de administrador
+    assert call(base, "/api/schedules/mananas/run", "POST", {}, headers=H)[0] == 403
+    assert call(base, "/api/place", "PUT", {"lat": 1, "lon": 1}, headers=H)[0] == 403
+    # sin entrar, nada
+    assert call(base, "/api/schedules", "POST", nuevo)[0] in (401, 403)
+    # el administrador lo ve y lo toca todo
     atok = call(base, "/api/login", "POST", {"password": "clave-admin-1"})[1]["token"]
-    assert len(call(base, "/api/state", headers={"X-TeleHome-Admin": atok})[1]["schedules"]) == 1
-    assert call(base, "/api/schedules/mananas", "PUT", {"enabled": False}, headers={"X-TeleHome-Admin": atok})[0] == 200
+    assert len(call(base, "/api/state", headers={"X-TeleHome-Admin": atok})[1]["schedules"]) == 2
+    assert call(base, "/api/schedules/brillo-noche", "PUT", {"enabled": False}, headers={"X-TeleHome-Admin": atok})[0] == 200
     # api/sun es de lectura: lo ve cualquiera
     assert call(base, "/api/sun")[0] == 200
 

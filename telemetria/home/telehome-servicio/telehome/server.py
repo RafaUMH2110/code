@@ -32,7 +32,9 @@ FEATURES = ["luces", "escenas", "grupos", "transiciones", "temporizadores", "par
             # cualquier dispositivo y temporizadores que sobreviven a un reinicio
             "escena-puntual", "escena-transicion", "temporizador-persistente",
             # 0.13.0: estancias con nombre, que se definen, se renombran y se borran desde la app
-            "estancias"]
+            "estancias",
+            # 0.15.0: el usuario de confianza ve y gestiona los horarios de encender/apagar
+            "horarios-usuario"]
 # Lo que la app necesita saber para avisar antes de pedir algo caro (cada paso de una transición por la
 # nube es una llamada a Tuya) y para no llevar los topes a mano.
 LIMITS = {"max_devices": MAX_DEVICES, "max_scenes": MAX_SCENES, "max_groups": MAX_GROUPS,
@@ -371,7 +373,7 @@ def r_state(h: Handler, q):
                   "sesion": {"nivel": nivel, "admin_required": bool(h._admin_hash()), "user_required": bool(h._user_hash()),
                              "puede_mandar": nivel in ("user", "admin"), "ttl": dict(SESSION_TTL),
                              "user_sessions": h._sesiones("user") if admin else 0},
-                  "schedules": [dict(x) for x in c.config.schedules] if admin else [],
+                  "schedules": [dict(x) for x in c.config.schedules if admin or (nivel == "user" and x.get("action") == "switch")],
                   "max_schedules": MAX_SCHEDULES,
                   "scenes": [dict(x) for x in c.config.scenes], "groups": [dict(x) for x in c.config.groups],
                   "max_scenes": MAX_SCENES, "max_groups": MAX_GROUPS, "limits": LIMITS,
@@ -745,16 +747,41 @@ def _sched_body(h: Handler) -> Dict[str, Any]:
     return body
 
 
+def _sched_solo_switch(h: Handler, accion: Any) -> bool:
+    """Un usuario de confianza (0.15.0) puede crear y cambiar horarios de encender/apagar, nada más.
+    Devuelve False (y ya ha respondido 403) si no le toca."""
+    if h._is_admin() or accion == "switch":
+        return True
+    h._json(403, {"error": "Con la contraseña de usuario solo se pueden programar encendidos y apagados",
+                  "admin_required": True, "nivel_necesario": "admin"})
+    return False
+
+
 def r_sched_add(h: Handler, q):
-    sch = h.ctx.config.add_schedule(_sched_body(h))
+    body = _sched_body(h)
+    if not _sched_solo_switch(h, str(body.get("action", "")).strip().lower()):
+        return
+    sch = h.ctx.config.add_schedule(body)
     h._json(201, sch)
 
 
 def r_sched_upd(h: Handler, q, sched_id):
-    h._json(200, h.ctx.config.update_schedule(sched_id, _sched_body(h)))
+    body = _sched_body(h)
+    cur = h.ctx.config.get_schedule(sched_id)
+    if cur is None:
+        raise KeyError(sched_id)
+    # el usuario no puede tocar una programación de otro tipo, ni convertir una en otro tipo
+    if not _sched_solo_switch(h, cur.get("action")) or not _sched_solo_switch(h, body.get("action", cur.get("action"))):
+        return
+    h._json(200, h.ctx.config.update_schedule(sched_id, body))
 
 
 def r_sched_del(h: Handler, q, sched_id):
+    cur = h.ctx.config.get_schedule(sched_id)
+    if cur is None:
+        raise KeyError(sched_id)
+    if not _sched_solo_switch(h, cur.get("action")):
+        return
     h.ctx.config.delete_schedule(sched_id)
     h._json(200, {"deleted": sched_id})
 
@@ -926,7 +953,8 @@ ROUTES: List[Tuple[str, "re.Pattern", Callable]] = [
 SIN_SESION = {r_login, r_logout, r_admin_login}
 # Solo lee: no cambia nada, así que no exige ni usuario ni administrador (basta con poder ver el estado).
 SOLO_LEE = {r_refresh}
-SOLO_MANDO = {r_power, r_command, r_scene_apply, r_scene_apply_adhoc, r_group_command, r_timer_set, r_timer_del}
+SOLO_MANDO = {r_power, r_command, r_scene_apply, r_scene_apply_adhoc, r_group_command, r_timer_set, r_timer_del,
+              r_sched_add, r_sched_upd, r_sched_del}   # los tres últimos: el usuario solo con «switch» (ver _sched_solo_switch)
 
 
 def make_server(ctx: AppContext, host: str, port: int) -> ThreadingHTTPServer:

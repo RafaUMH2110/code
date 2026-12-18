@@ -1,4 +1,4 @@
 """TeleHome: monitor y control local de enchufes Tuya (Energeeks EG-EW008MC)."""
 
-__version__ = "0.14.1"
+__version__ = "0.15.0"
 APP_NAME = "TeleHome"
