@@ -14,6 +14,20 @@ Versión web (un solo fichero, `GenApp.html`) de `../optimizada-vscode/generar_a
 - Caché de prompts de Anthropic (`cache_control`), consumo y coste estimado por llamada y acumulado.
 - Validación del HTML, del JavaScript y de claves filtradas; importar/exportar configuración.
 
+## Plantillas de estilo
+Además de la base del script, hay cinco plantillas para elegir, todas con el mismo pie de página y compatibles con modo oscuro:
+
+| Plantilla | Carácter |
+|---|---|
+| Base (clásica) | La del script: cabecera sencilla y tarjeta central |
+| Editorial | Papel cálido, serif, columna estrecha |
+| Panel oscuro | Barra superior fija, tarjetas en rejilla y cifras destacadas |
+| Nórdico | Mucho aire, líneas finas, versalitas |
+| Barra lateral | Navegación a la izquierda; se pliega en móvil |
+| Colorido | Degradado, esquinas muy redondeadas, botones en píldora |
+
+Bajo el selector hay una miniatura de la elegida. **Vista previa** abre una galería con vista en vivo (móvil, tableta o completo) y el código; si lo editas, se guarda como «Personalizada». La elección se recuerda entre visitas.
+
 ## Mejoras sobre el script
 Gemini como tercer proveedor; respuesta en streaming con cancelación; vista previa (móvil/tableta/completa) con consola y «Corregir con IA»; edición manual del código; diff entre versiones y restauración; descarga de variantes en ZIP; sesiones guardadas en el navegador (IndexedDB); tema claro/oscuro; atajos Alt+1…6 y Ctrl+/.
 

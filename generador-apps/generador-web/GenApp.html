@@ -337,6 +337,28 @@ footer.pie p { margin: .15rem 0; }
   .var iframe { height: 60dvh; }
 }
 @media print { .topbar, .panel, .mnav, .splitter { display: none !important; } }
+
+/* ---- Plantillas: miniaturas, galería y vista previa ---- */
+.thumb { position: relative; overflow: hidden; border-radius: 6px; border: 1px solid var(--border); background: #fff; aspect-ratio: 1000 / 600; }
+.thumb iframe { position: absolute; left: 0; top: 0; width: 1000px; height: 600px; border: 0; transform-origin: 0 0; pointer-events: none; }
+.plmini { margin-top: .5rem; }
+.plmini .thumb { max-width: 260px; }
+.plgrid { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 1rem; }
+.plcards { display: flex; flex-direction: column; gap: .5rem; overflow: auto; max-height: 64vh; padding: 2px; }
+.plcard { display: flex; flex-direction: column; gap: .35rem; text-align: left; padding: .5rem; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; }
+.plcard:hover { border-color: var(--primary); }
+.plcard[aria-selected="true"] { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); }
+.plcard b { font-size: .9rem; display: flex; justify-content: space-between; gap: .4rem; }
+.plcard small { color: var(--muted); font-size: .76rem; line-height: 1.3; }
+.plcard .etq { font-size: .68rem; font-weight: 700; color: var(--primary); background: var(--primary-soft); padding: 0 .4rem; border-radius: 999px; align-self: center; }
+.plvista { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
+.pltools { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.pltools .seg span { padding: .25rem .6rem; font-size: .8rem; }
+.plmarco { height: 58vh; min-height: 280px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-s); overflow: auto; display: flex; justify-content: center; }
+.plmarco iframe { border: 0; background: #fff; width: 100%; height: 100%; }
+#plMarco[hidden], #txtPlantilla[hidden] { display: none; }
+#txtPlantilla { white-space: pre; height: 58vh; min-height: 280px; }
+@media (max-width: 760px) { .plgrid { grid-template-columns: 1fr; } .plcards { flex-direction: row; max-height: none; } .plcard { min-width: 190px; } }
 </style>
 </head>
 <body>
@@ -436,12 +458,12 @@ footer.pie p { margin: .15rem 0; }
           <div class="field" id="campoPlantilla">
             <label for="selPlantilla">Plantilla de estilo</label>
             <div class="keyrow">
-              <select id="selPlantilla">
-                <option value="base">Plantilla base incluida</option>
-                <option value="custom">Plantilla personalizada</option>
-                <option value="ninguna">Sin plantilla (desde cero)</option>
-              </select>
-              <button class="btn sm" type="button" id="btnPlantilla">Ver / editar</button>
+              <select id="selPlantilla"></select>
+              <button class="btn sm" type="button" id="btnPlantilla">Vista previa</button>
+            </div>
+            <div class="plmini" id="plMini">
+              <div class="thumb" id="plMiniThumb" aria-hidden="true"></div>
+              <p class="hint" id="plMiniDesc" style="margin:.35rem 0 0"></p>
             </div>
           </div>
 
@@ -687,7 +709,7 @@ footer.pie p { margin: .15rem 0; }
 
 <footer class="pie">
   <p>Rafael Puerto · Departamento de Ingeniería de Sistemas y Automática, UMH · r.puerto@umh.es</p>
-  <p>Última modificación: 19/12/2026 16:00</p>
+  <p>Última modificación: 19/12/2026 16:12</p>
   <p><em>Generado con IA · Revisado por el autor</em></p>
 </footer>
 
@@ -733,15 +755,34 @@ footer.pie p { margin: .15rem 0; }
 </dialog>
 
 <dialog id="dlgPlantilla" class="ancho" aria-labelledby="t-pla">
-  <div class="dlg-h"><h2 id="t-pla">Plantilla de estilo</h2><button class="icon-btn" data-cerrar aria-label="Cerrar"><svg class="i"><use href="#i-x"/></svg></button></div>
-  <div class="dlg-b">
-    <p class="muted small" style="margin:0">El modelo parte de esta plantilla para la estructura, los colores y el pie de página. Puedes editarla; se guardará como «personalizada».</p>
-    <textarea id="txtPlantilla" class="mono" rows="18" spellcheck="false" aria-label="Código de la plantilla" style="white-space:pre;min-height:50vh"></textarea>
+  <div class="dlg-h"><h2 id="t-pla">Plantillas de estilo</h2><button class="icon-btn" data-cerrar aria-label="Cerrar"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-b" style="padding:.75rem 1rem">
+    <div class="plgrid">
+      <div class="plcards" id="plCards" role="listbox" aria-label="Plantillas disponibles"></div>
+      <div class="plvista">
+        <div class="pltools">
+          <div class="seg" role="tablist" aria-label="Vista de la plantilla">
+            <label><input type="radio" name="plTab" value="vista" checked><span>Vista previa</span></label>
+            <label><input type="radio" name="plTab" value="codigo"><span>Código</span></label>
+          </div>
+          <div class="seg" id="plAnchoSeg" role="group" aria-label="Ancho de la vista">
+            <label><input type="radio" name="plAncho" value="390"><span>Móvil</span></label>
+            <label><input type="radio" name="plAncho" value="820"><span>Tableta</span></label>
+            <label><input type="radio" name="plAncho" value="0" checked><span>Completo</span></label>
+          </div>
+          <span class="hint" id="plNombre" style="margin-left:auto"></span>
+        </div>
+        <div class="plmarco" id="plMarco"><iframe id="plFrame" title="Vista previa de la plantilla" sandbox="" referrerpolicy="no-referrer"></iframe></div>
+        <textarea id="txtPlantilla" class="mono" spellcheck="false" aria-label="Código de la plantilla" hidden></textarea>
+        <p class="hint" style="margin:0">Puedes editar el código y ver el resultado en «Vista previa»; se guarda como «personalizada».</p>
+      </div>
+    </div>
   </div>
   <div class="dlg-f">
     <button class="btn" id="btnPlantillaFichero" type="button"><svg class="i"><use href="#i-up"/></svg> Cargar fichero</button>
-    <button class="btn" id="btnPlantillaReset" type="button">Restablecer la incluida</button>
-    <button class="btn primary" id="btnPlantillaGuardar" type="button">Guardar como personalizada</button>
+    <button class="btn" id="btnPlantillaReset" type="button">Restablecer</button>
+    <button class="btn" id="btnPlantillaGuardar" type="button">Guardar como personalizada</button>
+    <button class="btn primary" id="btnPlantillaUsar" type="button">Usar esta plantilla</button>
   </div>
 </dialog>
 
@@ -1583,6 +1624,245 @@ const BD = {
   async borrar(id) { try { await this.tx('readwrite', (st) => st.delete(id)); } catch (_) { this.mem.delete(id); } },
   async vaciar() { try { await this.tx('readwrite', (st) => st.clear()); } catch (_) { this.mem.clear(); } },
 };
+/* ---------- Catálogo de plantillas de estilo ----------
+   La «base» es la del script (plantilla_base.html). Las demás comparten el mismo pie de
+   página y las mismas clases de componentes (.card, .grid, .chip, .btn-sec, table, label…),
+   pero cambian la estructura, la tipografía y la paleta. Todas respetan prefers-color-scheme. */
+
+const EJEMPLO_COMPONENTES = (cls = '') => `
+    \x3C!-- EJEMPLO de los componentes disponibles: sustitúyelo por el contenido real de la app -->
+    <h2>Título de sección</h2>
+    <p class="suave">Texto de apoyo con el estilo secundario de la plantilla. <span class="chip">Etiqueta</span> <span class="chip ok">Correcto</span></p>
+    <div class="grid ${cls}">
+      <div>
+        <label for="ej-nombre">Campo de texto</label>
+        <input id="ej-nombre" type="text" placeholder="Escribe aquí…">
+      </div>
+      <div>
+        <label for="ej-lista">Lista desplegable</label>
+        <select id="ej-lista"><option>Opción A</option><option>Opción B</option></select>
+      </div>
+    </div>
+    <p><button type="button">Acción principal</button> <button type="button" class="btn-sec">Secundaria</button></p>
+    <table>
+      <thead><tr><th>Concepto</th><th>Valor</th><th>Estado</th></tr></thead>
+      <tbody>
+        <tr><td>Fila de ejemplo</td><td>12,5</td><td><span class="chip ok">Listo</span></td></tr>
+        <tr><td>Otra fila</td><td>8,0</td><td><span class="chip">Pendiente</span></td></tr>
+      </tbody>
+    </table>
+`;
+
+const pieDePagina = (autor) => `<footer>
+  <p>${esc(autor.nombre)} · ${esc(autor.departamento)} · ${esc(autor.email)}</p>
+  <p>Última modificación: ${FECHA_MARCADOR}</p>
+  <p><em>Generado con IA · Revisado por el autor</em></p>
+</footer>`;
+
+function ensamblarPlantilla(css, cuerpo) {
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nombre de la app</title>
+<style>
+${CSS_COMUN}
+${css}
+</style>
+</head>
+<body>
+${cuerpo}
+
+<script>
+  // Lógica de la app
+<\/script>
+
+</body>
+</html>
+`;
+}
+
+/* Reglas comunes de formularios y tablas, parametrizadas por variables CSS de cada plantilla. */
+const CSS_COMUN = `
+  * { box-sizing: border-box; }
+  .suave { color: var(--suave); }
+  label { display: block; font-weight: 600; margin-bottom: .35rem; font-size: .88rem; }
+  input, select, textarea { width: 100%; padding: .6rem .75rem; border: 1px solid var(--borde); border-radius: var(--r-campo, 8px); font: inherit; font-size: .95rem; background: var(--superficie); color: var(--texto); }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--primario); outline-offset: 1px; }
+  button { background: var(--primario); color: var(--sobre-primario, #fff); border: 1px solid var(--primario); border-radius: var(--r-boton, 8px); padding: .6rem 1.2rem; font: inherit; font-size: .93rem; font-weight: 600; cursor: pointer; transition: filter .15s ease, transform .1s ease; }
+  button:hover { filter: brightness(1.1); }
+  button:active { transform: translateY(1px); }
+  button.btn-sec { background: transparent; color: var(--primario); }
+  :focus-visible { outline: 2px solid var(--primario); outline-offset: 2px; }
+  .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin: 1rem 0; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; margin-top: 1rem; }
+  th, td { text-align: left; padding: .55rem .6rem; border-bottom: 1px solid var(--borde); }
+  th { color: var(--suave); font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; }
+  .chip { display: inline-block; padding: .1rem .6rem; border-radius: 999px; font-size: .78rem; font-weight: 600; background: var(--chip-fondo); color: var(--chip-texto); }
+  .chip.ok { background: var(--ok-fondo); color: var(--ok-texto); }
+  footer { color: var(--suave); font-size: .8rem; text-align: center; }
+  footer p { margin: .2rem 0; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+`;
+
+/* 1 · Editorial: papel cálido, serif, columna estrecha, filetes dobles */
+const PLANTILLA_EDITORIAL = (autor) => ensamblarPlantilla(`
+  :root { --fondo: #f8f3e8; --superficie: #fffdf8; --primario: #8f3a1c; --texto: #2b2118; --suave: #75675a; --borde: #d9cfbd; --chip-fondo: #efe5d1; --chip-texto: #6b4a1f; --ok-fondo: #dfe9d2; --ok-texto: #365a1f; --r-campo: 2px; --r-boton: 2px; font-size: 17px; }
+  @media (prefers-color-scheme: dark) { :root { --fondo: #1d1812; --superficie: #26201a; --primario: #e0875f; --sobre-primario: #1d1812; --texto: #f0e8da; --suave: #b3a591; --borde: #40372c; --chip-fondo: #3a2f22; --chip-texto: #e8cfa0; --ok-fondo: #2c3a22; --ok-texto: #b5d49b; } }
+  body { margin: 0; background: var(--fondo); color: var(--texto); font-family: Georgia, "Iowan Old Style", "Times New Roman", serif; line-height: 1.65; }
+  header { text-align: center; padding: 3rem 1.5rem 1.5rem; max-width: 720px; margin: 0 auto; }
+  header h1 { margin: 0; font-size: 2.4rem; font-weight: 700; letter-spacing: -.01em; padding: 1rem 0; border-top: 4px double var(--texto); border-bottom: 1px solid var(--texto); }
+  header p { margin: .9rem 0 0; font-style: italic; color: var(--suave); }
+  main { max-width: 720px; margin: 0 auto; padding: 1rem 1.5rem; }
+  .card { background: var(--superficie); border: 1px solid var(--borde); border-top: 3px solid var(--primario); padding: 1.75rem; margin-bottom: 1.5rem; }
+  h2 { font-size: 1.35rem; margin: 0 0 .4rem; }
+  label, th, button, .chip { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  footer { max-width: 720px; margin: 2.5rem auto 1.5rem; padding: 1rem 1.5rem 0; border-top: 1px solid var(--borde); font-style: italic; }
+  @media (max-width: 600px) { header h1 { font-size: 1.8rem; } main { padding: 1rem; } }`, `<header>
+  <h1>Nombre de la app</h1>
+  <p>Breve descripción de una línea de lo que hace la app.</p>
+</header>
+
+<main>
+  <div class="card">${EJEMPLO_COMPONENTES()}  </div>
+</main>
+
+${pieDePagina(autor)}`);
+
+/* 2 · Panel oscuro: barra superior fija, tarjetas con borde luminoso, cifras destacadas */
+const PLANTILLA_OSCURO = (autor) => ensamblarPlantilla(`
+  :root { --fondo: #0d1220; --superficie: #151c2f; --superficie-2: #1c2540; --primario: #35d49a; --sobre-primario: #04231a; --texto: #e6ebf7; --suave: #93a0bd; --borde: #263050; --chip-fondo: #22305a; --chip-texto: #9db8ff; --ok-fondo: #12362c; --ok-texto: #5be6b1; --r-campo: 8px; --r-boton: 8px; font-size: 15px; }
+  @media (prefers-color-scheme: light) { :root { --fondo: #eef1f8; --superficie: #ffffff; --superficie-2: #f4f6fc; --primario: #0f9d6e; --sobre-primario: #fff; --texto: #141b2e; --suave: #5b6783; --borde: #d6dcec; --chip-fondo: #e1e8ff; --chip-texto: #2f4a9a; --ok-fondo: #d4f3e6; --ok-texto: #0b6b49; } }
+  body { margin: 0; background: var(--fondo); color: var(--texto); font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.5; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: .9rem; padding: .8rem 1.5rem; background: color-mix(in srgb, var(--superficie) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--borde); }
+  header::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--primario); box-shadow: 0 0 12px var(--primario); flex: none; }
+  header h1 { margin: 0; font-size: 1.05rem; letter-spacing: .02em; }
+  header p { margin: 0 0 0 auto; color: var(--suave); font-size: .85rem; }
+  main { max-width: 1100px; margin: 0 auto; padding: 1.5rem; display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .card { background: linear-gradient(180deg, var(--superficie-2), var(--superficie)); border: 1px solid var(--borde); border-radius: 14px; padding: 1.4rem; box-shadow: 0 0 0 1px rgba(53, 212, 154, .04), 0 12px 30px -18px rgba(0, 0, 0, .6); }
+  .card.ancha { grid-column: 1 / -1; }
+  .kpi { font-size: 2.2rem; font-weight: 700; color: var(--primario); line-height: 1.1; }
+  h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .1em; color: var(--suave); margin: 0 0 .6rem; }
+  footer { max-width: 1100px; margin: 1rem auto 1.5rem; padding: 0 1.5rem; }
+  @media (max-width: 600px) { header p { display: none; } main { padding: 1rem; } }`, `<header>
+  <h1>Nombre de la app</h1>
+  <p>Breve descripción de una línea de lo que hace la app.</p>
+</header>
+
+<main>
+  <section class="card"><h2>Indicador</h2><div class="kpi">128</div><p class="suave">Cifra destacada de ejemplo</p></section>
+  <section class="card"><h2>Estado</h2><div class="kpi">98 %</div><p class="suave">Otra cifra de ejemplo</p></section>
+  <section class="card ancha">${EJEMPLO_COMPONENTES()}  </section>
+</main>
+
+${pieDePagina(autor)}`);
+
+/* 3 · Nórdico: blanco roto, mucho aire, líneas finas, etiquetas en versalitas */
+const PLANTILLA_NORDICO = (autor) => ensamblarPlantilla(`
+  :root { --fondo: #fbfbf9; --superficie: #ffffff; --primario: #12324a; --texto: #15181c; --suave: #6c737b; --borde: #e3e5e6; --chip-fondo: #eef1f2; --chip-texto: #3a4650; --ok-fondo: #e4f0ea; --ok-texto: #1f6b4a; --r-campo: 2px; --r-boton: 2px; font-size: 16px; }
+  @media (prefers-color-scheme: dark) { :root { --fondo: #101315; --superficie: #171b1e; --primario: #8cc3e6; --sobre-primario: #0b1a24; --texto: #ecefef; --suave: #98a1a8; --borde: #2a3034; --chip-fondo: #232a2f; --chip-texto: #c2ccd3; --ok-fondo: #1b3328; --ok-texto: #8fd1ae; } }
+  body { margin: 0; background: var(--fondo); color: var(--texto); font-family: "Helvetica Neue", Helvetica, system-ui, Arial, sans-serif; font-weight: 400; line-height: 1.6; }
+  header { max-width: 1040px; margin: 0 auto; padding: 5rem 2rem 2rem; }
+  header h1 { margin: 0; font-size: 3rem; font-weight: 300; letter-spacing: -.03em; line-height: 1.05; }
+  header p { margin: 1rem 0 0; max-width: 46ch; color: var(--suave); font-size: 1.05rem; }
+  main { max-width: 1040px; margin: 0 auto; padding: 1rem 2rem 2rem; }
+  .card { background: var(--superficie); border-top: 1px solid var(--texto); padding: 2rem 0 1rem; margin-bottom: 2rem; }
+  h2 { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .16em; color: var(--suave); margin: 0 0 1rem; }
+  label { font-size: .72rem; text-transform: uppercase; letter-spacing: .12em; color: var(--suave); }
+  input, select, textarea { border: 0; border-bottom: 1px solid var(--texto); padding-left: 0; background: transparent; }
+  button { text-transform: uppercase; letter-spacing: .1em; font-size: .78rem; padding: .8rem 1.6rem; }
+  th { letter-spacing: .12em; }
+  .chip { border-radius: 2px; }
+  footer { max-width: 1040px; margin: 3rem auto 2rem; padding: 1.5rem 2rem 0; border-top: 1px solid var(--borde); text-align: left; }
+  @media (max-width: 600px) { header { padding: 2.5rem 1.25rem 1rem; } header h1 { font-size: 2.1rem; } main, footer { padding-left: 1.25rem; padding-right: 1.25rem; } }`, `<header>
+  <h1>Nombre de la app</h1>
+  <p>Breve descripción de una línea de lo que hace la app.</p>
+</header>
+
+<main>
+  <section class="card">${EJEMPLO_COMPONENTES()}  </section>
+</main>
+
+${pieDePagina(autor)}`);
+
+/* 4 · Barra lateral: navegación a la izquierda y contenido a la derecha (se pliega en móvil) */
+const PLANTILLA_LATERAL = (autor) => ensamblarPlantilla(`
+  :root { --fondo: #eef3f6; --superficie: #ffffff; --primario: #0e7490; --texto: #17252e; --suave: #5d717d; --borde: #d8e2e8; --lateral: #0b2c3d; --lateral-texto: #cfe3ec; --chip-fondo: #dff0f5; --chip-texto: #0a566c; --ok-fondo: #d7f1e3; --ok-texto: #0d6b3e; --r-campo: 6px; --r-boton: 6px; font-size: 15px; }
+  @media (prefers-color-scheme: dark) { :root { --fondo: #0c1418; --superficie: #131e24; --primario: #3cc3e3; --sobre-primario: #06222b; --texto: #e3eef3; --suave: #8ea6b2; --borde: #25353d; --lateral: #08161d; --chip-fondo: #173a46; --chip-texto: #8fdcf0; --ok-fondo: #153a28; --ok-texto: #7fdca8; } }
+  body { margin: 0; min-height: 100vh; display: grid; grid-template-columns: 250px 1fr; grid-template-rows: 1fr auto; grid-template-areas: "lateral contenido" "lateral pie"; background: var(--fondo); color: var(--texto); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.5; }
+  aside { grid-area: lateral; background: var(--lateral); color: var(--lateral-texto); padding: 1.5rem 1rem; position: sticky; top: 0; height: 100vh; overflow: auto; }
+  aside h1 { margin: 0 .5rem .25rem; font-size: 1.2rem; color: #fff; }
+  aside p { margin: 0 .5rem 1.5rem; font-size: .82rem; opacity: .75; }
+  nav a { display: block; padding: .55rem .75rem; margin-bottom: .2rem; border-radius: 6px; color: inherit; text-decoration: none; font-size: .92rem; }
+  nav a:hover { background: rgba(255, 255, 255, .08); }
+  nav a[aria-current="page"] { background: var(--primario); color: var(--sobre-primario, #fff); font-weight: 600; }
+  main { grid-area: contenido; padding: 1.75rem; max-width: 980px; width: 100%; }
+  .card { background: var(--superficie); border: 1px solid var(--borde); border-radius: 10px; padding: 1.5rem; margin-bottom: 1.25rem; box-shadow: 0 1px 3px rgba(0, 0, 0, .05); }
+  h2 { font-size: 1.15rem; margin: 0 0 .4rem; }
+  footer { grid-area: pie; padding: 1rem 1.75rem 1.5rem; }
+  @media (max-width: 800px) {
+    body { grid-template-columns: 1fr; grid-template-areas: "lateral" "contenido" "pie"; }
+    aside { position: static; height: auto; padding: 1rem; }
+    aside p { display: none; }
+    nav { display: flex; gap: .3rem; overflow-x: auto; }
+    nav a { white-space: nowrap; margin: 0; }
+    main { padding: 1rem; }
+  }`, `<aside>
+  <h1>Nombre de la app</h1>
+  <p>Breve descripción de una línea de lo que hace la app.</p>
+  <nav aria-label="Secciones">
+    <a href="#inicio" aria-current="page">Inicio</a>
+    <a href="#datos">Datos</a>
+    <a href="#ajustes">Ajustes</a>
+  </nav>
+</aside>
+
+<main id="inicio">
+  <div class="card">${EJEMPLO_COMPONENTES()}  </div>
+</main>
+
+${pieDePagina(autor)}`);
+
+/* 5 · Colorido: cabecera con degradado, esquinas muy redondeadas, botones en píldora */
+const PLANTILLA_VIVO = (autor) => ensamblarPlantilla(`
+  :root { --fondo: #f6f2ff; --superficie: #ffffff; --primario: #7c3aed; --acento: #f43f8e; --texto: #241a3a; --suave: #6f6590; --borde: #e6dcfb; --chip-fondo: #efe6ff; --chip-texto: #5b21b6; --ok-fondo: #d9f7e8; --ok-texto: #0f7a48; --r-campo: 14px; --r-boton: 999px; font-size: 16px; }
+  @media (prefers-color-scheme: dark) { :root { --fondo: #17102b; --superficie: #211842; --primario: #a78bfa; --acento: #ff6aa9; --sobre-primario: #170d33; --texto: #f3eeff; --suave: #b4a6d9; --borde: #382a66; --chip-fondo: #33265e; --chip-texto: #d8c9ff; --ok-fondo: #14392a; --ok-texto: #7ee0ae; } }
+  body { margin: 0; background: var(--fondo); color: var(--texto); font-family: "Nunito", "Trebuchet MS", system-ui, sans-serif; line-height: 1.55; }
+  header { background: linear-gradient(120deg, #7c3aed 0%, #f43f8e 60%, #fb923c 100%); color: #fff; padding: 2.5rem 1.5rem 4.5rem; text-align: center; border-radius: 0 0 36px 36px; }
+  header h1 { margin: 0; font-size: 2.2rem; font-weight: 800; letter-spacing: -.01em; }
+  header p { margin: .5rem auto 0; max-width: 48ch; opacity: .92; }
+  main { max-width: 820px; margin: -3rem auto 0; padding: 0 1.25rem; position: relative; }
+  .card { background: var(--superficie); border: 2px solid var(--borde); border-radius: 24px; padding: 1.75rem; margin-bottom: 1.25rem; box-shadow: 0 18px 40px -22px rgba(124, 58, 237, .55); }
+  h2 { font-size: 1.3rem; margin: 0 0 .4rem; background: linear-gradient(90deg, var(--primario), var(--acento)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  button { background: linear-gradient(90deg, var(--primario), var(--acento)); border: 0; padding: .7rem 1.5rem; }
+  button.btn-sec { background: transparent; border: 2px solid var(--primario); color: var(--primario); padding: .6rem 1.4rem; }
+  th { color: var(--primario); }
+  footer { max-width: 820px; margin: 2rem auto 1.5rem; padding: 0 1.25rem; }
+  @media (max-width: 600px) { header h1 { font-size: 1.7rem; } .card { padding: 1.25rem; border-radius: 20px; } }`, `<header>
+  <h1>Nombre de la app</h1>
+  <p>Breve descripción de una línea de lo que hace la app.</p>
+</header>
+
+<main>
+  <div class="card">${EJEMPLO_COMPONENTES()}  </div>
+</main>
+
+${pieDePagina(autor)}`);
+
+const PLANTILLAS = [
+  { id: 'base', nombre: 'Base (clásica)', desc: 'La del script: cabecera sencilla, tarjeta central y azul institucional.', gen: plantillaBase },
+  { id: 'editorial', nombre: 'Editorial', desc: 'Papel cálido, tipografía serif, columna estrecha y filetes. Para textos y fichas.', gen: PLANTILLA_EDITORIAL },
+  { id: 'oscuro', nombre: 'Panel oscuro', desc: 'Barra superior fija, tarjetas en rejilla y cifras destacadas. Para paneles y datos.', gen: PLANTILLA_OSCURO },
+  { id: 'nordico', nombre: 'Nórdico', desc: 'Mucho aire, líneas finas y etiquetas en versalitas. Sobrio y minimalista.', gen: PLANTILLA_NORDICO },
+  { id: 'lateral', nombre: 'Barra lateral', desc: 'Navegación a la izquierda y contenido a la derecha; se pliega en móvil. Para apps con varias secciones.', gen: PLANTILLA_LATERAL },
+  { id: 'vivo', nombre: 'Colorido', desc: 'Cabecera con degradado, esquinas muy redondeadas y botones en píldora. Cercano y alegre.', gen: PLANTILLA_VIVO },
+];
+const plantillaDeCatalogo = (id) => PLANTILLAS.find((p) => p.id === id) || null;
+/** HTML de una plantilla del catálogo, o de la base si el id no existe. */
+const htmlPlantilla = (id, autor) => (plantillaDeCatalogo(id) || PLANTILLAS[0]).gen(autor);
+/** Para previsualizar: sustituye el marcador de fecha por la fecha real y quita los scripts (el marco va sin permisos). */
+const htmlParaVista = (html) => html.split(FECHA_MARCADOR).join(ahoraTxt()).replace(/<script[\s\S]*?<\/script>/gi, '');
 
 /* =====================================================================
    PARTE 2 · Estado y lógica de la interfaz
@@ -1593,7 +1873,7 @@ const AJ_DEF = () => ({
   proveedor: 'anthropic', modelos: { ...MODELO_DEF }, maxTokens: MAX_TOKENS_DEFECTO,
   stream: true, autoAmpliar: true, mostrarCodigo: false, cache: true,
   autor: { ...AUTOR_DEF }, precios: {}, tema: 'auto', anchoPanel: 0, extra: '',
-  enfoques: ENFOQUES.slice(), plantillaCustom: '', recordar: { anthropic: false, openai: false, gemini: false }, almacen: false,
+  enfoques: ENFOQUES.slice(), plantillaCustom: '', plantilla: 'base', recordar: { anthropic: false, openai: false, gemini: false }, almacen: false,
 });
 function cargarAjustes() {
   const d = AJ_DEF();
@@ -1647,7 +1927,76 @@ function plantillaActual() {
   const m = $('#selPlantilla').value;
   if (m === 'ninguna') return '';
   if (m === 'custom' && S.aj.plantillaCustom.trim()) return S.aj.plantillaCustom;
-  return plantillaBase(S.aj.autor);
+  return htmlPlantilla(m, S.aj.autor);
+}
+/* ---------- Plantillas: selector, miniaturas y vista previa ---------- */
+const PL = { sel: 'base' };
+function rellenarSelectorPlantillas() {
+  const o = PLANTILLAS.map((p) => `<option value="${p.id}">${esc(p.nombre)}</option>`);
+  o.push('<option value="custom">Personalizada</option>', '<option value="ninguna">Sin plantilla (desde cero)</option>');
+  $('#selPlantilla').innerHTML = o.join('');
+  const v = S.aj.plantilla;
+  $('#selPlantilla').value = (v === 'custom' || v === 'ninguna' || plantillaDeCatalogo(v)) ? v : 'base';
+}
+/** Miniatura escalada de un HTML dentro de un contenedor .thumb (iframe sin scripts). */
+function pintarMiniatura(cont, html) {
+  cont.innerHTML = '';
+  if (!html) { cont.innerHTML = '<div style="display:grid;place-items:center;height:100%;color:#667;font-size:.8rem;text-align:center;padding:.5rem">Sin plantilla: el modelo parte de cero</div>'; return; }
+  const f = document.createElement('iframe');
+  f.setAttribute('sandbox', ''); f.setAttribute('tabindex', '-1'); f.setAttribute('loading', 'lazy'); f.title = 'Miniatura';
+  f.srcdoc = htmlParaVista(html);
+  cont.appendChild(f);
+  escalarMiniatura(cont);
+}
+function escalarMiniatura(cont) {
+  const f = cont.firstElementChild;
+  if (f && f.tagName === 'IFRAME' && cont.clientWidth) f.style.transform = `scale(${cont.clientWidth / 1000})`;
+}
+const roMini = typeof ResizeObserver === 'function' ? new ResizeObserver((es) => es.forEach((e) => escalarMiniatura(e.target))) : null;
+function htmlDeSeleccion(id) {
+  if (id === 'ninguna') return '';
+  if (id === 'custom') return S.aj.plantillaCustom.trim() ? S.aj.plantillaCustom : htmlPlantilla('base', S.aj.autor);
+  return htmlPlantilla(id, S.aj.autor);
+}
+function pintarMiniPlantilla() {
+  const id = $('#selPlantilla').value, c = $('#plMiniThumb');
+  pintarMiniatura(c, htmlDeSeleccion(id));
+  if (roMini) roMini.observe(c);
+  const p = plantillaDeCatalogo(id);
+  $('#plMiniDesc').textContent = p ? p.desc : id === 'custom' ? (S.aj.plantillaCustom.trim() ? 'Tu plantilla personalizada.' : 'Aún vacía: pulsa «Vista previa» para crearla.') : 'El modelo diseña la página sin una plantilla de partida.';
+  $('#plMini').hidden = false;
+}
+function pintarTarjetasPlantilla() {
+  const cont = $('#plCards'); cont.innerHTML = '';
+  const lista = PLANTILLAS.map((p) => ({ id: p.id, nombre: p.nombre, desc: p.desc }));
+  if (S.aj.plantillaCustom.trim()) lista.push({ id: 'custom', nombre: 'Personalizada', desc: 'La que has guardado tú.' });
+  for (const p of lista) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'plcard'; b.setAttribute('role', 'option'); b.dataset.id = p.id;
+    b.setAttribute('aria-selected', String(p.id === PL.sel));
+    b.innerHTML = `<div class="thumb"></div><b>${esc(p.nombre)}${$('#selPlantilla').value === p.id ? '<span class="etq">en uso</span>' : ''}</b><small>${esc(p.desc)}</small>`;
+    cont.appendChild(b);
+    const t = b.querySelector('.thumb'); pintarMiniatura(t, htmlDeSeleccion(p.id)); if (roMini) roMini.observe(t);
+  }
+}
+function elegirEnGaleria(id) {
+  PL.sel = id;
+  $('#txtPlantilla').value = htmlDeSeleccion(id);
+  $$('#plCards .plcard').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.id === id)));
+  const p = plantillaDeCatalogo(id);
+  $('#plNombre').textContent = p ? p.nombre : 'Personalizada';
+  mostrarTabPlantilla();
+}
+function anchoVistaPlantilla() { const r = document.querySelector('input[name=plAncho]:checked'); return r ? +r.value : 0; }
+function mostrarTabPlantilla() {
+  const t = document.querySelector('input[name=plTab]:checked').value;
+  const ver = t === 'vista';
+  $('#plMarco').hidden = !ver; $('#txtPlantilla').hidden = ver; $('#plAnchoSeg').style.visibility = ver ? 'visible' : 'hidden';
+  if (ver) {
+    const w = anchoVistaPlantilla(), f = $('#plFrame');
+    f.style.width = w ? w + 'px' : '100%'; f.style.maxWidth = '100%';
+    f.srcdoc = htmlParaVista($('#txtPlantilla').value);
+  }
 }
 function nuevaSesion() {
   return { id: uid(), nombre: '', creada: Date.now(), actualizada: Date.now(), modo: 'nueva', descripcion: '', nombreFichero: '',
@@ -2424,7 +2773,11 @@ function ligar() {
   $$('input[name=modo]').forEach((r) => r.addEventListener('change', () => { S.modo = r.value; pintarModo(); }));
   $('#descripcion').addEventListener('input', (e) => { $('#descCuenta').textContent = `${fmtN(e.target.value.length)} caracteres`; actualizarEstimacion(); if (S.tab === 'peticion') renderPeticion(); });
   $('#nVar').addEventListener('change', actualizarEstimacion);
-  $('#selPlantilla').addEventListener('change', () => { if ($('#selPlantilla').value === 'custom' && !S.aj.plantillaCustom.trim()) abrirPlantilla(); actualizarEstimacion(); });
+  $('#selPlantilla').addEventListener('change', () => {
+    const v = $('#selPlantilla').value; S.aj.plantilla = v; guardarAjustes();
+    if (v === 'custom' && !S.aj.plantillaCustom.trim()) abrirPlantilla(); else pintarMiniPlantilla();
+    actualizarEstimacion();
+  });
   $('#btnPlantilla').addEventListener('click', abrirPlantilla);
   $('#btnDescFichero').addEventListener('click', () => { $('#fileTexto').value = ''; $('#fileTexto').click(); });
   $('#fileTexto').addEventListener('change', (e) => { if (e.target.files[0]) manejarFichero(e.target.files[0]); });
@@ -2569,12 +2922,25 @@ function ligar() {
   $('#fileJson').addEventListener('change', (e) => { if (e.target.files[0]) manejarFichero(e.target.files[0]); });
 
   /* Plantilla */
-  $('#btnPlantillaFichero').addEventListener('click', () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.html,.htm'; i.onchange = async () => { if (i.files[0]) $('#txtPlantilla').value = await leerFichero(i.files[0]); }; i.click(); });
-  $('#btnPlantillaReset').addEventListener('click', () => { $('#txtPlantilla').value = plantillaBase(S.aj.autor); });
+  $('#btnPlantillaFichero').addEventListener('click', () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.html,.htm'; i.onchange = async () => { if (i.files[0]) { $('#txtPlantilla').value = await leerFichero(i.files[0]); mostrarTabPlantilla(); } }; i.click(); });
+  $('#btnPlantillaReset').addEventListener('click', () => { $('#txtPlantilla').value = htmlDeSeleccion(plantillaDeCatalogo(PL.sel) ? PL.sel : 'base'); mostrarTabPlantilla(); });
   $('#btnPlantillaGuardar').addEventListener('click', () => {
     const t = $('#txtPlantilla').value; if (!t.trim()) { toast('La plantilla está vacía.', true); return; }
-    S.aj.plantillaCustom = t; guardarAjustes(); $('#selPlantilla').value = 'custom'; $('#dlgPlantilla').close(); actualizarEstimacion(); toast('Plantilla personalizada guardada.');
+    S.aj.plantillaCustom = t; S.aj.plantilla = 'custom'; guardarAjustes(); $('#selPlantilla').value = 'custom';
+    $('#dlgPlantilla').close(); pintarMiniPlantilla(); actualizarEstimacion(); toast('Plantilla personalizada guardada y seleccionada.');
   });
+  $('#btnPlantillaUsar').addEventListener('click', () => {
+    const t = $('#txtPlantilla').value, p = plantillaDeCatalogo(PL.sel);
+    if (p && t !== htmlDeSeleccion(PL.sel)) { S.aj.plantillaCustom = t; PL.sel = 'custom'; }   // si la ha editado, se conserva como personalizada
+    else if (PL.sel === 'custom') S.aj.plantillaCustom = t;
+    if (PL.sel === 'custom' && !S.aj.plantillaCustom.trim()) { toast('La plantilla está vacía.', true); return; }
+    S.aj.plantilla = PL.sel; guardarAjustes(); $('#selPlantilla').value = PL.sel;
+    $('#dlgPlantilla').close(); pintarMiniPlantilla(); actualizarEstimacion();
+    toast('Plantilla «' + (plantillaDeCatalogo(PL.sel)?.nombre || 'Personalizada') + '» seleccionada.');
+  });
+  $('#plCards').addEventListener('click', (e) => { const b = e.target.closest('.plcard'); if (b) elegirEnGaleria(b.dataset.id); });
+  $$('input[name=plTab], input[name=plAncho]').forEach((r) => r.addEventListener('change', mostrarTabPlantilla));
+  $('#txtPlantilla').addEventListener('input', () => { const p = plantillaDeCatalogo(PL.sel); if (p) $('#plNombre').textContent = p.nombre + ' (editada)'; });
 
   /* Ajustes */
   $('#ajTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-aj]'); if (b) ajTab(b.dataset.aj); });
@@ -2638,11 +3004,20 @@ function ligar() {
   window.addEventListener('beforeunload', (e) => { if (S.ejecutando) { e.preventDefault(); e.returnValue = ''; } });
 }
 
-function abrirPlantilla() { $('#txtPlantilla').value = S.aj.plantillaCustom.trim() ? S.aj.plantillaCustom : plantillaBase(S.aj.autor); $('#dlgPlantilla').showModal(); }
+function abrirPlantilla() {
+  const v = $('#selPlantilla').value;
+  PL.sel = (v === 'ninguna') ? 'base' : v;
+  document.querySelector('input[name=plTab][value=vista]').checked = true;
+  pintarTarjetasPlantilla();
+  $('#dlgPlantilla').showModal();
+  elegirEnGaleria(PL.sel);
+  $$('#plCards .thumb').forEach(escalarMiniatura);
+  const sel = $('#plCards .plcard[aria-selected="true"]'); if (sel) sel.scrollIntoView({ block: 'nearest' });
+}
 function aplicarAncho() { if (S.aj.anchoPanel) document.documentElement.style.setProperty('--panel-w', S.aj.anchoPanel + 'px'); }
 
 function iniciar() {
-  aplicarTema(); aplicarAncho(); pintarAyuda(); pintarAjustesEnPanel(); pintarModo(); pintarBase(); aplicarDispositivo();
+  aplicarTema(); aplicarAncho(); pintarAyuda(); rellenarSelectorPlantillas(); pintarAjustesEnPanel(); pintarModo(); pintarMiniPlantilla(); pintarBase(); aplicarDispositivo();
   ligar(); renderTodo(); vistaMovil('peticion');
 }
 iniciar();
