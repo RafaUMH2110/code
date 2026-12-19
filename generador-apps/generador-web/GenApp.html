@@ -1,0 +1,2651 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GenApp · Generador de apps web de un solo HTML</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232d3e8c'/%3E%3Cpath d='M22 24l-10 8 10 8M42 24l10 8-10 8M35 18l-6 28' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+/* =====================================================================
+   GenApp · réplica web de «generador-apps/optimizada-vscode»
+   Distribución: barra superior fija · panel de trabajo a la izquierda
+   (petición / conversación, modelo, opciones) · área de resultado a la
+   derecha con pestañas (vista previa, código, cambios, variantes,
+   consola, petición) · divisor arrastrable · en móvil, dos vistas con
+   barra de navegación inferior.
+   ===================================================================== */
+:root {
+  --bg: #f5f6fa; --surface: #ffffff; --surface-2: #eef0f6; --surface-3: #e3e6ef;
+  --primary: #2d3e8c; --primary-h: #23316e; --primary-ink: #ffffff; --primary-soft: #e4e8f8;
+  --text: #1f2430; --muted: #5d6372; --border: #dcdfe8;
+  --ok: #1d7a4a; --ok-soft: #dff3e8;
+  --warn: #8f5200; --warn-soft: #fdf0d8;
+  --danger: #b3261e; --danger-soft: #fbe3e1;
+  --add: #e3f5e8; --del: #fbe6e4;
+  --radius: 12px; --radius-s: 8px;
+  --shadow: 0 1px 2px rgba(20,25,40,.06), 0 6px 20px -10px rgba(20,25,40,.18);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --topbar-h: 56px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12141a; --surface: #1b1e26; --surface-2: #232733; --surface-3: #2c313f;
+    --primary: #93a1f5; --primary-h: #adb8f8; --primary-ink: #0e1224; --primary-soft: #262d54;
+    --text: #e8eaf0; --muted: #a3a9b8; --border: #2f3442;
+    --ok: #6fd39c; --ok-soft: #173326; --warn: #f0b95c; --warn-soft: #3a2b10;
+    --danger: #f2877f; --danger-soft: #3d1d1b; --add: #173326; --del: #3d1d1b;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.6);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12141a; --surface: #1b1e26; --surface-2: #232733; --surface-3: #2c313f;
+  --primary: #93a1f5; --primary-h: #adb8f8; --primary-ink: #0e1224; --primary-soft: #262d54;
+  --text: #e8eaf0; --muted: #a3a9b8; --border: #2f3442;
+  --ok: #6fd39c; --ok-soft: #173326; --warn: #f0b95c; --warn-soft: #3a2b10;
+  --danger: #f2877f; --danger-soft: #3d1d1b; --add: #173326; --del: #3d1d1b;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.6);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100dvh; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--text);
+  font: 15px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+h1, h2, h3 { margin: 0; line-height: 1.25; }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: var(--primary); }
+code, kbd, pre, textarea.mono { font-family: var(--mono); font-size: .85em; }
+kbd { background: var(--surface-2); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: .05em .4em; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip { position: absolute; left: -999px; top: 0; background: var(--primary); color: var(--primary-ink); padding: .5rem 1rem; z-index: 100; border-radius: 0 0 8px 0; }
+.skip:focus { left: 0; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.grow { flex: 1 1 auto; }
+.muted { color: var(--muted); }
+.small { font-size: .82rem; }
+.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
+.i.fill { fill: currentColor; stroke: none; }
+
+/* ---------- Botones ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  border-radius: var(--radius-s); padding: .45rem .8rem; font-weight: 600; font-size: .9rem;
+  cursor: pointer; transition: background .12s, border-color .12s; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: var(--surface-2); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+.btn.primary:hover:not(:disabled) { background: var(--primary-h); border-color: var(--primary-h); }
+.btn.danger { color: var(--danger); }
+.btn.sm { padding: .25rem .55rem; font-size: .8rem; }
+.btn.block { width: 100%; padding: .65rem 1rem; font-size: 1rem; }
+.icon-btn { display: inline-flex; align-items: center; gap: .4rem; border: 0; background: transparent; color: var(--text); border-radius: var(--radius-s); padding: .45rem .55rem; cursor: pointer; font-weight: 600; font-size: .85rem; }
+.icon-btn:hover { background: var(--surface-2); }
+.link { background: none; border: 0; padding: 0; color: var(--primary); text-decoration: underline; cursor: pointer; font-size: inherit; }
+.chip { display: inline-flex; align-items: center; gap: .35rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: .15rem .65rem; font-size: .8rem; color: var(--text); }
+button.chip { cursor: pointer; }
+button.chip:hover { background: var(--surface-3); }
+.chip.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.chip.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.chip.err { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+
+/* ---------- Barra superior ---------- */
+.topbar {
+  position: sticky; top: 0; z-index: 30; min-height: var(--topbar-h);
+  display: flex; align-items: center; gap: .5rem; padding: .4rem 1rem;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.brand { display: flex; align-items: center; gap: .65rem; text-decoration: none; color: var(--text); }
+.brand svg { width: 32px; height: 32px; border-radius: 8px; }
+.brand b { display: block; font-size: 1.05rem; line-height: 1.1; }
+.brand small { display: block; color: var(--muted); font-size: .72rem; line-height: 1.2; }
+.topbar .sep { width: 1px; height: 24px; background: var(--border); margin: 0 .25rem; }
+
+/* ---------- Disposición principal ---------- */
+.layout {
+  flex: 1 1 auto; display: grid; padding: 12px; gap: 0;
+  grid-template-columns: var(--panel-w, 410px) 12px minmax(0, 1fr);
+  height: calc(100dvh - var(--topbar-h)); min-height: 640px;
+}
+#app.enfoque .layout { grid-template-columns: 0 0 minmax(0, 1fr); }
+#app.enfoque .panel, #app.enfoque .splitter { display: none; }
+.splitter { cursor: col-resize; position: relative; touch-action: none; }
+.splitter::after { content: ""; position: absolute; left: 50%; top: 20%; bottom: 20%; width: 4px; margin-left: -2px; border-radius: 4px; background: var(--border); transition: background .12s; }
+.splitter:hover::after, .splitter:focus-visible::after, .splitter.arrastrando::after { background: var(--primary); }
+
+.panel, .work {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden;
+}
+.panel-scroll { flex: 1 1 auto; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; scrollbar-gutter: stable; }
+.panel-foot { flex: none; border-top: 1px solid var(--border); padding: 10px 12px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
+
+/* Tarjetas dentro del panel */
+.card { border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--surface); }
+.card > .card-h, .card > summary { display: flex; align-items: center; gap: .55rem; padding: .6rem .8rem; font-weight: 700; font-size: .95rem; cursor: default; list-style: none; }
+.card > summary { cursor: pointer; }
+.card > summary::-webkit-details-marker { display: none; }
+.card > summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s; }
+.card[open] > summary::after { transform: rotate(-135deg); }
+.card .body { padding: 0 .8rem .8rem; display: flex; flex-direction: column; gap: .8rem; }
+.n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-size: .75rem; font-weight: 700; }
+
+/* Formularios */
+.field { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
+.field > label, .lbl { font-weight: 600; font-size: .85rem; }
+.row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+.row > .field { flex: 1 1 120px; }
+input[type=text], input[type=password], input[type=number], input[type=search], select, textarea {
+  width: 100%; padding: .5rem .65rem; border: 1px solid var(--border); border-radius: var(--radius-s);
+  background: var(--surface); font-size: .92rem;
+}
+textarea { resize: vertical; min-height: 4.5rem; line-height: 1.45; }
+input:disabled, select:disabled { opacity: .6; }
+.hint { color: var(--muted); font-size: .8rem; }
+.hint-row { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; color: var(--muted); font-size: .8rem; }
+.check { display: flex; gap: .5rem; align-items: flex-start; font-size: .88rem; cursor: pointer; }
+.check input { margin-top: .25rem; flex: none; }
+.check small { display: block; color: var(--muted); }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-s); padding: 3px; gap: 3px; }
+.seg label { position: relative; text-align: center; }
+.seg input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.seg span { display: block; padding: .38rem .4rem; border-radius: 6px; font-size: .84rem; font-weight: 600; color: var(--muted); }
+.seg input:checked + span { background: var(--surface); color: var(--primary); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.seg input:focus-visible + span { outline: 2px solid var(--primary); }
+.chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.ideas summary { cursor: pointer; color: var(--primary); font-size: .82rem; font-weight: 600; }
+.ideas .chips { margin-top: .45rem; }
+.chips .chip { font-size: .76rem; }
+.keyrow { display: flex; gap: .4rem; }
+.keyrow input { flex: 1; }
+.drop { border: 2px dashed var(--border); border-radius: var(--radius-s); padding: .8rem; text-align: center; color: var(--muted); font-size: .85rem; cursor: pointer; background: var(--surface-2); }
+.drop:hover, .drop.sobre { border-color: var(--primary); color: var(--text); background: var(--primary-soft); }
+.estado-msg { font-size: .85rem; border-radius: var(--radius-s); padding: .5rem .7rem; }
+.estado-msg.err { background: var(--danger-soft); color: var(--danger); }
+.estado-msg.ok { background: var(--ok-soft); color: var(--ok); }
+.estado-msg.warn { background: var(--warn-soft); color: var(--warn); }
+.estimacion { font-size: .8rem; color: var(--muted); display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.estimacion b { color: var(--text); }
+.foot-btns { display: flex; gap: .5rem; }
+.foot-btns .btn.primary { flex: 1; }
+
+/* Conversación */
+.sesion-bar { display: flex; align-items: center; gap: .5rem; }
+.sesion-bar .nombre { flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hilo { display: flex; flex-direction: column; gap: .55rem; }
+.msg { border-radius: 10px; padding: .55rem .75rem; font-size: .88rem; max-width: 100%; overflow-wrap: anywhere; }
+.msg.u { background: var(--primary-soft); align-self: flex-end; max-width: 92%; border-bottom-right-radius: 3px; white-space: pre-wrap; }
+.msg.ia { background: var(--surface-2); border: 1px solid var(--border); border-bottom-left-radius: 3px; display: flex; flex-direction: column; gap: .35rem; }
+.msg.ia.actual { border-color: var(--primary); }
+.msg.e { background: var(--danger-soft); color: var(--danger); white-space: pre-wrap; }
+.msg.nota { background: transparent; color: var(--muted); font-size: .8rem; text-align: center; padding: .1rem; }
+.msg .meta { color: var(--muted); font-size: .78rem; }
+.msg .acciones { display: flex; gap: .35rem; flex-wrap: wrap; }
+.atajos-chat { display: flex; flex-wrap: wrap; gap: .3rem; }
+.composer { display: flex; gap: .5rem; align-items: flex-end; }
+.composer textarea { min-height: 2.6rem; max-height: 9rem; }
+
+/* ---------- Área de resultado ---------- */
+.work-head { flex: none; display: flex; align-items: center; gap: .5rem; padding: .35rem .6rem 0; border-bottom: 1px solid var(--border); background: var(--surface-2); flex-wrap: wrap; }
+.tabs { display: flex; gap: 2px; overflow-x: auto; flex: 1 1 auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { border: 0; background: transparent; padding: .55rem .8rem; font-weight: 600; font-size: .86rem; color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap; display: inline-flex; gap: .35rem; align-items: center; border-radius: 6px 6px 0 0; }
+.tab:hover { color: var(--text); background: var(--surface-3); }
+.tab[aria-selected=true] { color: var(--primary); border-bottom-color: var(--primary); background: var(--surface); }
+.tab .badge { background: var(--danger); color: #fff; border-radius: 999px; font-size: .68rem; padding: 0 .4rem; min-width: 1.2rem; text-align: center; }
+.tab .badge.neutro { background: var(--surface-3); color: var(--text); }
+.work-tools { display: flex; align-items: center; gap: .35rem; padding-bottom: .3rem; flex-wrap: wrap; }
+.work-tools select { width: auto; max-width: 230px; padding: .25rem .5rem; font-size: .82rem; }
+.banner { flex: none; padding: .45rem .8rem; font-size: .84rem; display: flex; gap: .7rem; align-items: center; border-bottom: 1px solid var(--border); background: var(--warn-soft); color: var(--warn); }
+.banner.prog { background: var(--primary-soft); color: var(--text); flex-wrap: wrap; }
+.banner .barra { flex: 1 1 140px; height: 6px; background: var(--surface-3); border-radius: 4px; overflow: hidden; min-width: 100px; }
+.banner .barra i { display: block; height: 100%; width: 0; background: var(--primary); transition: width .25s; }
+.spin { width: 14px; height: 14px; border: 2px solid var(--surface-3); border-top-color: var(--primary); border-radius: 50%; animation: giro .8s linear infinite; flex: none; }
+@keyframes giro { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } * { scroll-behavior: auto !important; } }
+
+.work-body { flex: 1 1 auto; position: relative; min-height: 0; }
+.pane { position: absolute; inset: 0; display: none; flex-direction: column; min-height: 0; }
+.pane.on { display: flex; }
+.pane-tools { flex: none; display: flex; align-items: center; gap: .4rem; padding: .4rem .7rem; border-bottom: 1px solid var(--border); flex-wrap: wrap; font-size: .85rem; }
+.pane-tools .seg span { padding: .25rem .6rem; font-size: .8rem; }
+.pane-scroll { flex: 1 1 auto; overflow: auto; min-height: 0; }
+.stage { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 0;
+  background: repeating-conic-gradient(var(--surface-2) 0 25%, var(--surface) 0 50%) 0 0 / 20px 20px; position: relative; }
+.stage.disp { padding: 14px; }
+.stage iframe { border: 0; background: #fff; width: 100%; height: 100%; display: block; }
+.stage.disp iframe { border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); height: min(100%, 900px); }
+.stage:fullscreen { background: #fff; padding: 0; }
+.vacio { position: absolute; inset: 0; display: grid; place-items: center; padding: 1.5rem; background: var(--surface); overflow: auto; }
+.vacio .caja { max-width: 560px; text-align: center; display: flex; flex-direction: column; gap: 1rem; }
+.vacio h2 { font-size: 1.3rem; }
+.pasos { display: grid; gap: .6rem; text-align: left; margin: 0; padding: 0; list-style: none; counter-reset: p; }
+.pasos li { counter-increment: p; display: flex; gap: .7rem; align-items: flex-start; background: var(--surface-2); border-radius: var(--radius-s); padding: .6rem .8rem; font-size: .9rem; }
+.pasos li::before { content: counter(p); flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: var(--primary-ink); display: grid; place-items: center; font-weight: 700; font-size: .8rem; }
+
+/* Código */
+.editor { flex: 1 1 auto; display: flex; min-height: 0; background: var(--surface); }
+.gutter { flex: none; margin: 0; padding: .6rem .5rem .6rem .8rem; text-align: right; color: var(--muted); background: var(--surface-2); overflow: hidden; user-select: none; line-height: 1.5; font-family: var(--mono); font-size: 13px; white-space: pre; min-width: 3.2rem; border-right: 1px solid var(--border); }
+#codigo { flex: 1; border: 0; border-radius: 0; resize: none; padding: .6rem .8rem; font-family: var(--mono); font-size: 13px; line-height: 1.5; white-space: pre; overflow: auto; background: var(--surface); tab-size: 2; }
+#codigo.ajustar { white-space: pre-wrap; }
+#codigo:focus-visible { outline-offset: -2px; }
+
+/* Diff */
+.diff { font-family: var(--mono); font-size: 12.5px; line-height: 1.45; min-width: max-content; }
+.diff div { padding: 0 .8rem; white-space: pre; }
+.diff .add { background: var(--add); }
+.diff .del { background: var(--del); }
+.diff .hunk { color: var(--muted); background: var(--surface-2); padding-top: .15rem; padding-bottom: .15rem; }
+.diff .sg { display: inline-block; width: 1.2em; color: var(--muted); }
+
+/* Variantes */
+.galeria { display: grid; gap: 12px; padding: 12px; grid-template-columns: repeat(var(--cols, auto-fit), minmax(min(100%, 360px), 1fr)); align-items: start; }
+.galeria.c1 { --cols: 1; } .galeria.c2 { --cols: 2; } .galeria.c3 { --cols: 3; }
+.var { border: 1px solid var(--border); border-radius: var(--radius-s); overflow: hidden; background: var(--surface); display: flex; flex-direction: column; }
+.var h3 { font-size: .95rem; padding: .6rem .8rem .1rem; display: flex; gap: .5rem; align-items: center; }
+.var .enf { color: var(--muted); font-size: .78rem; padding: 0 .8rem .5rem; }
+.var iframe { width: 100%; height: 58vh; min-height: 320px; border: 0; border-top: 1px solid var(--border); background: #fff; }
+.var .ph { height: 160px; display: grid; place-items: center; color: var(--muted); border-top: 1px solid var(--border); background: var(--surface-2); font-size: .85rem; padding: 1rem; text-align: center; }
+.var .acciones { padding: .5rem .6rem; display: flex; gap: .35rem; flex-wrap: wrap; border-top: 1px solid var(--border); }
+
+/* Consola */
+.consola { font-family: var(--mono); font-size: 12.5px; }
+.consola div { padding: .3rem .8rem; border-bottom: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+.consola .error { background: var(--danger-soft); color: var(--danger); }
+.consola .warn { background: var(--warn-soft); color: var(--warn); }
+.consola time { color: var(--muted); margin-right: .6rem; }
+
+/* Petición */
+.peticion pre { margin: 0; padding: .7rem .9rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: var(--radius-s); max-height: 40vh; overflow: auto; font-size: 12px; }
+.peticion h3 { font-size: .9rem; margin: 1rem 0 .4rem; }
+.pad { padding: 12px; }
+
+.work-foot { flex: none; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; padding: .4rem .7rem; border-top: 1px solid var(--border); background: var(--surface-2); font-size: .8rem; min-height: 38px; }
+.work-foot .sep { width: 1px; height: 16px; background: var(--border); }
+.work-foot .gris { color: var(--muted); }
+
+/* ---------- Diálogos ---------- */
+dialog { border: 1px solid var(--border); border-radius: var(--radius); padding: 0; background: var(--surface); color: var(--text); width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); box-shadow: 0 24px 60px -12px rgba(0,0,0,.45); }
+dialog::backdrop { background: rgba(10, 12, 20, .55); backdrop-filter: blur(2px); }
+dialog[open] { display: flex; flex-direction: column; }
+dialog.ancho { width: min(980px, calc(100vw - 24px)); }
+.dlg-h { display: flex; align-items: center; gap: .6rem; padding: .8rem 1rem; border-bottom: 1px solid var(--border); }
+.dlg-h h2 { font-size: 1.05rem; flex: 1; }
+.dlg-b { padding: 1rem; overflow: auto; display: flex; flex-direction: column; gap: 1rem; }
+.dlg-f { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; padding: .7rem 1rem; border-top: 1px solid var(--border); }
+.dlg-tabs { display: flex; gap: 2px; padding: 0 .8rem; border-bottom: 1px solid var(--border); overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .84rem; }
+th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+th { color: var(--muted); font-weight: 600; font-size: .78rem; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td input { padding: .25rem .4rem; font-size: .82rem; }
+.tabla-scroll { overflow: auto; max-width: 100%; }
+.lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+.lista li { display: flex; gap: .7rem; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-s); padding: .55rem .7rem; flex-wrap: wrap; }
+.lista li .info { flex: 1 1 220px; min-width: 0; }
+.lista li .info b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .6rem; }
+.kpi { background: var(--surface-2); border-radius: var(--radius-s); padding: .6rem .8rem; }
+.kpi b { display: block; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.kpi span { color: var(--muted); font-size: .78rem; }
+
+/* Toasts */
+#toasts { position: fixed; right: 14px; bottom: 14px; z-index: 200; display: flex; flex-direction: column; gap: .5rem; max-width: min(380px, calc(100vw - 28px)); }
+.toast { background: var(--text); color: var(--bg); padding: .6rem .9rem; border-radius: var(--radius-s); box-shadow: var(--shadow); font-size: .88rem; animation: entra .18s ease-out; }
+.toast.err { background: var(--danger); color: #fff; }
+@keyframes entra { from { opacity: 0; transform: translateY(8px); } }
+
+/* Pie de página */
+footer.pie { padding: 1rem 1rem 1.25rem; color: var(--muted); font-size: .8rem; text-align: center; }
+footer.pie p { margin: .15rem 0; }
+
+/* Navegación inferior (solo móvil) */
+.mnav { display: none; }
+
+/* ---------- Adaptación a pantallas ---------- */
+@media (min-width: 1600px) { .layout { --panel-w: 460px; } }
+@media (max-width: 1100px) { .brand small, .icon-btn .t { display: none; } }
+@media (max-width: 720px) {
+  .topbar .chip, .topbar .sep { display: none; }
+  .icon-btn { padding: .45rem .4rem; }
+  .brand b { font-size: 1rem; }
+}
+@media (max-width: 960px) {
+  body { padding-bottom: 64px; }
+  .layout { display: block; height: auto; min-height: 0; padding: 8px; }
+  .splitter { display: none; }
+  .panel { overflow: visible; border-radius: var(--radius); }
+  .panel-scroll { overflow: visible; }
+  .panel-foot { position: sticky; bottom: 64px; z-index: 6; border-radius: 0 0 var(--radius) var(--radius); box-shadow: 0 -8px 16px -12px rgba(0,0,0,.3); }
+  .work { min-height: calc(100dvh - var(--topbar-h) - 64px - 16px); }
+  #app[data-vista="peticion"] .work { display: none; }
+  #app[data-vista="resultado"] .panel { display: none; }
+  .mnav { display: grid; grid-template-columns: 1fr 1fr; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--surface); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+  .mnav button { border: 0; background: transparent; padding: .7rem; font-weight: 700; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: .15rem; font-size: .78rem; cursor: pointer; }
+  .mnav button[aria-current=true] { color: var(--primary); }
+  .stage.disp iframe { height: 70dvh; }
+  #btnEnfoque { display: none; }
+  .topbar { padding: .4rem .6rem; }
+  #chipModelo span.t2 { display: none; }
+  .var iframe { height: 60dvh; }
+}
+@media print { .topbar, .panel, .mnav, .splitter { display: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path class="f" d="M8 5v14l11-7z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 15V3m0 0L8 7m4-4l4 4M5 21h14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h8M18 6h2M4 12h2M12 12h8M4 18h10M20 18h0"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 015 .6c0 1.6-2.5 2-2.5 3.6M12 17h.01"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-6-7-2z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11A8 8 0 006 7L4 9M4 4v5h5M4 13a8 8 0 0014 4l2-2M20 20v-5h-5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></symbol>
+    <symbol id="i-pc" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-tablet" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 119.5 4 7 7 0 0020 14.5z"/></symbol>
+  </defs>
+</svg>
+
+<a class="skip" href="#work">Saltar al resultado</a>
+
+<header class="topbar" role="banner">
+  <a class="brand" href="#" aria-label="GenApp: inicio" id="brand">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#2d3e8c"/><path d="M22 24l-10 8 10 8M42 24l10 8-10 8M35 18l-6 28" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span><b>GenApp</b><small>Generador de apps web de un solo HTML</small></span>
+  </a>
+  <span class="grow"></span>
+  <button class="chip" id="chipModelo" title="Cambiar plataforma o modelo"><svg class="i" style="width:14px;height:14px"><use href="#i-layers"/></svg><span id="chipModeloTxt"></span></button>
+  <button class="chip" id="chipCoste" title="Ver el consumo de la sesión"><svg class="i" style="width:14px;height:14px"><use href="#i-coin"/></svg><span id="chipCosteTxt">0 tokens</span></button>
+  <span class="sep" aria-hidden="true"></span>
+  <button class="icon-btn" id="btnSesiones" title="Sesiones guardadas (retomar una conversación)"><svg class="i"><use href="#i-clock"/></svg><span class="t">Sesiones</span></button>
+  <button class="icon-btn" id="btnConsumo" title="Tokens y coste aproximado"><svg class="i"><use href="#i-coin"/></svg><span class="t">Consumo</span></button>
+  <button class="icon-btn" id="btnAjustes" title="Claves, autoría, tarifas y configuración"><svg class="i"><use href="#i-sliders"/></svg><span class="t">Ajustes</span></button>
+  <button class="icon-btn" id="btnAyuda" title="Ayuda y atajos (Ctrl+/)"><svg class="i"><use href="#i-help"/></svg><span class="t">Ayuda</span></button>
+  <button class="icon-btn" id="btnTema" title="Cambiar tema: automático, claro u oscuro" aria-label="Cambiar tema"><svg class="i" id="icoTema"><use href="#i-sun"/></svg></button>
+</header>
+
+<div id="app" class="app" data-vista="peticion">
+<div class="layout">
+
+  <!-- ===================== PANEL IZQUIERDO ===================== -->
+  <aside class="panel" id="panel" aria-label="Panel de trabajo">
+    <div class="panel-scroll" id="panelScroll">
+
+      <!-- Vista inicial: crear / modificar / variantes -->
+      <section id="vistaSetup" class="card" aria-labelledby="h-pet">
+        <h2 class="card-h" id="h-pet"><span class="n">1</span> Petición</h2>
+        <div class="body">
+          <div class="seg" role="radiogroup" aria-label="Qué quieres hacer" id="segModo">
+            <label><input type="radio" name="modo" value="nueva" checked><span>Crear nueva</span></label>
+            <label><input type="radio" name="modo" value="modificar"><span>Modificar</span></label>
+            <label><input type="radio" name="modo" value="variantes"><span>Variantes</span></label>
+          </div>
+
+          <div class="field">
+            <label for="descripcion" id="lblDesc">Describe la app que quieres crear</label>
+            <textarea id="descripcion" rows="5" placeholder="Ej.: Conversor de tallas EU/UK/US para ropa de mujer y hombre, con tabla de equivalencias y botón para copiar el resultado."></textarea>
+            <div class="hint-row"><span id="descCuenta">0 caracteres</span><span><button class="link" type="button" id="btnDescFichero">Cargar desde .txt / .md</button></span></div>
+            <details class="ideas"><summary>Ideas de partida</summary><div class="chips" id="ejemplos" aria-label="Ideas de partida"></div></details>
+          </div>
+
+          <div class="field" id="campoBase" hidden>
+            <span class="lbl">HTML de partida</span>
+            <div class="drop" id="dropBase" tabindex="0" role="button" aria-label="Elegir el fichero HTML de partida">
+              Arrastra aquí un <b>.html</b> o haz clic para elegirlo
+            </div>
+            <div class="row">
+              <button class="btn sm" type="button" id="btnPegarBase">Pegar código…</button>
+              <span class="hint" id="baseInfo">Ningún fichero cargado.</span>
+            </div>
+          </div>
+
+          <div class="row" id="campoVariantes" hidden>
+            <div class="field" style="flex:0 0 110px">
+              <label for="nVar">Variantes</label>
+              <select id="nVar"><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+            </div>
+            <label class="check" style="flex:1 1 180px"><input type="checkbox" id="varParalelo"><span>Generarlas en paralelo<small>Más rápido; puede topar con límites de velocidad.</small></span></label>
+          </div>
+
+          <div class="field" id="campoPlantilla">
+            <label for="selPlantilla">Plantilla de estilo</label>
+            <div class="keyrow">
+              <select id="selPlantilla">
+                <option value="base">Plantilla base incluida</option>
+                <option value="custom">Plantilla personalizada</option>
+                <option value="ninguna">Sin plantilla (desde cero)</option>
+              </select>
+              <button class="btn sm" type="button" id="btnPlantilla">Ver / editar</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="nombreFichero">Nombre del fichero de salida</label>
+            <input type="text" id="nombreFichero" placeholder="mi_app.html" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+      </section>
+
+      <!-- Vista de conversación (cuando ya hay una versión) -->
+      <section id="vistaChat" hidden aria-label="Conversación">
+        <div class="sesion-bar">
+          <span class="nombre" id="sesionNombre" title="">Sesión</span>
+          <button class="btn sm" type="button" id="btnRenombrar" title="Cambiar el nombre de la sesión">Renombrar</button>
+          <button class="btn sm" type="button" id="btnNuevaSesion" title="Empezar otra app (esta sesión queda guardada)"><svg class="i" style="width:14px;height:14px"><use href="#i-plus"/></svg> Nueva</button>
+        </div>
+        <div class="hilo" id="hilo" role="log" aria-live="polite" style="margin-top:.7rem"></div>
+      </section>
+
+      <details class="card" id="detModelo" open>
+        <summary><span class="n">2</span> Modelo</summary>
+        <div class="body">
+          <div class="seg" role="radiogroup" aria-label="Plataforma" id="segProv">
+            <label><input type="radio" name="prov" value="anthropic" checked><span>Anthropic</span></label>
+            <label><input type="radio" name="prov" value="openai"><span>OpenAI</span></label>
+            <label><input type="radio" name="prov" value="gemini"><span>Gemini</span></label>
+          </div>
+          <div class="field">
+            <label for="selModelo">Modelo</label>
+            <div class="keyrow">
+              <select id="selModelo"></select>
+              <button class="btn sm" type="button" id="btnModelos" title="Ver los modelos de la lista y los de tu cuenta">Lista…</button>
+            </div>
+            <input type="text" id="modeloCustom" placeholder="Identificador del modelo, p. ej. claude-opus-5-5" hidden autocomplete="off" spellcheck="false" aria-label="Identificador del modelo">
+          </div>
+          <div class="field">
+            <label for="clave" id="lblClave">Clave de API de Anthropic</label>
+            <div class="keyrow">
+              <input type="password" id="clave" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
+              <button class="btn sm" type="button" id="btnVerClave" aria-pressed="false">Ver</button>
+              <button class="btn sm" type="button" id="btnProbarClave" title="Comprueba la clave consultando los modelos de tu cuenta">Probar</button>
+            </div>
+            <label class="check"><input type="checkbox" id="recordarClave"><span>Recordar en este navegador<small>Se guarda sin cifrar en el almacenamiento local. No lo uses en un equipo compartido.</small></span></label>
+            <span class="hint" id="ayudaClave"></span>
+          </div>
+          <div class="row">
+            <div class="field" style="flex:0 0 130px">
+              <label for="maxTokens">Máx. tokens de salida</label>
+              <input type="number" id="maxTokens" min="1000" max="128000" step="1000" value="24000">
+            </div>
+            <label class="check" style="flex:1 1 160px"><input type="checkbox" id="optStream" checked><span>Recibir por partes<small>Muestra el progreso en vivo.</small></span></label>
+          </div>
+        </div>
+      </details>
+
+      <details class="card" id="detAvanzado">
+        <summary><span class="n">3</span> Opciones avanzadas</summary>
+        <div class="body">
+          <label class="check"><input type="checkbox" id="optAmpliar" checked><span>Reintentar con el doble de límite si la respuesta sale truncada<small>Un HTML cortado a medias no sirve de nada. Los tokens de ambos intentos se cuentan.</small></span></label>
+          <label class="check"><input type="checkbox" id="optMostrarCodigo"><span>Mostrar el código en directo mientras se genera<small>Equivale a <code>--mostrar-html</code>. Si no, solo se ve el indicador de progreso.</small></span></label>
+          <label class="check"><input type="checkbox" id="optCache" checked><span>Caché de prompts de Anthropic en la conversación<small>Abarata las iteraciones largas al reutilizar el HTML ya enviado.</small></span></label>
+          <div class="field">
+            <label for="extraInstr">Instrucciones adicionales para el modelo</label>
+            <textarea id="extraInstr" rows="3" placeholder="Ej.: Usa siempre la paleta corporativa azul y evita librerías externas."></textarea>
+            <span class="hint">Se añaden al prompt del sistema en todas las llamadas.</span>
+          </div>
+          <div class="field">
+            <label for="enfoques">Enfoques de diseño para las variantes (uno por línea)</label>
+            <textarea id="enfoques" rows="4"></textarea>
+          </div>
+          <div class="row">
+            <button class="btn sm" type="button" id="btnVerPeticion">Ver la petición sin enviarla</button>
+            <button class="btn sm" type="button" id="btnPromptSistema">Ver prompt del sistema</button>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <!-- Pie del panel: acción principal -->
+    <div class="panel-foot">
+      <div class="estado-msg err" id="msgSetup" role="alert" hidden></div>
+      <div class="estimacion" id="estimacion" aria-live="polite"></div>
+
+      <div id="footSetup" class="foot-btns">
+        <button class="btn primary block" id="btnGenerar" type="button"><svg class="i fill"><use href="#i-play"/></svg><span id="btnGenerarTxt">Generar app</span></button>
+        <button class="btn danger" id="btnCancelar" type="button" hidden><svg class="i fill"><use href="#i-stop"/></svg> Cancelar</button>
+      </div>
+
+      <div id="footChat" hidden>
+        <div class="atajos-chat" id="atajosChat" style="margin-bottom:.5rem"></div>
+        <div class="composer">
+          <textarea id="peticionChat" rows="2" placeholder="Pide un cambio… (Ctrl+Intro para enviar, /ayuda para comandos)" aria-label="Petición de cambio"></textarea>
+          <button class="btn primary" id="btnEnviar" type="button" title="Enviar (Ctrl+Intro)"><svg class="i"><use href="#i-send"/></svg><span class="sr-only">Enviar</span></button>
+          <button class="btn danger" id="btnCancelarChat" type="button" hidden title="Cancelar (Esc)"><svg class="i fill"><use href="#i-stop"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Cambiar el ancho del panel (flechas izquierda y derecha)" tabindex="0"></div>
+
+  <!-- ===================== ÁREA DE RESULTADO ===================== -->
+  <main class="work" id="work" tabindex="-1" aria-label="Resultado">
+    <div class="work-head">
+      <div class="tabs" role="tablist" aria-label="Secciones del resultado" id="tabs">
+        <button class="tab" role="tab" id="tab-vista" aria-controls="paneVista" aria-selected="true" data-tab="vista"><svg class="i"><use href="#i-eye"/></svg> Vista previa</button>
+        <button class="tab" role="tab" id="tab-codigo" aria-controls="paneCodigo" aria-selected="false" data-tab="codigo"><svg class="i"><use href="#i-code"/></svg> Código</button>
+        <button class="tab" role="tab" id="tab-cambios" aria-controls="paneCambios" aria-selected="false" data-tab="cambios">± Cambios</button>
+        <button class="tab" role="tab" id="tab-variantes" aria-controls="paneVariantes" aria-selected="false" data-tab="variantes"><svg class="i"><use href="#i-layers"/></svg> Variantes <span class="badge neutro" id="badgeVar" hidden>0</span></button>
+        <button class="tab" role="tab" id="tab-consola" aria-controls="paneConsola" aria-selected="false" data-tab="consola">Consola <span class="badge" id="badgeCons" hidden>0</span></button>
+        <button class="tab" role="tab" id="tab-peticion" aria-controls="panePeticion" aria-selected="false" data-tab="peticion">Petición</button>
+      </div>
+      <div class="work-tools">
+        <label class="sr-only" for="selVersion">Versión mostrada</label>
+        <select id="selVersion" title="Versión mostrada" hidden></select>
+        <button class="btn sm" id="btnDescargar" type="button" title="Descargar el HTML de la versión mostrada" disabled><svg class="i" style="width:14px;height:14px"><use href="#i-down"/></svg> Descargar</button>
+        <button class="btn sm" id="btnCopiar" type="button" title="Copiar el código" disabled><svg class="i" style="width:14px;height:14px"><use href="#i-copy"/></svg> Copiar</button>
+        <button class="btn sm" id="btnEnfoque" type="button" title="Ocultar o mostrar el panel izquierdo" aria-pressed="false"><svg class="i" style="width:14px;height:14px"><use href="#i-panel"/></svg></button>
+      </div>
+    </div>
+
+    <div class="banner prog" id="progreso" hidden role="status">
+      <span class="spin" aria-hidden="true"></span>
+      <span id="progTxt">Generando…</span>
+      <span class="barra" aria-hidden="true"><i id="progBarra"></i></span>
+    </div>
+    <div class="banner" id="bannerVersion" hidden>
+      <span id="bannerVersionTxt"></span>
+      <button class="btn sm" type="button" id="btnRestaurar">Restaurar esta versión</button>
+    </div>
+
+    <div class="work-body">
+      <!-- Vista previa -->
+      <section class="pane on" id="paneVista" role="tabpanel" aria-labelledby="tab-vista">
+        <div class="pane-tools">
+          <div class="seg" role="radiogroup" aria-label="Tamaño de pantalla" id="segDisp">
+            <label title="Móvil (390 px)"><input type="radio" name="disp" value="movil"><span><svg class="i" style="width:14px;height:14px"><use href="#i-phone"/></svg> Móvil</span></label>
+            <label title="Tableta (820 px)"><input type="radio" name="disp" value="tableta"><span><svg class="i" style="width:14px;height:14px"><use href="#i-tablet"/></svg> Tableta</span></label>
+            <label title="Ancho completo"><input type="radio" name="disp" value="pc" checked><span><svg class="i" style="width:14px;height:14px"><use href="#i-pc"/></svg> Completo</span></label>
+          </div>
+          <button class="btn sm" id="btnRecargar" type="button" title="Volver a cargar la vista previa"><svg class="i" style="width:14px;height:14px"><use href="#i-refresh"/></svg> Recargar</button>
+          <label class="check" style="align-items:center" title="Permite que la app use localStorage dentro de la vista previa. Reduce el aislamiento: el código generado podría leer las claves que recuerde GenApp."><input type="checkbox" id="optAlmacen" style="margin:0"><span>Permitir almacenamiento</span></label>
+          <span class="grow"></span>
+          <button class="btn sm" id="btnPantalla" type="button" title="Pantalla completa"><svg class="i" style="width:14px;height:14px"><use href="#i-expand"/></svg> Pantalla completa</button>
+          <button class="btn sm" id="btnAbrirTab" type="button" title="Abrir en una pestaña nueva"><svg class="i" style="width:14px;height:14px"><use href="#i-ext"/></svg> Pestaña nueva</button>
+        </div>
+        <div class="stage" id="stage">
+          <iframe id="frame" title="Vista previa de la app generada" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"></iframe>
+          <div class="vacio" id="vacio">
+            <div class="caja">
+              <h2>Tu app aparecerá aquí</h2>
+              <p class="muted" style="margin:0">GenApp genera aplicaciones web completas en <b>un único fichero HTML</b>, con el mismo prompt, plantilla y pie de página que el script <code>generar_app.py</code>.</p>
+              <ol class="pasos">
+                <li><span><b>Describe la app</b> en el panel de la izquierda (o parte de un HTML que ya tengas).</span></li>
+                <li><span><b>Elige plataforma y modelo</b> y pega tu clave de API: se envía directamente al proveedor.</span></li>
+                <li><span><b>Genera, prueba y refina</b> en la conversación. Cada cambio crea una versión que puedes comparar o restaurar.</span></li>
+              </ol>
+              <div class="row" style="justify-content:center">
+                <button class="btn" type="button" id="btnVacioSesiones"><svg class="i"><use href="#i-clock"/></svg> Retomar una sesión</button>
+                <button class="btn" type="button" id="btnVacioAyuda"><svg class="i"><use href="#i-help"/></svg> Cómo funciona</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Código -->
+      <section class="pane" id="paneCodigo" role="tabpanel" aria-labelledby="tab-codigo">
+        <div class="pane-tools">
+          <button class="btn sm" id="btnEditar" type="button"><svg class="i" style="width:14px;height:14px"><use href="#i-edit"/></svg> Editar a mano</button>
+          <button class="btn sm primary" id="btnAplicarEdicion" type="button" hidden>Aplicar como nueva versión</button>
+          <button class="btn sm" id="btnDescartarEdicion" type="button" hidden>Descartar</button>
+          <label class="check" style="align-items:center"><input type="checkbox" id="optAjustar" style="margin:0"><span>Ajustar líneas</span></label>
+          <span class="grow"></span>
+          <span class="muted small" id="infoCodigo"></span>
+        </div>
+        <div class="editor">
+          <pre class="gutter" id="gutter" aria-hidden="true">1</pre>
+          <textarea id="codigo" spellcheck="false" readonly aria-label="Código HTML de la versión mostrada" wrap="off"></textarea>
+        </div>
+      </section>
+
+      <!-- Cambios -->
+      <section class="pane" id="paneCambios" role="tabpanel" aria-labelledby="tab-cambios">
+        <div class="pane-tools">
+          <label for="difA">Comparar</label><select id="difA" style="width:auto"></select>
+          <label for="difB">con</label><select id="difB" style="width:auto"></select>
+          <span class="grow"></span>
+          <span class="chip ok" id="difMas">+0</span><span class="chip err" id="difMenos">−0</span>
+        </div>
+        <div class="pane-scroll"><div class="diff" id="diffOut"><div class="hunk">Genera al menos dos versiones para ver los cambios.</div></div></div>
+      </section>
+
+      <!-- Variantes -->
+      <section class="pane" id="paneVariantes" role="tabpanel" aria-labelledby="tab-variantes">
+        <div class="pane-tools">
+          <label for="selCols">Columnas</label>
+          <select id="selCols" style="width:auto"><option value="">Automático</option><option value="c1">1</option><option value="c2">2</option><option value="c3">3</option></select>
+          <span class="grow"></span>
+          <button class="btn sm" id="btnZipVar" type="button" disabled><svg class="i" style="width:14px;height:14px"><use href="#i-down"/></svg> Descargar todo (.zip)</button>
+          <button class="btn sm danger" id="btnLimpiarVar" type="button" disabled>Descartar variantes</button>
+        </div>
+        <div class="pane-scroll">
+          <div class="galeria" id="galeria"></div>
+          <p class="muted pad" id="galeriaVacia">Elige «Variantes» en el panel y pulsa <b>Generar</b> para comparar varias propuestas de diseño lado a lado.</p>
+        </div>
+      </section>
+
+      <!-- Consola -->
+      <section class="pane" id="paneConsola" role="tabpanel" aria-labelledby="tab-consola">
+        <div class="pane-tools">
+          <span class="muted">Mensajes y errores de la vista previa.</span>
+          <span class="grow"></span>
+          <button class="btn sm" id="btnCorregir" type="button" disabled>Pedir a la IA que lo corrija</button>
+          <button class="btn sm" id="btnLimpiarCons" type="button">Limpiar</button>
+        </div>
+        <div class="pane-scroll"><div class="consola" id="consolaOut"><div style="color:var(--muted)">Sin mensajes.</div></div></div>
+      </section>
+
+      <!-- Petición -->
+      <section class="pane" id="panePeticion" role="tabpanel" aria-labelledby="tab-peticion">
+        <div class="pane-tools">
+          <span class="muted">Lo que se enviaría al modelo (equivale a <code>--dry-run</code>).</span>
+          <span class="grow"></span>
+          <button class="btn sm" id="btnCopiarPeticion" type="button"><svg class="i" style="width:14px;height:14px"><use href="#i-copy"/></svg> Copiar</button>
+        </div>
+        <div class="pane-scroll pad peticion" id="peticionOut"></div>
+      </section>
+    </div>
+
+    <div class="work-foot" id="estado" aria-live="polite">
+      <span class="gris">Sin versiones todavía.</span>
+    </div>
+  </main>
+</div>
+
+<nav class="mnav" aria-label="Vista">
+  <button type="button" id="mnavPeticion" aria-current="true"><svg class="i"><use href="#i-edit"/></svg>Petición</button>
+  <button type="button" id="mnavResultado" aria-current="false"><svg class="i"><use href="#i-eye"/></svg>Resultado</button>
+</nav>
+</div>
+
+<footer class="pie">
+  <p>Rafael Puerto · Departamento de Ingeniería de Sistemas y Automática, UMH · r.puerto@umh.es</p>
+  <p>Última modificación: 19/12/2026 16:00</p>
+  <p><em>Generado con IA · Revisado por el autor</em></p>
+</footer>
+
+<!-- ===================== DIÁLOGOS ===================== -->
+<dialog id="dlgSesiones" aria-labelledby="t-ses">
+  <div class="dlg-h"><h2 id="t-ses">Sesiones guardadas</h2><button class="icon-btn" data-cerrar aria-label="Cerrar"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-b">
+    <p class="muted small" style="margin:0">Las conversaciones se guardan solas en este navegador (IndexedDB). Retómalas con todo su contexto, o expórtalas para llevarlas a otro equipo.</p>
+    <ul class="lista" id="listaSesiones"></ul>
+  </div>
+  <div class="dlg-f">
+    <button class="btn" id="btnImportarSesion" type="button"><svg class="i"><use href="#i-up"/></svg> Importar .json</button>
+    <button class="btn primary" data-cerrar type="button">Cerrar</button>
+  </div>
+</dialog>
+
+<dialog id="dlgConsumo" class="ancho" aria-labelledby="t-con">
+  <div class="dlg-h"><h2 id="t-con">Consumo de la sesión</h2><button class="icon-btn" data-cerrar aria-label="Cerrar"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-b" id="consumoCuerpo"></div>
+  <div class="dlg-f">
+    <button class="btn" id="btnCsv" type="button"><svg class="i"><use href="#i-down"/></svg> Exportar CSV</button>
+    <button class="btn danger" id="btnResetConsumo" type="button">Poner a cero</button>
+    <button class="btn primary" data-cerrar type="button">Cerrar</button>
+  </div>
+</dialog>
+
+<dialog id="dlgModelos" class="ancho" aria-labelledby="t-mod">
+  <div class="dlg-h"><h2 id="t-mod">Modelos disponibles</h2><button class="icon-btn" data-cerrar aria-label="Cerrar"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-b">
+    <div class="row">
+      <div class="seg" role="radiogroup" aria-label="Plataforma de la lista" id="segProvLista" style="flex:0 0 auto">
+        <label><input type="radio" name="provLista" value="anthropic" checked><span>Anthropic</span></label>
+        <label><input type="radio" name="provLista" value="openai"><span>OpenAI</span></label>
+        <label><input type="radio" name="provLista" value="gemini"><span>Gemini</span></label>
+      </div>
+      <button class="btn" id="btnRemotos" type="button">Consultar los de mi cuenta</button>
+      <span class="hint" id="remotosEstado"></span>
+    </div>
+    <div class="tabla-scroll"><table id="tablaModelos"></table></div>
+    <p class="hint" style="margin:0">Los catálogos cambian cada pocos meses: la lista incluida es solo una ayuda. Cualquier identificador es válido en «Otro…».</p>
+  </div>
+  <div class="dlg-f"><button class="btn primary" data-cerrar type="button">Cerrar</button></div>
+</dialog>
+
+<dialog id="dlgPlantilla" class="ancho" aria-labelledby="t-pla">
+  <div class="dlg-h"><h2 id="t-pla">Plantilla de estilo</h2><button class="icon-btn" data-cerrar aria-label="Cerrar"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-b">
+    <p class="muted small" style="margin:0">El modelo parte de esta plantilla para la estructura, los colores y el pie de página. Puedes editarla; se guardará como «personalizada».</p>
+    <textarea id="txtPlantilla" class="mono" rows="18" spellcheck="false" aria-label="Código de la plantilla" style="white-space:pre;min-height:50vh"></textarea>
+  </div>
+  <div class="dlg-f">
+    <button class="btn" id="btnPlantillaFichero" type="button"><svg class="i"><use href="#i-up"/></svg> Cargar fichero</button>
+    <button class="btn" id="btnPlantillaReset" type="button">Restablecer la incluida</button>
+    <button class="btn primary" id="btnPlantillaGuardar" type="button">Guardar como personalizada</button>
+  </div>
+</dialog>
+
+<dialog id="dlgPegar" aria-labelledby="t-peg">
+  <div class="dlg-h"><h2 id="t-peg">Pegar el HTML de partida</h2><button class="icon-btn" data-cerrar aria-label="Cerrar"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-b"><textarea id="txtPegar" class="mono" rows="14" spellcheck="false" placeholder="Pega aquí el código HTML completo…" aria-label="HTML de partida"></textarea></div>
+  <div class="dlg-f"><button class="btn" data-cerrar type="button">Cancelar</button><button class="btn primary" id="btnPegarOk" type="button">Usar este código</button></div>
+</dialog>
+
+<dialog id="dlgAjustes" class="ancho" aria-labelledby="t-aju">
+  <div class="dlg-h"><h2 id="t-aju">Ajustes</h2><button class="icon-btn" data-cerrar aria-label="Cerrar"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-tabs" role="tablist" id="ajTabs">
+    <button class="tab" role="tab" aria-selected="true" data-aj="claves">Claves</button>
+    <button class="tab" role="tab" aria-selected="false" data-aj="autoria">Autoría y pie</button>
+    <button class="tab" role="tab" aria-selected="false" data-aj="tarifas">Tarifas</button>
+    <button class="tab" role="tab" aria-selected="false" data-aj="config">Configuración</button>
+  </div>
+  <div class="dlg-b">
+    <div data-ajp="claves">
+      <p class="muted small" style="margin-top:0">Las claves viajan solo del navegador al proveedor elegido. GenApp no tiene servidor y no las envía a ningún otro sitio.</p>
+      <div class="field"><label for="ajClaveAnthropic">Anthropic</label><input type="password" id="ajClaveAnthropic" placeholder="sk-ant-…" autocomplete="off"></div>
+      <label class="check"><input type="checkbox" id="ajRecAnthropic"><span>Recordar en este navegador</span></label>
+      <div class="field" style="margin-top:.8rem"><label for="ajClaveOpenai">OpenAI</label><input type="password" id="ajClaveOpenai" placeholder="sk-…" autocomplete="off"></div>
+      <label class="check"><input type="checkbox" id="ajRecOpenai"><span>Recordar en este navegador</span></label>
+      <div class="field" style="margin-top:.8rem"><label for="ajClaveGemini">Google (Gemini)</label><input type="password" id="ajClaveGemini" placeholder="AIza…" autocomplete="off"></div>
+      <label class="check"><input type="checkbox" id="ajRecGemini"><span>Recordar en este navegador</span></label>
+      <p style="margin-bottom:0"><button class="btn danger sm" id="btnBorrarClaves" type="button">Olvidar todas las claves guardadas</button></p>
+    </div>
+    <div data-ajp="autoria" hidden>
+      <p class="muted small" style="margin-top:0">Estos datos alimentan el prompt del sistema, la plantilla y el pie de página que se inserta o corrige en cada HTML generado.</p>
+      <div class="field"><label for="ajNombre">Nombre</label><input type="text" id="ajNombre"></div>
+      <div class="field"><label for="ajDpto">Departamento</label><input type="text" id="ajDpto"></div>
+      <div class="field"><label for="ajEmail">Correo electrónico</label><input type="text" id="ajEmail"></div>
+      <div class="card" style="padding:.8rem;background:var(--surface-2)"><b class="small">Vista previa del pie</b><div class="small muted" id="ajPieVista" style="margin-top:.4rem"></div></div>
+    </div>
+    <div data-ajp="tarifas" hidden>
+      <p class="muted small" style="margin-top:0">USD por millón de tokens, tarifa estándar. Son aproximadas y cambian: corrígelas aquí (equivale a <code>precios</code> en la configuración del script). Lo que escribas tiene prioridad sobre las incluidas.</p>
+      <div class="tabla-scroll"><table id="tablaTarifas"></table></div>
+      <div class="row" style="margin-top:.6rem">
+        <div class="field"><label for="tarNuevo">Añadir un modelo</label><input type="text" id="tarNuevo" placeholder="identificador exacto del modelo"></div>
+        <button class="btn" id="btnTarAnadir" type="button" style="align-self:flex-end">Añadir</button>
+        <button class="btn" id="btnTarReset" type="button" style="align-self:flex-end">Restablecer</button>
+      </div>
+    </div>
+    <div data-ajp="config" hidden>
+      <p class="muted small" style="margin-top:0">El fichero exportado usa el mismo formato que <code>generar_app.config.json</code> del script (proveedor, modelos por defecto, máximo de tokens, autoría, tarifas), así que sirve en ambos sentidos.</p>
+      <div class="row">
+        <button class="btn" id="btnExpConfig" type="button"><svg class="i"><use href="#i-down"/></svg> Exportar configuración</button>
+        <button class="btn" id="btnImpConfig" type="button"><svg class="i"><use href="#i-up"/></svg> Importar configuración</button>
+      </div>
+      <hr style="border:0;border-top:1px solid var(--border);width:100%;margin:1rem 0">
+      <div class="row">
+        <button class="btn danger" id="btnBorrarSesiones" type="button">Borrar todas las sesiones</button>
+        <button class="btn danger" id="btnRestablecerTodo" type="button">Restablecer todos los ajustes</button>
+      </div>
+    </div>
+  </div>
+  <div class="dlg-f"><button class="btn primary" id="btnAjustesOk" type="button">Guardar y cerrar</button></div>
+</dialog>
+
+<dialog id="dlgAyuda" class="ancho" aria-labelledby="t-ayu">
+  <div class="dlg-h"><h2 id="t-ayu">Ayuda</h2><button class="icon-btn" data-cerrar aria-label="Cerrar"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-b" id="ayudaCuerpo"></div>
+  <div class="dlg-f"><button class="btn primary" data-cerrar type="button">Entendido</button></div>
+</dialog>
+
+<dialog id="dlgTexto" class="ancho" aria-labelledby="t-txt">
+  <div class="dlg-h"><h2 id="t-txt">Texto</h2><button class="icon-btn" data-cerrar aria-label="Cerrar"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-b"><pre id="dlgTextoPre" style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"></pre></div>
+  <div class="dlg-f"><button class="btn" id="btnDlgTextoCopiar" type="button">Copiar</button><button class="btn primary" data-cerrar type="button">Cerrar</button></div>
+</dialog>
+
+<input type="file" id="fileHtml" accept=".html,.htm,text/html" hidden>
+<input type="file" id="fileTexto" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden>
+<input type="file" id="fileJson" accept=".json,application/json" hidden>
+<div id="toasts" aria-live="polite" aria-atomic="false"></div>
+<script>
+'use strict';
+/* =====================================================================
+   PARTE 1 · Utilidades, datos, proveedores de IA, post-proceso del HTML,
+   diff, ZIP y almacenamiento. (Equivale al motor de generar_app.py.)
+   ===================================================================== */
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const dormir = (ms, signal) => new Promise((res, rej) => {
+  const t = setTimeout(res, ms);
+  if (signal) signal.addEventListener('abort', () => { clearTimeout(t); rej(new DOMException('Cancelado', 'AbortError')); }, { once: true });
+});
+const fmtN = (n) => String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const fmtUSD = (v) => (v < 1 ? v.toFixed(4) : v.toFixed(2)).replace('.', ',') + ' USD';
+const estTokens = (t) => Math.ceil((t || '').length / 3.5);
+const p2 = (n) => String(n).padStart(2, '0');
+const ahoraTxt = () => { const d = new Date(); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+const horaTxt = (ts) => new Date(ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const fechaCorta = (ts) => new Date(ts).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const clon = (o) => JSON.parse(JSON.stringify(o));
+
+/* ---------- Constantes (las mismas que el script) ---------- */
+const FECHA_MARCADOR = 'FECHA_HORA';
+const MAX_TOKENS_DEFECTO = 24000;
+const MAX_TOKENS_TECHO = 64000;
+const REINTENTOS_RED = 4;
+const AUTOR_DEF = { nombre: 'Rafael Puerto', departamento: 'Departamento de Ingeniería de Sistemas y Automática, UMH', email: 'r.puerto@umh.es' };
+
+const PROV = {
+  anthropic: { nombre: 'Anthropic', env: 'ANTHROPIC_API_KEY', ph: 'sk-ant-…', url: 'https://console.anthropic.com/settings/keys',
+    ayuda: 'Se obtiene en console.anthropic.com → API Keys. Es de pago por uso: hace falta saldo (la suscripción a Claude no sirve).' },
+  openai: { nombre: 'OpenAI', env: 'OPENAI_API_KEY', ph: 'sk-…', url: 'https://platform.openai.com/api-keys',
+    ayuda: 'Se obtiene en platform.openai.com → API keys. Es de pago por uso (distinta de la suscripción a ChatGPT).' },
+  gemini: { nombre: 'Google (Gemini)', env: 'GEMINI_API_KEY', ph: 'AIza…', url: 'https://aistudio.google.com/apikey',
+    ayuda: 'Se obtiene en Google AI Studio → Get API key.' },
+};
+const PROVEEDORES = Object.keys(PROV);
+
+const MODELOS = {
+  anthropic: [
+    ['claude-opus-5-5', 'El más capaz; trabajo complejo y de contexto largo'],
+    ['claude-sonnet-5-5', 'Mejor equilibrio velocidad/inteligencia de la familia 5.5'],
+    ['claude-sonnet-5', 'Eficiente para uso cotidiano'],
+    ['claude-haiku-5-5', 'El más rápido y económico'],
+    ['claude-fable-5-1', 'Razonamiento exigente y tareas de largo recorrido'],
+  ],
+  openai: [
+    ['gpt-6.2-astra', 'El más capaz de OpenAI: razonamiento y código'],
+    ['gpt-6.2-sol', 'Equilibrio inteligencia/coste para el día a día'],
+    ['gpt-6.1-terra', 'Rápido, bueno en razonamiento visual y redacción'],
+    ['gpt-6-luna', 'El más eficiente, para tareas de alto volumen'],
+  ],
+  gemini: [
+    ['gemini-3.1-pro-preview', 'El más capaz de Gemini'],
+    ['gemini-3.8-flash', 'Rápido y equilibrado'],
+    ['gemini-3.5-flash-lite', 'El más económico'],
+  ],
+};
+const MODELO_DEF = { anthropic: 'claude-sonnet-5', openai: 'gpt-6-luna', gemini: 'gemini-3.8-flash' };
+
+/* USD por millón de tokens (tarifa estándar). Misma tabla que el script; los precios de Gemini son los de las otras apps. */
+const PRECIOS_DEF = {
+  'claude-fable-5-1': { entrada: 10.0, salida: 50.0, cache_lectura: 0.25, cache_escritura: 12.5 },
+  'claude-opus-5-5': { entrada: 4.0, salida: 20.0, cache_lectura: 0.20, cache_escritura: 5.0 },
+  'claude-sonnet-5-5': { entrada: 2.0, salida: 10.0, cache_lectura: 0.10, cache_escritura: 2.5 },
+  'claude-sonnet-5': { entrada: 2.0, salida: 10.0, cache_lectura: 0.20, cache_escritura: 2.5 },
+  'claude-haiku-5-5': { entrada: 0.10, salida: 0.50, cache_lectura: 0.01, cache_escritura: 0.125 },
+  'gpt-6.2-astra': { entrada: 8.0, salida: 40.0, cache_lectura: 0.40 },
+  'gpt-6-astra': { entrada: 10.0, salida: 50.0, cache_lectura: 1.0 },
+  'gpt-6.2-sol': { entrada: 2.0, salida: 10.0, cache_lectura: 0.10 },
+  'gpt-6.1-sol': { entrada: 2.0, salida: 10.0, cache_lectura: 0.10 },
+  'gpt-6-sol': { entrada: 2.0, salida: 10.0, cache_lectura: 0.10 },
+  'gpt-6.1-terra': { entrada: 1.0, salida: 5.0, cache_lectura: 0.05 },
+  'gpt-6-luna': { entrada: 0.10, salida: 0.50, cache_lectura: 0.01 },
+  'gemini-3.1-pro-preview': { entrada: 2.0, salida: 12.0 },
+  'gemini-3.8-flash': { entrada: 0.75, salida: 3.75 },
+  'gemini-3.5-flash-lite': { entrada: 0.30, salida: 2.50 },
+};
+
+const ENFOQUES = [
+  'una propuesta visual minimalista, con mucho espacio en blanco y tipografía grande',
+  'una propuesta colorida y con más personalidad gráfica (iconos, acentos de color)',
+  'una propuesta de alta densidad de información, tipo panel de control',
+  'una propuesta con la interacción en pasos (wizard) en vez de todo en una pantalla',
+  'una propuesta con disposición en dos columnas y vista previa en vivo del resultado',
+];
+
+const EJEMPLOS = [
+  'Conversor de tallas EU/UK/US para ropa de mujer y hombre',
+  'Calculadora de consumo de tela y coste de materiales por prenda',
+  'Checklist de patronaje con progreso y exportación a CSV',
+  'Planificador de producción semanal con diagrama de Gantt sencillo',
+  'Calculadora de OEE para una línea de confección',
+  'Cuestionario de autoevaluación con puntuación y resultados',
+];
+
+const ATAJOS_CAMBIO = [
+  ['Hazlo más responsive en móvil', 'Mejora la adaptación a pantallas pequeñas (móvil) sin perder funcionalidad.'],
+  ['Añade modo oscuro manual', 'Añade un conmutador de tema claro/oscuro que recuerde la elección.'],
+  ['Mejora la accesibilidad', 'Revisa y mejora la accesibilidad: etiquetas, roles ARIA, contraste, foco y navegación por teclado.'],
+  ['Añade exportar', 'Añade la opción de exportar los resultados (CSV y copiar al portapapeles).'],
+  ['Revisa y corrige errores', 'Revisa el código buscando errores de lógica o de JavaScript y corrígelos.'],
+];
+
+/* ---------- Prompt del sistema (idéntico al del script) ---------- */
+function construirSystemPrompt(autor, extra) {
+  let s = `Eres un generador experto de aplicaciones web de un solo archivo HTML.
+
+Reglas que debes seguir SIEMPRE, salvo que el usuario pida explícitamente lo contrario:
+
+1. La app es un único archivo .html autocontenido: el CSS en un <style> interno y el JavaScript
+   en un <script> interno. Sin pasos de compilación ni paquetes npm. Puedes cargar librerías
+   desde un CDN (cdnjs, jsdelivr, unpkg) solo si aportan algo que no merece la pena reimplementar.
+2. Interfaz en español, limpia, moderna y responsive (debe funcionar bien también en móvil).
+   Usa variables CSS para los colores y respeta \`prefers-color-scheme\` si encaja con la app.
+3. Accesibilidad básica: etiquetas <label> asociadas a sus campos, textos alternativos en las
+   imágenes, contraste suficiente y foco visible en los elementos interactivos.
+4. Si la app necesita una API de IA (Anthropic, OpenAI, Gemini, fal.ai...), pide la clave
+   mediante un campo de la propia interfaz, nunca escrita en el código, e indica brevemente
+   dónde obtenerla. Guárdala solo en memoria o en localStorage si el usuario lo marca.
+5. Gestiona los errores de forma visible para el usuario final (mensajes claros en pantalla,
+   no solo console.log) e indica el estado de carga mientras se espera una respuesta.
+6. Incluye siempre, al final de la página, un <footer> con este formato exacto:
+
+   <footer>
+     <p>${autor.nombre} · ${autor.departamento} · ${autor.email}</p>
+     <p>Última modificación: ${FECHA_MARCADOR}</p>
+     <p><em>Generado con IA · Revisado por el autor</em></p>
+   </footer>
+
+   Escribe literalmente el texto ${FECHA_MARCADOR} como marcador: el script que te invoca lo
+   sustituirá por la fecha y hora reales, así que no intentes calcularlo tú.
+7. Devuelve ÚNICAMENTE el código HTML completo dentro de un único bloque \`\`\`html ... \`\`\`, sin
+   explicaciones antes ni después: el script extrae ese bloque y lo guarda tal cual.
+8. Si recibes un HTML existente y una petición de cambios, devuelve el archivo COMPLETO ya
+   modificado (nunca un parche ni solo las líneas afectadas) y conserva lo que funcionaba.
+`;
+  if (extra && extra.trim()) s += `\nInstrucciones adicionales del usuario (tienen prioridad sobre las reglas anteriores si chocan):\n${extra.trim()}\n`;
+  return s;
+}
+
+/* ---------- Plantilla base (la de plantilla_base.html) ---------- */
+function plantillaBase(autor) {
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nombre de la app</title>
+<style>
+  :root {
+    --color-fondo: #f5f6fa;
+    --color-superficie: #ffffff;
+    --color-primario: #2d3e8c;
+    --color-primario-hover: #23316e;
+    --color-texto: #1f2430;
+    --color-texto-suave: #666b78;
+    --color-borde: #e1e4ea;
+    --radio: 10px;
+    --sombra: 0 2px 10px rgba(0, 0, 0, 0.06);
+    font-size: 16px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-fondo: #16181d;
+      --color-superficie: #1f2228;
+      --color-texto: #e8eaed;
+      --color-texto-suave: #a0a6b0;
+      --color-borde: #2f333b;
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--color-fondo);
+    color: var(--color-texto);
+    line-height: 1.5;
+  }
+
+  header {
+    background: var(--color-superficie);
+    border-bottom: 1px solid var(--color-borde);
+    padding: 1.25rem 1.5rem;
+  }
+
+  header h1 { margin: 0; font-size: 1.4rem; }
+  header p { margin: .25rem 0 0; color: var(--color-texto-suave); font-size: .95rem; }
+
+  main { max-width: 860px; margin: 0 auto; padding: 1.5rem; }
+
+  .card {
+    background: var(--color-superficie);
+    border: 1px solid var(--color-borde);
+    border-radius: var(--radio);
+    box-shadow: var(--sombra);
+    padding: 1.5rem;
+    margin-bottom: 1.25rem;
+  }
+
+  label { display: block; font-weight: 600; margin-bottom: .4rem; font-size: .9rem; }
+
+  input, select, textarea {
+    width: 100%;
+    padding: .6rem .75rem;
+    border: 1px solid var(--color-borde);
+    border-radius: 8px;
+    font: inherit;
+    font-size: .95rem;
+    background: var(--color-superficie);
+    color: var(--color-texto);
+    margin-bottom: 1rem;
+  }
+
+  button {
+    background: var(--color-primario);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: .65rem 1.3rem;
+    font-size: .95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .15s ease;
+  }
+
+  button:hover { background: var(--color-primario-hover); }
+  :focus-visible { outline: 2px solid var(--color-primario); outline-offset: 2px; }
+
+  footer {
+    max-width: 860px;
+    margin: 2rem auto 1.5rem;
+    padding: 0 1.5rem;
+    color: var(--color-texto-suave);
+    font-size: .8rem;
+    text-align: center;
+  }
+
+  footer p { margin: .2rem 0; }
+
+  @media (max-width: 600px) {
+    main, footer { padding-left: 1rem; padding-right: 1rem; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Nombre de la app</h1>
+  <p>Breve descripción de una línea de lo que hace la app.</p>
+</header>
+
+<main>
+  <div class="card">
+    \x3C!-- Contenido principal de la app -->
+  </div>
+</main>
+
+<footer>
+  <p>${esc(autor.nombre)} · ${esc(autor.departamento)} · ${esc(autor.email)}</p>
+  <p>Última modificación: ${FECHA_MARCADOR}</p>
+  <p><em>Generado con IA · Revisado por el autor</em></p>
+</footer>
+
+<script>
+  // Lógica de la app
+<\/script>
+
+</body>
+</html>
+`;
+}
+
+/* ---------- Tarifas y coste ---------- */
+function precioDe(ajPrecios, modelo) {
+  for (const tabla of [ajPrecios || {}, PRECIOS_DEF]) {
+    if (tabla[modelo]) return tabla[modelo];
+    const cands = Object.keys(tabla).filter((k) => modelo.startsWith(k + '-'));
+    if (cands.length) return tabla[cands.sort((a, b) => b.length - a.length)[0]];
+  }
+  return null;
+}
+function costeUSD(uso, pr) {
+  const ent = pr.entrada || 0;
+  const cw = pr.cache_escritura != null ? pr.cache_escritura : ent * 1.25;
+  const cr = pr.cache_lectura != null ? pr.cache_lectura : ent * 0.1;
+  return ((uso.in || 0) * ent + (uso.cw || 0) * cw + (uso.cr || 0) * cr + (uso.out || 0) * (pr.salida || 0)) / 1e6;
+}
+const sumaUso = (a, b) => ({ in: (a.in || 0) + (b.in || 0), out: (a.out || 0) + (b.out || 0), cr: (a.cr || 0) + (b.cr || 0), cw: (a.cw || 0) + (b.cw || 0) });
+const totalTokens = (u) => (u.in || 0) + (u.out || 0) + (u.cr || 0) + (u.cw || 0);
+
+/* ---------- Errores de API ---------- */
+class ErrorApi extends Error {
+  constructor(msg, extra = {}) { super(msg); this.name = 'ErrorApi'; Object.assign(this, extra); }
+}
+async function fetchApi(url, opts, prov) {
+  try { return await fetch(url, opts); }
+  catch (e) {
+    if (e.name === 'AbortError') throw e;
+    throw new ErrorApi(`No se ha podido conectar con ${PROV[prov].nombre} (red o CORS). Comprueba tu conexión y que ningún bloqueador o cortafuegos impida la llamada.`, { red: true });
+  }
+}
+async function errorDeRespuesta(res) {
+  let msg = '', tipo = '';
+  try {
+    const j = await res.json();
+    const e = (j && j.error) || j;
+    msg = (e && e.message) || (typeof e === 'string' ? e : JSON.stringify(e));
+    tipo = (e && (e.type || e.status)) || '';
+  } catch (_) { try { msg = await res.text(); } catch (__) { /* sin cuerpo */ } }
+  return new ErrorApi(msg || ('Error HTTP ' + res.status), { status: res.status, tipo });
+}
+function esTransitorio(e) {
+  if (e.red) return true;
+  const t = ((e.tipo || '') + ' ' + (e.message || '')).toLowerCase();
+  if (/quota|billing|credit|insufficient|exceeded your current/.test(t)) return false;
+  if ([408, 429, 500, 502, 503, 504, 529].includes(e.status)) return true;
+  return /overloaded|rate.?limit|temporarily|timeout|timed out/.test(t);
+}
+function explicar(e, prov, modelo) {
+  const t = e.message || String(e), b = t.toLowerCase(), st = e.status, nom = PROV[prov].nombre;
+  if (e.red) return t + (prov === 'openai' ? '\nSi el navegador bloquea la llamada directa a OpenAI (CORS), prueba con Anthropic o Gemini.' : '');
+  if (st === 401 || /authentication|invalid x-api-key|incorrect api key|api key not valid|invalid api key|unauthorized/.test(b)) return `La clave de ${nom} no es válida. Revísala en el panel «Modelo» o en Ajustes → Claves.`;
+  if (st === 404 || /not_found|does not exist|model.*not found|not found.*model/.test(b)) return `El modelo «${modelo}» no existe o tu cuenta no tiene acceso.\nPulsa «Lista…» y «Consultar los de mi cuenta» para ver los disponibles.`;
+  if (/credit|billing|quota|insufficient|exceeded your current/.test(b)) return `Problema de saldo o cuota en tu cuenta de ${nom}: ${t}`;
+  if (st === 429 || /rate limit/.test(b)) return 'Se ha alcanzado el límite de peticiones por minuto. Prueba de nuevo en un momento.';
+  if (st === 413 || /too large|too long|context length|prompt is too long/.test(b)) return 'La petición es demasiado larga para el modelo. Reduce el HTML de partida o la conversación.';
+  if (st === 403) return `${nom} ha rechazado la petición (permisos o región): ${t}`;
+  return t;
+}
+
+/* ---------- Lectura de eventos SSE ---------- */
+async function leerSSE(res, onEvento) {
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  const procesar = (bloque) => {
+    let ev = 'message'; const datos = [];
+    for (const l of bloque.split(/\r?\n/)) {
+      if (l.startsWith('event:')) ev = l.slice(6).trim();
+      else if (l.startsWith('data:')) datos.push(l.slice(5).replace(/^ /, ''));
+    }
+    if (!datos.length) return;
+    const txt = datos.join('\n');
+    if (txt === '[DONE]') return;
+    let obj;
+    try { obj = JSON.parse(txt); } catch (_) { return; }
+    onEvento(ev, obj);
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let m;
+    while ((m = buf.match(/\r?\n\r?\n/))) {
+      procesar(buf.slice(0, m.index));
+      buf = buf.slice(m.index + m[0].length);
+    }
+  }
+  if (buf.trim()) procesar(buf);
+}
+
+/* ---------- Proveedores ---------- */
+async function genAnthropic(p) {
+  const idxCache = p.cache && p.messages.length >= 3 ? p.messages.length - 2 : -1;
+  const msgs = p.messages.map((m, i) => {
+    const b = { type: 'text', text: m.content };
+    if (i === idxCache) b.cache_control = { type: 'ephemeral' };
+    return { role: m.role, content: [b] };
+  });
+  const body = { model: p.model, max_tokens: p.maxTokens, system: p.system, messages: msgs };
+  if (p.stream) body.stream = true;
+  const res = await fetchApi('https://api.anthropic.com/v1/messages', {
+    method: 'POST', signal: p.signal,
+    headers: { 'content-type': 'application/json', 'x-api-key': p.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify(body),
+  }, 'anthropic');
+  if (!res.ok) throw await errorDeRespuesta(res);
+  const uso = { in: 0, out: 0, cr: 0, cw: 0 };
+  let texto = '', truncado = false;
+  const leerUso = (u) => {
+    if (!u) return;
+    if (u.input_tokens != null) uso.in = u.input_tokens;
+    if (u.output_tokens != null) uso.out = u.output_tokens;
+    if (u.cache_read_input_tokens != null) uso.cr = u.cache_read_input_tokens;
+    if (u.cache_creation_input_tokens != null) uso.cw = u.cache_creation_input_tokens;
+  };
+  if (!p.stream) {
+    const j = await res.json();
+    texto = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+    leerUso(j.usage);
+    return { texto, uso, truncado: j.stop_reason === 'max_tokens' };
+  }
+  await leerSSE(res, (ev, d) => {
+    if (d.type === 'message_start') leerUso(d.message && d.message.usage);
+    else if (d.type === 'content_block_delta' && d.delta && d.delta.type === 'text_delta') { texto += d.delta.text; if (p.onDelta) p.onDelta(d.delta.text, texto); }
+    else if (d.type === 'message_delta') { if (d.delta && d.delta.stop_reason) truncado = d.delta.stop_reason === 'max_tokens'; leerUso(d.usage); }
+    else if (d.type === 'error') throw new ErrorApi((d.error && d.error.message) || 'Error durante la respuesta', { tipo: d.error && d.error.type });
+  });
+  return { texto, uso, truncado };
+}
+
+async function genOpenAI(p) {
+  const base = { model: p.model, instructions: p.system, input: p.messages.map((m) => ({ role: m.role, content: m.content })) };
+  let usarMax = true;
+  for (let vez = 0; vez < 2; vez++) {
+    const body = { ...base };
+    if (usarMax) body.max_output_tokens = p.maxTokens;
+    if (p.stream) body.stream = true;
+    const res = await fetchApi('https://api.openai.com/v1/responses', {
+      method: 'POST', signal: p.signal,
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + p.key },
+      body: JSON.stringify(body),
+    }, 'openai');
+    if (!res.ok) {
+      const err = await errorDeRespuesta(res);
+      const t = err.message.toLowerCase();
+      if (usarMax && t.includes('max_output_tokens') && /unsupported|not supported|unknown parameter/.test(t)) {
+        usarMax = false;
+        if (p.onEstado) p.onEstado(`El modelo «${p.model}» no admite limitar los tokens de salida; se reintenta sin ese límite.`);
+        continue;
+      }
+      throw err;
+    }
+    const usoDe = (r) => {
+      const u = (r && r.usage) || {};
+      const c = (u.input_tokens_details && u.input_tokens_details.cached_tokens) || 0;
+      return { in: Math.max((u.input_tokens || 0) - c, 0), out: u.output_tokens || 0, cr: c, cw: 0 };
+    };
+    const truncDe = (r) => !!r && ((r.incomplete_details && r.incomplete_details.reason === 'max_output_tokens') || r.status === 'incomplete');
+    if (!p.stream) {
+      const j = await res.json();
+      let texto = j.output_text || '';
+      if (!texto) texto = (j.output || []).filter((o) => o.type === 'message').flatMap((o) => o.content || []).filter((c) => c.type === 'output_text').map((c) => c.text).join('');
+      return { texto, uso: usoDe(j), truncado: truncDe(j) };
+    }
+    let texto = '', final = null;
+    await leerSSE(res, (ev, d) => {
+      if (d.type === 'response.output_text.delta') { texto += d.delta; if (p.onDelta) p.onDelta(d.delta, texto); }
+      else if (d.type === 'response.completed' || d.type === 'response.incomplete') final = d.response;
+      else if (d.type === 'response.failed') throw new ErrorApi((d.response && d.response.error && d.response.error.message) || 'La respuesta ha fallado');
+      else if (d.type === 'error') throw new ErrorApi(d.message || 'Error durante la respuesta');
+    });
+    return { texto, uso: usoDe(final), truncado: truncDe(final) };
+  }
+  throw new ErrorApi('No se ha podido completar la petición a OpenAI.');
+}
+
+async function genGemini(p) {
+  const contents = p.messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+  const body = { system_instruction: { parts: [{ text: p.system }] }, contents, generationConfig: { maxOutputTokens: p.maxTokens } };
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(p.model)
+    + (p.stream ? ':streamGenerateContent?alt=sse&key=' : ':generateContent?key=') + encodeURIComponent(p.key);
+  const res = await fetchApi(url, { method: 'POST', signal: p.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 'gemini');
+  if (!res.ok) throw await errorDeRespuesta(res);
+  const uso = { in: 0, out: 0, cr: 0, cw: 0 };
+  let texto = '', truncado = false, bloqueo = '';
+  const proc = (d) => {
+    const c = (d.candidates || [])[0];
+    if (c) {
+      const t = ((c.content && c.content.parts) || []).filter((x) => !x.thought).map((x) => x.text || '').join('');
+      if (t) { texto += t; if (p.onDelta) p.onDelta(t, texto); }
+      if (c.finishReason) truncado = c.finishReason === 'MAX_TOKENS';
+    }
+    if (d.promptFeedback && d.promptFeedback.blockReason) bloqueo = d.promptFeedback.blockReason;
+    const u = d.usageMetadata;
+    if (u) {
+      const cached = u.cachedContentTokenCount || 0;
+      uso.in = Math.max((u.promptTokenCount || 0) - cached, 0);
+      uso.cr = cached;
+      uso.out = (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0);
+    }
+  };
+  if (!p.stream) proc(await res.json());
+  else await leerSSE(res, (ev, d) => { if (d.error) throw new ErrorApi(d.error.message || 'Error durante la respuesta', { status: d.error.code }); proc(d); });
+  if (!texto && bloqueo) throw new ErrorApi('Gemini ha bloqueado la petición (' + bloqueo + ').');
+  return { texto, uso, truncado };
+}
+const GENERADORES = { anthropic: genAnthropic, openai: genOpenAI, gemini: genGemini };
+
+/* Llamada con reintentos ante errores transitorios y ampliación automática del límite si sale truncada.
+   A diferencia del script, los tokens de ambos intentos se cuentan. */
+async function llamarConReintentos(p) {
+  let tokens = p.maxTokens, uso = { in: 0, out: 0, cr: 0, cw: 0 };
+  for (let vuelta = 0; vuelta < 2; vuelta++) {
+    let res = null;
+    for (let intento = 1; intento <= REINTENTOS_RED; intento++) {
+      try {
+        res = await GENERADORES[p.prov]({ ...p, maxTokens: tokens });
+        break;
+      } catch (e) {
+        if (e.name === 'AbortError' || (p.signal && p.signal.aborted)) throw e;
+        if (!esTransitorio(e) || intento === REINTENTOS_RED) throw new ErrorApi(explicar(e, p.prov, p.model), { status: e.status, original: e });
+        const espera = 2 ** (intento - 1);
+        if (p.onEstado) p.onEstado(`Error transitorio; reintento ${intento}/${REINTENTOS_RED - 1} en ${espera}s…`);
+        await dormir(espera * 1000, p.signal);
+        if (p.onReinicio) p.onReinicio();
+      }
+    }
+    uso = sumaUso(uso, res.uso);
+    if (!res.truncado || !p.autoAmpliar || vuelta === 1) return { ...res, uso, tokensUsados: tokens };
+    const nuevo = Math.min(tokens * 2, MAX_TOKENS_TECHO);
+    if (nuevo <= tokens) { if (p.onEstado) p.onEstado('La respuesta sale truncada y ya se ha alcanzado el tope de tokens.'); return { ...res, uso, tokensUsados: tokens, topeAlcanzado: true }; }
+    if (p.onEstado) p.onEstado(`Respuesta truncada; se reintenta con ${fmtN(nuevo)} tokens de salida.`);
+    if (p.onReinicio) p.onReinicio();
+    tokens = nuevo;
+  }
+  throw new ErrorApi('Estado inesperado en la llamada al modelo.');
+}
+
+/* ---------- Lista de modelos de la cuenta (--list-models --remote) ---------- */
+async function listarModelosRemotos(prov, key) {
+  if (prov === 'anthropic') {
+    const res = await fetchApi('https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } }, prov);
+    if (!res.ok) throw await errorDeRespuesta(res);
+    return ((await res.json()).data || []).map((m) => [m.id, m.display_name || '']);
+  }
+  if (prov === 'openai') {
+    const res = await fetchApi('https://api.openai.com/v1/models', { headers: { authorization: 'Bearer ' + key } }, prov);
+    if (!res.ok) throw await errorDeRespuesta(res);
+    const ids = ((await res.json()).data || []).map((m) => m.id)
+      .filter((m) => /^(gpt|o\d|chatgpt)/.test(m) && !/(embedding|audio|tts|whisper|image|realtime|moderation|transcribe)/.test(m));
+    return ids.sort().map((m) => [m, '']);
+  }
+  const res = await fetchApi('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(key), {}, prov);
+  if (!res.ok) throw await errorDeRespuesta(res);
+  return ((await res.json()).models || [])
+    .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map((m) => [String(m.name).replace(/^models\//, ''), m.displayName || '']);
+}
+
+/* ---------- Petición (construir_peticion del script) ---------- */
+function construirPeticion(descripcion, baseHtml, plantillaHtml) {
+  if (baseHtml) {
+    return `Este es el HTML existente del que debes partir:\n\n\`\`\`html\n${baseHtml}\n\`\`\`\n\nCambio pedido: ${descripcion}`;
+  }
+  if (plantillaHtml) {
+    return 'Usa el siguiente HTML como plantilla de estructura y estilo (cabecera, variables de '
+      + 'color, tipografía, layout y pie de página). Adáptalo y complétalo para construir la '
+      + 'app descrita más abajo: no hace falta conservar literalmente cada elemento si no '
+      + 'encaja, pero mantén el espíritu visual y el formato del pie de página tal cual.\n\n'
+      + `\`\`\`html\n${plantillaHtml}\n\`\`\`\n\nApp a construir: ${descripcion}`;
+  }
+  return descripcion;
+}
+
+/* ---------- Post-proceso del HTML ---------- */
+const PATRON_FECHA = /(Última modificaci[óo]n:\s*)([^<\n]*)/;
+
+function extraerHtml(resp) {
+  let m = resp.match(/```html\s*\n([\s\S]*)```/);          // codicioso: el HTML puede contener ``` (p. ej. un renderizador de Markdown)
+  if (m) return m[1].trim() + '\n';
+  m = resp.match(/```\s*\n([\s\S]*?)```/);
+  if (m) return m[1].trim() + '\n';
+  m = resp.match(/```(?:html)?\s*\n([\s\S]*)$/);            // bloque sin cerrar: respuesta cortada
+  if (m) return m[1].trim() + '\n';
+  return resp.trim() + '\n';
+}
+function footerHtml(autor, fecha) {
+  return `<footer>\n  <p>${esc(autor.nombre)} · ${esc(autor.departamento)} · ${esc(autor.email)}</p>\n  <p>Última modificación: ${fecha}</p>\n  <p><em>Generado con IA · Revisado por el autor</em></p>\n</footer>\n`;
+}
+function normalizarFooter(html, autor) {
+  const ahora = ahoraTxt(), notas = [];
+  if (html.includes(FECHA_MARCADOR)) return { html: html.split(FECHA_MARCADOR).join(ahora), notas };
+  if (PATRON_FECHA.test(html)) return { html: html.replace(PATRON_FECHA, (m, a) => a + ahora), notas };
+  if (/<footer/i.test(html)) {
+    notas.push('se ha añadido la línea de fecha al pie existente');
+    return { html: html.replace(/<\/footer>/i, `  <p>Última modificación: ${ahora}</p>\n</footer>`), notas };
+  }
+  const pie = footerHtml(autor, ahora);
+  notas.push('faltaba el pie de página y se ha insertado');
+  if (/<\/body>/i.test(html)) return { html: html.replace(/(\s*)<\/body>/i, (m) => `\n${pie}${m}`), notas };
+  return { html: html.trimEnd() + '\n' + pie, notas };
+}
+function validarHtml(html) {
+  const out = [], bajo = html.toLowerCase();
+  const err = (t) => out.push({ n: 'error', t }), av = (t) => out.push({ n: 'aviso', t });
+  if (!bajo.includes('<!doctype')) err('no empieza por <!DOCTYPE html>');
+  if (!bajo.includes('<html')) err('no contiene la etiqueta <html>');
+  if (!bajo.includes('</html>')) err('no se cierra con </html> (la respuesta puede estar cortada)');
+  if (!/<meta[^>]+name=["']viewport["']/i.test(html)) av('falta la etiqueta meta viewport (afecta a la vista en móvil)');
+  if ((bajo.match(/<script/g) || []).length !== (bajo.match(/<\/script>/g) || []).length) err('hay etiquetas <script> sin cerrar');
+  if ((bajo.match(/<style/g) || []).length !== (bajo.match(/<\/style>/g) || []).length) err('hay etiquetas <style> sin cerrar');
+  if (!/<title[\s>]/i.test(html)) av('falta la etiqueta <title>');
+  if (!/<html[^>]*\slang=/i.test(html)) av('falta el atributo lang en <html>');
+  if (!/<footer/i.test(html)) av('no hay <footer> con la autoría');
+  const sinAlt = (html.match(/<img\b(?![^>]*\balt=)[^>]*>/gi) || []).length;
+  if (sinAlt) av(`${sinAlt} imagen(es) sin texto alternativo (alt)`);
+  for (const re of [/sk-ant-[A-Za-z0-9_-]{10,}/, /sk-proj-[A-Za-z0-9_-]{10,}/, /\bsk-[A-Za-z0-9]{32,}/, /AIza[0-9A-Za-z_-]{30,}/]) {
+    if (re.test(html)) { err('¡parece contener una clave de API escrita en el código!'); break; }
+  }
+  // Sintaxis de los <script> en línea (se compila, no se ejecuta)
+  try {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('script:not([src])').forEach((s, i) => {
+      const tipo = (s.getAttribute('type') || '').trim().toLowerCase();
+      if (tipo && !/^(text|application)\/(x-)?javascript$/.test(tipo)) return;
+      try { new Function(s.textContent); } // eslint-disable-line no-new-func
+      catch (e) { if (e instanceof EvalError || /unsafe-eval|Content Security/i.test(e.message)) return; err(`error de sintaxis en el <script> n.º ${i + 1}: ${e.message}`); }
+    });
+  } catch (_) { /* sin DOMParser */ }
+  return out;
+}
+
+/* ---------- Nombres de fichero ---------- */
+function slug(t) {
+  const s = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  return s.split('_').slice(0, 4).join('_') || 'mi_app';
+}
+function nombreHtml(n) {
+  n = (n || '').trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_');
+  if (!n) n = 'mi_app';
+  return /\.html?$/i.test(n) ? n : n + '.html';
+}
+
+/* ---------- Diff de líneas ---------- */
+function diffLineas(a, b) {
+  const A = a.split('\n'), B = b.split('\n');
+  let ini = 0;
+  while (ini < A.length && ini < B.length && A[ini] === B[ini]) ini++;
+  let fa = A.length, fb = B.length;
+  while (fa > ini && fb > ini && A[fa - 1] === B[fb - 1]) { fa--; fb--; }
+  const MA = A.slice(ini, fa), MB = B.slice(ini, fb), n = MA.length, m = MB.length, ops = [];
+  for (let i = 0; i < ini; i++) ops.push([' ', A[i]]);
+  if (n * m > 9e6) {
+    MA.forEach((l) => ops.push(['-', l])); MB.forEach((l) => ops.push(['+', l]));
+  } else {
+    const w = m + 1, t = new Uint32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i * w + j] = MA[i] === MB[j] ? t[(i + 1) * w + j + 1] + 1 : Math.max(t[(i + 1) * w + j], t[i * w + j + 1]);
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (MA[i] === MB[j]) { ops.push([' ', MA[i]]); i++; j++; }
+      else if (t[(i + 1) * w + j] >= t[i * w + j + 1]) ops.push(['-', MA[i++]]);
+      else ops.push(['+', MB[j++]]);
+    }
+    while (i < n) ops.push(['-', MA[i++]]);
+    while (j < m) ops.push(['+', MB[j++]]);
+  }
+  for (let i = fa; i < A.length; i++) ops.push([' ', A[i]]);
+  return ops;
+}
+
+/* ---------- ZIP sin compresión ---------- */
+const TABLA_CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = TABLA_CRC[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function crearZip(ficheros) {
+  const enc = new TextEncoder(), d = new Date();
+  const hora = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const fecha = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  const partes = [], central = [];
+  let offset = 0;
+  for (const f of ficheros) {
+    const nombre = enc.encode(f.nombre), datos = enc.encode(f.texto), crc = crc32(datos);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+    lh.setUint16(10, hora, true); lh.setUint16(12, fecha, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, datos.length, true); lh.setUint32(22, datos.length, true); lh.setUint16(26, nombre.length, true); lh.setUint16(28, 0, true);
+    partes.push(new Uint8Array(lh.buffer), nombre, datos);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+    ch.setUint16(12, hora, true); ch.setUint16(14, fecha, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, datos.length, true); ch.setUint32(24, datos.length, true); ch.setUint16(28, nombre.length, true);
+    ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), nombre);
+    offset += 30 + nombre.length + datos.length;
+  }
+  const tamCentral = central.reduce((s, x) => s + x.length, 0);
+  const fin = new DataView(new ArrayBuffer(22));
+  fin.setUint32(0, 0x06054b50, true); fin.setUint16(8, ficheros.length, true); fin.setUint16(10, ficheros.length, true);
+  fin.setUint32(12, tamCentral, true); fin.setUint32(16, offset, true);
+  return new Blob([...partes, ...central, new Uint8Array(fin.buffer)], { type: 'application/zip' });
+}
+
+/* ---------- Galería comparativa (crear_galeria del script) ---------- */
+function crearGaleriaHtml(nombres, autor) {
+  const tarjetas = nombres.map((f, i) => `  <article class="variante">
+    <h2>Variante ${i + 1}</h2>
+    <p class="ruta"><a href="${esc(f)}" target="_blank" rel="noopener">${esc(f)}</a> ·
+       <a href="${esc(f)}" target="_blank" rel="noopener">abrir a pantalla completa</a></p>
+    <iframe src="${esc(f)}" title="Variante ${i + 1}" loading="lazy"></iframe>
+  </article>`).join('\n');
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Variantes generadas</title>
+<style>
+  :root { --borde: #e1e4ea; --fondo: #f5f6fa; --texto: #1f2430; --suave: #666b78; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--fondo); color: var(--texto); line-height: 1.5; }
+  header { background: #fff; border-bottom: 1px solid var(--borde); padding: 1.25rem 1.5rem; }
+  h1 { margin: 0; font-size: 1.3rem; }
+  header p { margin: .25rem 0 0; color: var(--suave); font-size: .9rem; }
+  main { display: grid; gap: 1.25rem; padding: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
+  .variante { background: #fff; border: 1px solid var(--borde); border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+  .variante h2 { margin: 0; padding: .85rem 1rem .35rem; font-size: 1rem; }
+  .ruta { margin: 0; padding: 0 1rem .75rem; font-size: .8rem; color: var(--suave); }
+  .ruta a { color: #2d3e8c; }
+  iframe { width: 100%; height: 70vh; border: 0; border-top: 1px solid var(--borde); background: #fff; }
+  footer { padding: 1.5rem; text-align: center; color: var(--suave); font-size: .8rem; }
+  footer p { margin: .2rem 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Variantes generadas</h1>
+  <p>${nombres.length} propuestas de la misma app. Compáralas y sigue trabajando sobre la que prefieras.</p>
+</header>
+<main>
+${tarjetas}
+</main>
+<footer>
+  <p>${esc(autor.nombre)} · ${esc(autor.departamento)} · ${esc(autor.email)}</p>
+  <p>Última modificación: ${ahoraTxt()}</p>
+  <p><em>Generado con IA · Revisado por el autor</em></p>
+</footer>
+</body>
+</html>
+`;
+}
+
+/* ---------- Descargas ---------- */
+function descargar(nombre, contenido, tipo) {
+  const blob = contenido instanceof Blob ? contenido : new Blob([contenido], { type: tipo || 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/* ---------- Almacenamiento de sesiones (IndexedDB con reserva en memoria) ---------- */
+const BD = {
+  db: null, mem: new Map(), fallo: false,
+  abrir() {
+    return new Promise((res, rej) => {
+      if (!window.indexedDB) return rej(new Error('Sin IndexedDB'));
+      const r = indexedDB.open('genapp', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('sesiones', { keyPath: 'id' });
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async tx(modo, fn) {
+    if (this.fallo) throw new Error('memoria');
+    try {
+      if (!this.db) this.db = await this.abrir();
+      return await new Promise((res, rej) => {
+        const t = this.db.transaction('sesiones', modo), r = fn(t.objectStore('sesiones'));
+        t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+      });
+    } catch (e) { this.fallo = true; throw e; }
+  },
+  async guardar(s) { try { await this.tx('readwrite', (st) => st.put(s)); } catch (_) { this.mem.set(s.id, clon(s)); } },
+  async todas() { try { return await this.tx('readonly', (st) => st.getAll()); } catch (_) { return Array.from(this.mem.values()); } },
+  async obtener(id) { try { return await this.tx('readonly', (st) => st.get(id)); } catch (_) { return this.mem.get(id); } },
+  async borrar(id) { try { await this.tx('readwrite', (st) => st.delete(id)); } catch (_) { this.mem.delete(id); } },
+  async vaciar() { try { await this.tx('readwrite', (st) => st.clear()); } catch (_) { this.mem.clear(); } },
+};
+
+/* =====================================================================
+   PARTE 2 · Estado y lógica de la interfaz
+   ===================================================================== */
+const CLAVE_AJ = 'genapp.ajustes.v1';
+const clavePropia = (p) => 'genapp.clave.' + p;
+const AJ_DEF = () => ({
+  proveedor: 'anthropic', modelos: { ...MODELO_DEF }, maxTokens: MAX_TOKENS_DEFECTO,
+  stream: true, autoAmpliar: true, mostrarCodigo: false, cache: true,
+  autor: { ...AUTOR_DEF }, precios: {}, tema: 'auto', anchoPanel: 0, extra: '',
+  enfoques: ENFOQUES.slice(), plantillaCustom: '', recordar: { anthropic: false, openai: false, gemini: false }, almacen: false,
+});
+function cargarAjustes() {
+  const d = AJ_DEF();
+  try {
+    const raw = JSON.parse(localStorage.getItem(CLAVE_AJ) || 'null');
+    if (raw && typeof raw === 'object') {
+      return { ...d, ...raw, modelos: { ...d.modelos, ...(raw.modelos || {}) }, autor: { ...d.autor, ...(raw.autor || {}) },
+        recordar: { ...d.recordar, ...(raw.recordar || {}) }, precios: raw.precios || {}, enfoques: (raw.enfoques && raw.enfoques.length ? raw.enfoques : d.enfoques) };
+    }
+  } catch (_) { /* almacenamiento no disponible */ }
+  return d;
+}
+function guardarAjustes() { try { localStorage.setItem(CLAVE_AJ, JSON.stringify(S.aj)); } catch (_) { /* sin almacenamiento */ } }
+
+const S = {
+  aj: cargarAjustes(),
+  claves: { anthropic: '', openai: '', gemini: '' },
+  remotos: { anthropic: [], openai: [], gemini: [] },
+  modo: 'nueva', base: { nombre: '', html: '' },
+  ses: null, vista: null, tab: 'vista', disp: 'pc',
+  ejecutando: false, abort: null, prog: null, timerProg: 0,
+  consola: [], editando: false,
+};
+for (const p of PROVEEDORES) { if (S.aj.recordar[p]) { try { S.claves[p] = localStorage.getItem(clavePropia(p)) || ''; } catch (_) { /* nada */ } } }
+
+/* ---------- Avisos ---------- */
+function toast(msg, esError) {
+  const t = document.createElement('div');
+  t.className = 'toast' + (esError ? ' err' : '');
+  t.textContent = msg;
+  $('#toasts').appendChild(t);
+  setTimeout(() => t.remove(), esError ? 7000 : 3800);
+}
+async function copiarTexto(txt) {
+  try { await navigator.clipboard.writeText(txt); return true; } catch (_) {
+    const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (__) { /* nada */ }
+    ta.remove(); return ok;
+  }
+}
+function mostrarTexto(titulo, txt) { $('#t-txt').textContent = titulo; $('#dlgTextoPre').textContent = txt; $('#dlgTexto').showModal(); }
+const hayDialogoAbierto = () => $$('dialog').some((d) => d.open);
+
+/* ---------- Atajos de acceso a la sesión ---------- */
+const hayChat = () => !!(S.ses && S.ses.versions.length);
+const versionActual = () => (S.ses ? S.ses.versions.find((v) => v.n === S.vista) || null : null);
+const modeloActual = () => S.aj.modelos[S.aj.proveedor] || '';
+const sistema = () => construirSystemPrompt(S.aj.autor, S.aj.extra);
+function plantillaActual() {
+  const m = $('#selPlantilla').value;
+  if (m === 'ninguna') return '';
+  if (m === 'custom' && S.aj.plantillaCustom.trim()) return S.aj.plantillaCustom;
+  return plantillaBase(S.aj.autor);
+}
+function nuevaSesion() {
+  return { id: uid(), nombre: '', creada: Date.now(), actualizada: Date.now(), modo: 'nueva', descripcion: '', nombreFichero: '',
+    proveedor: S.aj.proveedor, modelo: modeloActual(), messages: [], versions: [], cabeza: 0, contadorV: 0, hilo: [], variantes: [], consumo: [] };
+}
+let guardaTimer = 0;
+function guardarSesion() {
+  if (!S.ses) return;
+  clearTimeout(guardaTimer);
+  guardaTimer = setTimeout(() => { S.ses.actualizada = Date.now(); S.ses.proveedor = S.aj.proveedor; S.ses.modelo = modeloActual(); BD.guardar(clon(S.ses)); }, 400);
+}
+
+function guardarYa() { if (!S.ses) return; clearTimeout(guardaTimer); S.ses.actualizada = Date.now(); BD.guardar(clon(S.ses)); }
+
+/* ---------- Consumo ---------- */
+function resumenConsumo() {
+  const por = {}; let total = { in: 0, out: 0, cr: 0, cw: 0 }, coste = 0, conTarifa = 0, sinTarifa = new Set();
+  for (const c of (S.ses ? S.ses.consumo : [])) {
+    const k = c.modelo; por[k] = por[k] || { prov: c.prov, llamadas: 0, uso: { in: 0, out: 0, cr: 0, cw: 0 }, coste: 0, tarifa: false };
+    por[k].llamadas++; por[k].uso = sumaUso(por[k].uso, c); total = sumaUso(total, c);
+    if (c.coste != null) { por[k].coste += c.coste; por[k].tarifa = true; coste += c.coste; conTarifa++; } else sinTarifa.add(k);
+  }
+  return { por, total, coste, conTarifa, sinTarifa: [...sinTarifa], llamadas: S.ses ? S.ses.consumo.length : 0 };
+}
+function registrarUso(etiqueta, prov, modelo, uso) {
+  const pr = precioDe(S.aj.precios, modelo);
+  const coste = pr ? costeUSD(uso, pr) : null;
+  S.ses.consumo.push({ ts: Date.now(), etiqueta, prov, modelo, in: uso.in, out: uso.out, cr: uso.cr, cw: uso.cw, coste });
+  return coste;
+}
+function textoUso(uso, coste) {
+  const p = [`${fmtN(uso.in)} tokens de entrada`, `${fmtN(uso.out)} de salida`];
+  if (uso.cr) p.push(`${fmtN(uso.cr)} leídos de caché`);
+  if (uso.cw) p.push(`${fmtN(uso.cw)} escritos en caché`);
+  return p.join(' · ') + (coste != null ? ` · ≈ ${fmtUSD(coste)}` : '');
+}
+
+/* ---------- Estimación previa ---------- */
+function mensajesParaEstimar() {
+  if (hayChat()) {
+    const t = $('#peticionChat').value.trim();
+    return S.ses.messages.concat(t && !t.startsWith('/') ? [{ role: 'user', content: t }] : []);
+  }
+  const d = $('#descripcion').value.trim() || '…';
+  const mod = S.modo === 'modificar';
+  return [{ role: 'user', content: construirPeticion(d, mod ? S.base.html : '', mod ? '' : plantillaActual()) }];
+}
+function actualizarEstimacion() {
+  const cont = $('#estimacion');
+  const msgs = mensajesParaEstimar();
+  const ent = estTokens(sistema() + msgs.map((m) => m.content).join('\n'));
+  const nV = !hayChat() && S.modo === 'variantes' ? +$('#nVar').value : 1;
+  const pr = precioDe(S.aj.precios, modeloActual());
+  let h = `<span>Entrada ≈ <b>${fmtN(ent * nV)}</b> tokens${nV > 1 ? ` (${nV} llamadas)` : ''} · salida hasta <b>${fmtN(S.aj.maxTokens)}</b></span>`;
+  if (pr) {
+    const cIn = ent * nV * (pr.entrada || 0) / 1e6, cMax = cIn + S.aj.maxTokens * nV * (pr.salida || 0) / 1e6;
+    h += `<span>≈ <b>${fmtUSD(cIn)}</b> de entrada · tope <b>${fmtUSD(cMax)}</b></span>`;
+  } else h += '<span>Sin tarifa conocida para este modelo (Ajustes → Tarifas)</span>';
+  cont.innerHTML = h;
+}
+
+/* ---------- Pintado: cabecera, panel y modelo ---------- */
+function pintarChips() {
+  $('#chipModeloTxt').innerHTML = `${esc(PROV[S.aj.proveedor].nombre)} · <span class="t2">${esc(modeloActual() || '—')}</span>`;
+  const r = resumenConsumo();
+  $('#chipCosteTxt').textContent = r.llamadas ? `${fmtN(totalTokens(r.total))} tokens` + (r.conTarifa ? ` · ≈ ${fmtUSD(r.coste)}` : '') : '0 tokens';
+}
+function poblarModelos() {
+  const prov = S.aj.proveedor, sel = $('#selModelo'), actual = S.aj.modelos[prov];
+  const lista = MODELOS[prov], remotos = (S.remotos[prov] || []).filter(([id]) => !lista.some(([x]) => x === id));
+  let h = lista.map(([id]) => `<option value="${esc(id)}">${esc(id)}${id === MODELO_DEF[prov] ? ' (por defecto)' : ''}</option>`).join('');
+  if (remotos.length) h += '<optgroup label="De tu cuenta">' + remotos.map(([id]) => `<option value="${esc(id)}">${esc(id)}</option>`).join('') + '</optgroup>';
+  h += '<option value="__otro">Otro…</option>';
+  sel.innerHTML = h;
+  const conocido = lista.concat(remotos).some(([id]) => id === actual);
+  const cu = $('#modeloCustom');
+  if (conocido) { sel.value = actual; cu.hidden = true; } else { sel.value = '__otro'; cu.hidden = false; cu.value = actual || ''; }
+}
+function pintarProveedor() {
+  const prov = S.aj.proveedor, P = PROV[prov];
+  $$('input[name=prov]').forEach((r) => { r.checked = r.value === prov; });
+  $('#lblClave').textContent = 'Clave de API de ' + P.nombre;
+  const inp = $('#clave'); inp.placeholder = P.ph; inp.value = S.claves[prov];
+  $('#recordarClave').checked = !!S.aj.recordar[prov];
+  $('#ayudaClave').innerHTML = `${esc(P.ayuda)} <a href="${P.url}" target="_blank" rel="noopener">Obtener clave</a>`;
+  poblarModelos(); pintarChips(); actualizarEstimacion();
+}
+function pintarAjustesEnPanel() {
+  $('#maxTokens').value = S.aj.maxTokens; $('#optStream').checked = S.aj.stream; $('#optAmpliar').checked = S.aj.autoAmpliar;
+  $('#optMostrarCodigo').checked = S.aj.mostrarCodigo; $('#optCache').checked = S.aj.cache; $('#extraInstr').value = S.aj.extra;
+  $('#enfoques').value = S.aj.enfoques.join('\n'); $('#optAlmacen').checked = S.aj.almacen;
+  pintarProveedor();
+}
+function aplicarTema() {
+  const t = S.aj.tema, r = document.documentElement;
+  if (t === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', t);
+  const ico = $('#icoTema use');
+  ico.setAttribute('href', t === 'dark' ? '#i-moon' : '#i-sun');
+  $('#btnTema').title = 'Tema: ' + { auto: 'automático', light: 'claro', dark: 'oscuro' }[t] + ' (pulsa para cambiar)';
+}
+function pintarModo() {
+  const m = S.modo;
+  $$('input[name=modo]').forEach((r) => { r.checked = r.value === m; });
+  $('#lblDesc').textContent = { nueva: 'Describe la app que quieres crear', modificar: 'Describe el cambio que quieres aplicar', variantes: 'Describe la app (se generarán varias propuestas de diseño)' }[m];
+  $('#campoBase').hidden = m !== 'modificar';
+  $('#campoVariantes').hidden = m !== 'variantes';
+  $('#campoPlantilla').hidden = m === 'modificar';
+  $('#btnGenerarTxt').textContent = { nueva: 'Generar app', modificar: 'Aplicar el cambio', variantes: 'Generar variantes' }[m];
+  actualizarEstimacion();
+}
+function pintarBase() {
+  $('#baseInfo').textContent = S.base.html ? `${S.base.nombre || 'HTML pegado'} · ${fmtN(S.base.html.split('\n').length)} líneas` : 'Ningún fichero cargado.';
+}
+function pintarPanel() {
+  const chat = hayChat(), run = S.ejecutando;
+  $('#vistaSetup').hidden = chat; $('#vistaChat').hidden = !chat; $('#footSetup').hidden = chat; $('#footChat').hidden = !chat;
+  $('#btnGenerar').hidden = run; $('#btnCancelar').hidden = !run || chat;
+  $('#btnEnviar').hidden = run; $('#btnCancelarChat').hidden = !run;
+  $('#peticionChat').disabled = run;
+  $$('#vistaSetup input, #vistaSetup textarea, #vistaSetup select, #vistaSetup button').forEach((e) => { e.disabled = run; });
+  if (chat) {
+    const n = S.ses.nombre || 'Sesión';
+    $('#sesionNombre').textContent = n; $('#sesionNombre').title = n;
+  }
+}
+
+/* ---------- Conversación ---------- */
+function renderHilo() {
+  const cont = $('#hilo'); if (!S.ses) { cont.innerHTML = ''; return; }
+  cont.innerHTML = S.ses.hilo.map((it) => {
+    if (it.t === 'u') return `<div class="msg u">${esc(it.texto)}${it.extra ? `<div class="meta">${esc(it.extra)}</div>` : ''}</div>`;
+    if (it.t === 'e') return `<div class="msg e" role="alert">${esc(it.texto)}</div>`;
+    if (it.t === 'n') return `<div class="msg nota">${esc(it.texto)}</div>`;
+    const v = S.ses.versions.find((x) => x.n === it.n), actual = v && v.n === S.ses.cabeza;
+    const ne = it.problemas.filter((p) => p.n === 'error').length, na = it.problemas.length - ne;
+    return `<div class="msg ia${actual ? ' actual' : ''}">
+      <div><b>v${it.n}</b> · ${esc(it.modelo)}${actual ? ' <span class="chip ok">actual</span>' : ''}</div>
+      <div class="meta">${esc(textoUso(it.uso, it.coste))}</div>
+      ${it.notas.length ? `<div class="meta">Corregido: ${esc(it.notas.join('; '))}</div>` : ''}
+      ${(ne || na) ? `<div class="meta">${ne ? `<span class="chip err">${ne} error(es)</span> ` : ''}${na ? `<span class="chip warn">${na} aviso(s)</span>` : ''}</div>` : ''}
+      <div class="acciones"><button class="btn sm" data-acc="ver" data-n="${it.n}">Ver</button>${v && !actual ? `<button class="btn sm" data-acc="restaurar" data-n="${it.n}">Restaurar</button>` : ''}</div>
+    </div>`;
+  }).join('');
+  const sc = $('#panelScroll'); sc.scrollTop = sc.scrollHeight;
+}
+
+/* ---------- Vista previa ---------- */
+const PUENTE = `<script>(function(){function e(n,a){try{parent.postMessage({__genapp:1,n:n,t:Array.prototype.map.call(a,function(x){try{return typeof x==='string'?x:(x instanceof Error?(x.stack||x.message):JSON.stringify(x))}catch(_){return String(x)}}).join(' ')},'*')}catch(_){}}
+['log','info','warn','error'].forEach(function(n){var o=console[n];console[n]=function(){e(n,arguments);o.apply(console,arguments)}});
+window.addEventListener('error',function(ev){e('error',[ev.message+(ev.lineno?' (línea '+ev.lineno+')':'')])});
+window.addEventListener('unhandledrejection',function(ev){e('error',['Promesa rechazada: '+((ev.reason&&ev.reason.message)||ev.reason)])});})();<\/script>`;
+const inyectarPuente = (html) => (/<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + PUENTE) : PUENTE + html);
+const sandboxAttr = () => 'allow-scripts allow-forms allow-modals allow-popups allow-downloads' + (S.aj.almacen ? ' allow-same-origin' : '');
+
+function aplicarDispositivo() {
+  const w = { movil: '390px', tableta: '820px', pc: '100%' }[S.disp];
+  $('#frame').style.width = w; $('#stage').classList.toggle('disp', S.disp !== 'pc');
+}
+function refrescarVista(forzar) {
+  const v = versionActual(), frame = $('#frame');
+  $('#vacio').hidden = !!v;
+  const clave = v ? `${S.ses.id}:${v.n}:${v.html.length}:${S.aj.almacen}` : '';
+  if (!forzar && frame._clave === clave) return;
+  frame._clave = clave;
+  S.consola = []; renderConsola();
+  frame.setAttribute('sandbox', sandboxAttr());
+  frame.srcdoc = v ? inyectarPuente(v.html) : '';
+}
+
+/* ---------- Código ---------- */
+function actualizarGutter() {
+  const n = $('#codigo').value.split('\n').length;
+  $('#gutter').textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n');
+}
+function renderCodigo() {
+  if (S.editando) return;
+  const v = versionActual(), ta = $('#codigo');
+  ta.value = v ? v.html : ''; actualizarGutter();
+  $('#infoCodigo').textContent = v ? `${fmtN(v.html.split('\n').length)} líneas · ${fmtN(v.html.length)} caracteres` : '';
+  $('#btnEditar').disabled = !v || S.ejecutando;
+}
+function entrarEdicion() {
+  const v = versionActual(); if (!v) return;
+  if (v.n !== S.ses.cabeza) { toast('Restaura primero esta versión para poder editarla.', true); return; }
+  S.editando = true; $('#codigo').readOnly = false; $('#codigo').focus();
+  $('#btnEditar').hidden = true; $('#btnAplicarEdicion').hidden = false; $('#btnDescartarEdicion').hidden = false;
+}
+function salirEdicion() {
+  S.editando = false; $('#codigo').readOnly = true;
+  $('#btnEditar').hidden = false; $('#btnAplicarEdicion').hidden = true; $('#btnDescartarEdicion').hidden = true; renderCodigo();
+}
+function aplicarEdicion() {
+  const v = versionActual(), html = $('#codigo').value;
+  if (!v || html === v.html) { salirEdicion(); return; }
+  const ses = S.ses;
+  const raw = '```html\n' + html.replace(/\s+$/, '') + '\n```';
+  ses.messages[ses.messages.length - 1] = { role: 'assistant', content: raw };
+  const problemas = validarHtml(html);
+  const nueva = { n: ++ses.contadorV, html, raw, ts: Date.now(), modelo: 'edición manual', proveedor: '', uso: { in: 0, out: 0, cr: 0, cw: 0 }, coste: null,
+    notas: [], problemas, prompt: 'Edición manual', msgLen: ses.messages.length, padre: v.n, manual: true };
+  ses.versions.push(nueva); ses.cabeza = nueva.n; S.vista = nueva.n;
+  ses.hilo.push({ t: 'ia', n: nueva.n, modelo: 'edición manual', uso: nueva.uso, coste: null, notas: [], problemas });
+  S.editando = false; $('#codigo').readOnly = true; $('#btnEditar').hidden = false; $('#btnAplicarEdicion').hidden = true; $('#btnDescartarEdicion').hidden = true;
+  guardarSesion(); renderTodo(); toast('Guardada como v' + nueva.n + '.');
+}
+
+/* ---------- Versiones, cambios y estado ---------- */
+function renderVersiones() {
+  const sel = $('#selVersion'), vs = S.ses ? S.ses.versions : [];
+  sel.hidden = !vs.length;
+  sel.innerHTML = vs.slice().reverse().map((v) => `<option value="${v.n}">v${v.n} · ${horaTxt(v.ts)}${v.n === S.ses.cabeza ? ' · actual' : ''}${v.manual ? ' · manual' : ''}</option>`).join('');
+  if (S.vista != null) sel.value = String(S.vista);
+  const ban = $('#bannerVersion');
+  if (vs.length && S.vista !== S.ses.cabeza) { ban.hidden = false; $('#bannerVersionTxt').textContent = `Estás viendo la v${S.vista}; la conversación continúa desde la v${S.ses.cabeza}.`; } else ban.hidden = true;
+  const hay = !!versionActual();
+  $('#btnDescargar').disabled = !hay; $('#btnCopiar').disabled = !hay;
+  $('#btnAbrirTab').disabled = !hay; $('#btnPantalla').disabled = !hay; $('#btnRecargar').disabled = !hay;
+  const opts = vs.map((v) => `<option value="${v.n}">v${v.n} · ${horaTxt(v.ts)}</option>`).join('');
+  const a = $('#difA').value, b = $('#difB').value;
+  $('#difA').innerHTML = opts; $('#difB').innerHTML = opts;
+  const cur = versionActual();
+  $('#difB').value = String(cur ? cur.n : '');
+  $('#difA').value = String(cur && cur.padre ? cur.padre : (cur ? cur.n : ''));
+  if (a && vs.some((v) => String(v.n) === a) && S.tab === 'cambios' && b) { $('#difA').value = a; $('#difB').value = b; }
+}
+function renderDiff() {
+  const out = $('#diffOut'), vs = S.ses ? S.ses.versions : [];
+  const a = vs.find((v) => String(v.n) === $('#difA').value), b = vs.find((v) => String(v.n) === $('#difB').value);
+  if (vs.length < 2 || !a || !b) { out.innerHTML = '<div class="hunk">Genera al menos dos versiones para ver los cambios.</div>'; $('#difMas').textContent = '+0'; $('#difMenos').textContent = '−0'; return; }
+  const ops = diffLineas(a.html, b.html);
+  const mas = ops.filter((o) => o[0] === '+').length, menos = ops.filter((o) => o[0] === '-').length;
+  $('#difMas').textContent = '+' + fmtN(mas); $('#difMenos').textContent = '−' + fmtN(menos);
+  if (!mas && !menos) { out.innerHTML = '<div class="hunk">Las dos versiones son idénticas.</div>'; return; }
+  const CTX = 3, vis = new Uint8Array(ops.length), vieja = [], nueva = [];
+  let o = 1, n = 1;
+  ops.forEach(([t], i) => { vieja[i] = o; nueva[i] = n; if (t !== '+') o++; if (t !== '-') n++; });
+  ops.forEach(([t], i) => { if (t !== ' ') for (let k = Math.max(0, i - CTX); k <= Math.min(ops.length - 1, i + CTX); k++) vis[k] = 1; });
+  let h = '', previoVisible = true, lineas = 0;
+  for (let i = 0; i < ops.length; i++) {
+    if (!vis[i]) { previoVisible = false; continue; }
+    if (!previoVisible) { h += `<div class="hunk">@@ línea ${vieja[i]} (antes) · ${nueva[i]} (ahora) @@</div>`; previoVisible = true; }
+    const [t, l] = ops[i];
+    h += `<div class="${t === '+' ? 'add' : t === '-' ? 'del' : ''}"><span class="sg">${t === ' ' ? '' : t}</span>${esc(l) || ' '}</div>`;
+    if (++lineas > 6000) { h += '<div class="hunk">… diferencia demasiado larga; se muestran las primeras 6.000 líneas.</div>'; break; }
+  }
+  out.innerHTML = h;
+}
+function renderEstado() {
+  const cont = $('#estado'), v = versionActual();
+  if (!v) { cont.innerHTML = `<span class="gris">${S.ses && S.ses.variantes.length ? 'Variantes generadas: compáralas en la pestaña «Variantes».' : 'Sin versiones todavía.'}</span>`; return; }
+  const ne = v.problemas.filter((p) => p.n === 'error').length, na = v.problemas.length - ne;
+  let h = '';
+  if (!v.problemas.length) h += '<span class="chip ok">✓ HTML sin problemas</span>';
+  else h += `<button class="chip ${ne ? 'err' : 'warn'}" id="chipProblemas" title="Ver el detalle">${ne ? ne + ' error(es)' : ''}${ne && na ? ' · ' : ''}${na ? na + ' aviso(s)' : ''} — ver</button>`;
+  h += `<span class="sep"></span><span>v${v.n} · ${esc(v.modelo)} · ${horaTxt(v.ts)}</span>`;
+  if (v.modelo !== 'edición manual') h += `<span class="sep"></span><span class="gris">${esc(textoUso(v.uso, v.coste))}</span>`;
+  cont.innerHTML = h;
+}
+function renderConsola() {
+  const out = $('#consolaOut'), errs = S.consola.filter((c) => c.n === 'error' || c.n === 'warn').length;
+  out.innerHTML = S.consola.length ? S.consola.map((c) => `<div class="${c.n}"><time>${horaTxt(c.ts)}</time>${esc(c.t)}</div>`).join('') : '<div style="color:var(--muted)">Sin mensajes.</div>';
+  const b = $('#badgeCons'); b.hidden = !errs; b.textContent = errs;
+  $('#btnCorregir').disabled = !S.consola.some((c) => c.n === 'error') || S.ejecutando || !hayChat();
+}
+function renderPeticion() {
+  const msgs = hayChat() ? S.ses.messages : mensajesParaEstimar();
+  const ent = estTokens(sistema() + msgs.map((m) => m.content).join('\n'));
+  const corto = (t) => (t.length > 8000 ? t.slice(0, 8000) + `\n… (${fmtN(t.length - 8000)} caracteres más)` : t);
+  $('#peticionOut').innerHTML = `
+    <p style="margin:0">Plataforma <b>${esc(PROV[S.aj.proveedor].nombre)}</b> · modelo <b>${esc(modeloActual() || '—')}</b> · salida máx. <b>${fmtN(S.aj.maxTokens)}</b> tokens · ${S.aj.stream ? 'por partes' : 'respuesta completa'} · entrada ≈ <b>${fmtN(ent)}</b> tokens</p>
+    <h3>Prompt del sistema (≈ ${fmtN(estTokens(sistema()))} tokens)</h3><pre>${esc(sistema())}</pre>
+    ${msgs.map((m, i) => `<h3>Mensaje ${i + 1} · ${m.role === 'user' ? 'usuario' : 'modelo'} (≈ ${fmtN(estTokens(m.content))} tokens)</h3><pre>${esc(corto(m.content))}</pre>`).join('')}`;
+}
+function petitionTextoPlano() {
+  const msgs = hayChat() ? S.ses.messages : mensajesParaEstimar();
+  return `# SISTEMA\n${sistema()}\n\n` + msgs.map((m, i) => `# MENSAJE ${i + 1} (${m.role})\n${m.content}`).join('\n\n');
+}
+
+/* ---------- Variantes ---------- */
+function renderVariantes() {
+  const g = $('#galeria'), vars = S.ses ? S.ses.variantes : [];
+  $('#galeriaVacia').hidden = !!vars.length;
+  $('#btnZipVar').disabled = !vars.some((v) => v.html); $('#btnLimpiarVar').disabled = !vars.length || S.ejecutando;
+  const bd = $('#badgeVar'); bd.hidden = !vars.length; bd.textContent = vars.length;
+  while (g.children.length > vars.length) g.lastChild.remove();
+  vars.forEach((v, i) => {
+    let el = g.children[i];
+    if (!el) { el = document.createElement('article'); el.className = 'var'; el.dataset.i = i; el.innerHTML = '<h3></h3><div class="enf"></div><div class="slot"></div><div class="acciones"></div>'; g.appendChild(el); }
+    const estado = { cola: ['En cola', ''], generando: ['Generando…', ''], lista: ['Lista', 'ok'], error: ['Error', 'err'], cancelada: ['Cancelada', 'warn'] }[v.estado];
+    el.firstChild.innerHTML = `Variante ${v.i} <span class="chip ${estado[1]}">${estado[0]}</span>`;
+    el.children[1].textContent = v.enfoque;
+    const slot = el.children[2];
+    if (v.html) {
+      if (el._html !== v.html) { slot.innerHTML = '<iframe title="Variante ' + v.i + '"></iframe>'; const f = slot.firstChild; f.setAttribute('sandbox', sandboxAttr()); f.srcdoc = v.html; el._html = v.html; }
+    } else {
+      el._html = ''; slot.innerHTML = `<div class="ph">${v.estado === 'error' ? esc(v.error) : v.estado === 'generando' ? 'Generando… ' + fmtN(v.chars || 0) + ' caracteres' : v.estado === 'cancelada' ? 'Cancelada' : 'En cola'}</div>`;
+    }
+    const ne = v.problemas.filter((p) => p.n === 'error').length;
+    el.children[3].innerHTML = v.html
+      ? `<button class="btn sm primary" data-acc="seguir" data-i="${i}">Seguir con esta</button><button class="btn sm" data-acc="pantalla" data-i="${i}">Pantalla completa</button><button class="btn sm" data-acc="descargarv" data-i="${i}">Descargar</button>${v.problemas.length ? `<button class="chip ${ne ? 'err' : 'warn'}" data-acc="probv" data-i="${i}">${v.problemas.length} aviso(s)</button>` : ''}<span class="muted small" style="margin-left:auto">${esc(v.uso ? textoUso(v.uso, v.coste) : '')}</span>`
+      : (v.estado === 'error' || v.estado === 'cancelada') && !S.ejecutando ? `<button class="btn sm" data-acc="reintentarv" data-i="${i}">Reintentar</button>` : '';
+  });
+}
+
+/* ---------- Render global ---------- */
+function renderTodo() {
+  if (S.ses && S.ses.versions.length && !S.ses.versions.some((v) => v.n === S.vista)) S.vista = S.ses.cabeza;
+  if (!S.ses || !S.ses.versions.length) S.vista = null;
+  pintarPanel(); pintarChips(); renderHilo(); renderVersiones();
+  refrescarVista(); renderCodigo(); renderEstado(); renderVariantes(); renderConsola();
+  if (S.tab === 'cambios') renderDiff();
+  if (S.tab === 'peticion') renderPeticion();
+  actualizarEstimacion();
+}
+function cambiarTab(t) {
+  S.tab = t;
+  $$('.tab[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+  $$('.pane').forEach((p) => p.classList.toggle('on', p.id === 'pane' + t[0].toUpperCase() + t.slice(1)));
+  if (t === 'cambios') renderDiff();
+  if (t === 'peticion') renderPeticion();
+  if (t === 'codigo') { renderCodigo(); }
+}
+function mostrarVersion(n) {
+  if (!S.ses) return;
+  if (S.editando) salirEdicion();
+  S.vista = n; renderVersiones(); refrescarVista(); renderCodigo(); renderEstado();
+}
+function irAResultado() { if (matchMedia('(max-width: 960px)').matches) vistaMovil('resultado'); }
+function vistaMovil(v) {
+  $('#app').dataset.vista = v;
+  $('#mnavPeticion').setAttribute('aria-current', String(v === 'peticion')); $('#mnavResultado').setAttribute('aria-current', String(v === 'resultado'));
+}
+
+/* ---------- Progreso ---------- */
+const fmtSeg = (s) => `${p2(Math.floor(s / 60))}:${p2(Math.floor(s % 60))}`;
+function iniciarProgreso(etiqueta, nItems) {
+  S.prog = { inicio: Date.now(), etiqueta, estado: '', items: Array.from({ length: nItems || 1 }, () => ({ chars: 0 })), max: S.aj.maxTokens * (nItems || 1), hecho: 0 };
+  $('#progreso').hidden = false; clearInterval(S.timerProg); S.timerProg = setInterval(pintarProgreso, 250); pintarProgreso();
+}
+function pintarProgreso() {
+  const p = S.prog; if (!p) return;
+  const chars = p.items.reduce((s, i) => s + i.chars, 0), seg = (Date.now() - p.inicio) / 1000, tok = Math.round(chars / 3.5);
+  const vel = seg > 2 && tok ? Math.round(tok / seg) : 0;
+  let txt = `${p.etiqueta} · ${fmtSeg(seg)}`;
+  if (S.aj.stream) txt += ` · ${fmtN(chars)} caracteres (≈ ${fmtN(tok)} tokens${vel ? `, ${vel}/s` : ''})`; else txt += ' · esperando la respuesta completa…';
+  if (p.estado) txt += ' · ' + p.estado;
+  $('#progTxt').textContent = txt;
+  $('#progBarra').style.width = Math.min(100, (tok / p.max) * 100) + '%';
+}
+function finProgreso() { clearInterval(S.timerProg); S.prog = null; $('#progreso').hidden = true; }
+function setEjecutando(si) { S.ejecutando = si; pintarPanel(); renderCodigo(); renderConsola(); renderVariantes(); }
+
+/* ---------- Llamada al modelo y creación de versiones ---------- */
+function comprobarClave() {
+  const prov = S.aj.proveedor;
+  if (!S.claves[prov]) {
+    $('#detModelo').open = true; $('#clave').focus();
+    throw new ErrorApi(`Falta la clave de API de ${PROV[prov].nombre}. Pégala en el panel «Modelo» (o en Ajustes → Claves).`);
+  }
+  if (!modeloActual()) { $('#detModelo').open = true; throw new ErrorApi('Elige un modelo o escribe su identificador.'); }
+}
+async function llamarIA(mensajes, etiqueta, item, ctrl, onTexto) {
+  const prov = S.aj.proveedor, modelo = modeloActual();
+  const r = await llamarConReintentos({
+    prov, model: modelo, key: S.claves[prov], system: sistema(), messages: mensajes, maxTokens: S.aj.maxTokens, stream: S.aj.stream,
+    signal: ctrl.signal, autoAmpliar: S.aj.autoAmpliar, cache: S.aj.cache && prov === 'anthropic',
+    onDelta: (d, total) => { item.chars = total.length; if (onTexto) onTexto(total); },
+    onEstado: (m) => { if (S.prog) S.prog.estado = m; },
+    onReinicio: () => { item.chars = 0; if (onTexto) onTexto(''); },
+  });
+  // Los tokens se contabilizan siempre, aunque luego la respuesta esté vacía.
+  const coste = registrarUso(etiqueta, prov, modelo, r.uso);
+  if (!r.texto.trim()) throw new ErrorApi('El modelo no ha devuelto contenido.');
+  const ext = extraerHtml(r.texto), norm = normalizarFooter(ext, S.aj.autor);
+  const problemas = validarHtml(norm.html);
+  if (r.topeAlcanzado) problemas.unshift({ n: 'error', t: 'la respuesta sigue truncada tras alcanzar el tope de tokens' });
+  return { raw: r.texto, html: norm.html, notas: norm.notas, problemas, uso: r.uso, coste, modelo, proveedor: prov };
+}
+function anadirVersion(g, prompt, padre) {
+  const ses = S.ses;
+  const v = { n: ++ses.contadorV, html: g.html, raw: g.raw, ts: Date.now(), modelo: g.modelo, proveedor: g.proveedor, uso: g.uso, coste: g.coste,
+    notas: g.notas, problemas: g.problemas, prompt, msgLen: ses.messages.length, padre: padre || 0 };
+  ses.versions.push(v); ses.cabeza = v.n; S.vista = v.n;
+  ses.hilo.push({ t: 'ia', n: v.n, modelo: g.modelo, uso: g.uso, coste: g.coste, notas: g.notas, problemas: g.problemas });
+  return v;
+}
+function arrancar(etiqueta, nItems) {
+  S.abort = new AbortController(); setEjecutando(true); iniciarProgreso(etiqueta, nItems);
+}
+function terminar() { finProgreso(); S.abort = null; setEjecutando(false); }
+function trasGenerar(v) {
+  guardarYa(); renderTodo(); cambiarTab(S.aj.mostrarCodigo ? 'codigo' : 'vista'); irAResultado();
+  if (v && v.problemas.some((p) => p.n === 'error')) toast('El HTML generado tiene errores: revisa el estado inferior.', true);
+}
+
+function validarEntrada() {
+  const d = $('#descripcion').value.trim();
+  if (!d) { $('#descripcion').focus(); return S.modo === 'modificar' ? 'Describe el cambio que quieres aplicar.' : 'Describe la app que quieres crear.'; }
+  if (S.modo === 'modificar' && !S.base.html) return 'Carga o pega el HTML de partida.';
+  if (S.modo === 'nueva' && $('#selPlantilla').value === 'custom' && !S.aj.plantillaCustom.trim()) return 'La plantilla personalizada está vacía: edítala o elige otra.';
+  return '';
+}
+function msgSetup(t) { const e = $('#msgSetup'); e.hidden = !t; e.textContent = t || ''; }
+
+async function generar() {
+  if (S.ejecutando) return;
+  const err = validarEntrada(); if (err) { msgSetup(err); return; }
+  try { comprobarClave(); } catch (e) { msgSetup(e.message); return; }
+  msgSetup('');
+  const modo = S.modo, desc = $('#descripcion').value.trim();
+  const ses = S.ses && !S.ses.versions.length ? S.ses : nuevaSesion();
+  S.ses = ses;
+  ses.modo = modo; ses.descripcion = desc; ses.proveedor = S.aj.proveedor; ses.modelo = modeloActual();
+  ses.nombreFichero = nombreHtml($('#nombreFichero').value || slug(desc));
+  if (!ses.nombre) ses.nombre = desc.length > 48 ? desc.slice(0, 48).trim() + '…' : desc;
+  if (modo === 'variantes') return generarVariantes(desc, +$('#nVar').value);
+  const mod = modo === 'modificar';
+  ses.messages = [{ role: 'user', content: construirPeticion(desc, mod ? S.base.html : '', mod ? '' : plantillaActual()) }];
+  arrancar(`Generando con ${modeloActual()}`, 1);
+  if (S.aj.mostrarCodigo) cambiarTab('codigo');
+  try {
+    const g = await llamarIA(ses.messages, mod ? 'Modificación' : 'Generación inicial', S.prog.items[0], S.abort, S.aj.mostrarCodigo ? volcarCodigo : null);
+    ses.hilo = [{ t: 'u', texto: desc, extra: mod ? 'Base: ' + (S.base.nombre || 'HTML pegado') : '' }];
+    ses.messages.push({ role: 'assistant', content: g.raw });
+    const v = anadirVersion(g, desc, 0);
+    terminar(); trasGenerar(v);
+  } catch (e) {
+    ses.messages = [];
+    terminar(); renderTodo();
+    if (e.name === 'AbortError') toast('Generación cancelada.'); else msgSetup(e.message);
+  }
+}
+
+let volcarRaf = 0;
+function volcarCodigo(texto) {
+  if (volcarRaf) return;
+  volcarRaf = requestAnimationFrame(() => {
+    volcarRaf = 0; const ta = $('#codigo'); const t = extraerHtml(texto || '');
+    ta.value = texto ? t : ''; actualizarGutter(); ta.scrollTop = ta.scrollHeight; $('#gutter').scrollTop = ta.scrollTop;
+  });
+}
+
+async function enviarCambio(forzado) {
+  const area = $('#peticionChat'), texto = (forzado != null ? forzado : area.value).trim();
+  if (!texto || S.ejecutando) return;
+  if (texto.startsWith('/')) { area.value = ''; return comando(texto); }
+  try { comprobarClave(); } catch (e) { toast(e.message, true); return; }
+  const ses = S.ses, padre = ses.cabeza;
+  if (S.editando) salirEdicion();
+  ses.messages.push({ role: 'user', content: `Aplica este cambio y devuelve el HTML completo de nuevo: ${texto}` });
+  ses.hilo.push({ t: 'u', texto }); area.value = ''; autoAlto(area); renderHilo();
+  arrancar(`Aplicando cambio con ${modeloActual()}`, 1);
+  if (S.aj.mostrarCodigo) cambiarTab('codigo');
+  try {
+    const g = await llamarIA(ses.messages, 'Cambio en la conversación', S.prog.items[0], S.abort, S.aj.mostrarCodigo ? volcarCodigo : null);
+    ses.messages.push({ role: 'assistant', content: g.raw });
+    const v = anadirVersion(g, texto, padre);
+    terminar(); trasGenerar(v);
+  } catch (e) {
+    ses.messages.pop();
+    ses.hilo.push(e.name === 'AbortError' ? { t: 'n', texto: 'Generación cancelada. Tu petición sigue en el cuadro de texto.' } : { t: 'e', texto: e.message });
+    area.value = texto; autoAlto(area);
+    terminar(); guardarSesion(); renderTodo();
+  }
+}
+
+async function generarVariantes(desc, n) {
+  const ses = S.ses, enf = S.aj.enfoques.length ? S.aj.enfoques : ENFOQUES;
+  const peticion = construirPeticion(desc, '', plantillaActual());
+  ses.variantes = Array.from({ length: n }, (_, i) => ({
+    i: i + 1, enfoque: enf[i % enf.length], estado: 'cola', html: '', raw: '', msg: `${peticion}\n\n(Variante ${i + 1} de ${n}. Dale un enfoque de diseño propio y distinto de las demás: ${enf[i % enf.length]}. La funcionalidad pedida debe ser la misma en todas.)`,
+    problemas: [], notas: [], uso: null, coste: null, error: '', modelo: modeloActual(), chars: 0,
+  }));
+  arrancar(`Variantes con ${modeloActual()}`, n);
+  renderTodo(); cambiarTab('variantes'); irAResultado();
+  const hacer = async (v, idx) => {
+    if (S.abort.signal.aborted) { v.estado = 'cancelada'; return; }
+    v.estado = 'generando'; renderVariantes();
+    const item = S.prog.items[idx];
+    const intervalo = setInterval(() => { v.chars = item.chars; renderVariantes(); }, 700);
+    try {
+      const g = await llamarIA([{ role: 'user', content: v.msg }], `Variante ${v.i}/${n}`, item, S.abort);
+      Object.assign(v, { estado: 'lista', html: g.html, raw: g.raw, problemas: g.problemas, notas: g.notas, uso: g.uso, coste: g.coste, modelo: g.modelo });
+    } catch (e) {
+      if (e.name === 'AbortError') v.estado = 'cancelada'; else { v.estado = 'error'; v.error = e.message; }
+    } finally {
+      clearInterval(intervalo); S.prog.hecho++; S.prog.estado = `${S.prog.hecho}/${n} terminadas`; renderVariantes(); pintarChips();
+    }
+  };
+  if ($('#varParalelo').checked) await Promise.all(ses.variantes.map(hacer));
+  else for (let i = 0; i < ses.variantes.length; i++) await hacer(ses.variantes[i], i);
+  terminar(); guardarYa(); renderTodo();
+  const ok = ses.variantes.filter((v) => v.estado === 'lista').length;
+  toast(`${ok} de ${n} variantes generadas.`, ok === 0);
+}
+async function reintentarVariante(i) {
+  if (S.ejecutando) return;
+  const ses = S.ses, v = ses.variantes[i];
+  try { comprobarClave(); } catch (e) { toast(e.message, true); return; }
+  arrancar(`Variante ${v.i} con ${modeloActual()}`, 1);
+  v.estado = 'generando'; renderVariantes();
+  try {
+    const g = await llamarIA([{ role: 'user', content: v.msg }], `Variante ${v.i}`, S.prog.items[0], S.abort);
+    Object.assign(v, { estado: 'lista', html: g.html, raw: g.raw, problemas: g.problemas, notas: g.notas, uso: g.uso, coste: g.coste, modelo: g.modelo, error: '' });
+  } catch (e) { if (e.name === 'AbortError') v.estado = 'cancelada'; else { v.estado = 'error'; v.error = e.message; } }
+  terminar(); guardarSesion(); renderTodo();
+}
+function seguirConVariante(i) {
+  const ses = S.ses, v = ses.variantes[i]; if (!v || !v.html) return;
+  ses.messages = [{ role: 'user', content: v.msg }, { role: 'assistant', content: v.raw }];
+  ses.versions = []; ses.contadorV = 0;
+  ses.hilo = [{ t: 'u', texto: ses.descripcion, extra: `Variante ${v.i}: ${v.enfoque}` }];
+  anadirVersion({ html: v.html, raw: v.raw, uso: v.uso || { in: 0, out: 0, cr: 0, cw: 0 }, coste: v.coste, modelo: v.modelo, proveedor: S.aj.proveedor, notas: v.notas, problemas: v.problemas }, ses.descripcion, 0);
+  guardarSesion(); renderTodo(); cambiarTab('vista'); irAResultado(); toast(`Continuando con la variante ${v.i}. Pide cambios en la conversación.`);
+}
+
+function cancelar() { if (S.abort) S.abort.abort(); }
+
+/* ---------- Restaurar y comandos ---------- */
+function restaurar(n) {
+  const ses = S.ses, v = ses && ses.versions.find((x) => x.n === n); if (!v || S.ejecutando) return;
+  if (S.editando) salirEdicion();
+  ses.messages = ses.messages.slice(0, v.msgLen);
+  ses.messages[v.msgLen - 1] = { role: 'assistant', content: v.raw };
+  ses.cabeza = n; S.vista = n;
+  ses.hilo.push({ t: 'n', texto: `Restaurada la v${n}: la conversación continúa desde ahí.` });
+  guardarSesion(); renderTodo();
+}
+function comando(texto) {
+  const [c, ...resto] = texto.split(/\s+/), arg = resto.join(' ').trim(), ses = S.ses;
+  const nota = (t) => { ses.hilo.push({ t: 'n', texto: t }); renderHilo(); };
+  switch (c.toLowerCase()) {
+    case '/ayuda': case '/help': case '/?':
+      nota('Comandos: /deshacer · /historial · /modelo · /validar · /guardar [nombre] · /gasto · /salir (nueva app)'); break;
+    case '/deshacer': case '/undo': {
+      const v = ses.versions.find((x) => x.n === ses.cabeza);
+      if (!v || !v.padre) nota('No hay ninguna versión anterior a la actual.'); else restaurar(v.padre);
+      break;
+    }
+    case '/historial':
+      nota('Versiones: ' + ses.versions.map((v) => `v${v.n} (${horaTxt(v.ts)}${v.n === ses.cabeza ? ', actual' : ''})`).join(' · ')); break;
+    case '/modelo': $('#detModelo').open = true; $('#selModelo').focus(); $('#panelScroll').scrollTop = 0; break;
+    case '/validar': {
+      const v = versionActual(); if (!v) break;
+      v.problemas = validarHtml(v.html); renderEstado();
+      nota(v.problemas.length ? 'Problemas: ' + v.problemas.map((p) => p.t).join('; ') : 'El HTML pasa todas las comprobaciones.'); break;
+    }
+    case '/guardar': if (arg) { ses.nombre = arg; } guardarSesion(); pintarPanel(); nota(`Sesión guardada como «${ses.nombre}».`); break;
+    case '/gasto': abrirConsumo(); break;
+    case '/salir': case '/exit': nuevaSesionUI(); break;
+    default: nota(`Comando desconocido: ${c}. Escribe /ayuda.`);
+  }
+  guardarSesion();
+}
+function nuevaSesionUI() {
+  if (S.ejecutando) return;
+  if (S.editando) salirEdicion();
+  guardarYa();
+  S.ses = null; S.vista = null; S.consola = [];
+  S.modo = 'nueva'; S.base = { nombre: '', html: '' };
+  $('#descripcion').value = ''; $('#descCuenta').textContent = '0 caracteres'; msgSetup(''); pintarBase(); pintarModo();
+  $('#nombreFichero').value = ''; $('#detModelo').open = true;
+  renderTodo(); cambiarTab('vista'); vistaMovil('peticion'); $('#descripcion').focus();
+}
+
+/* ---------- Diálogos: consumo ---------- */
+function abrirConsumo() {
+  const r = resumenConsumo(), cont = $('#consumoCuerpo');
+  if (!r.llamadas) { cont.innerHTML = '<p class="muted">Todavía no hay llamadas en esta sesión.</p>'; }
+  else {
+    const filas = Object.entries(r.por).map(([m, d]) => `<tr><td><b>${esc(m)}</b><br><span class="muted small">${esc(PROV[d.prov] ? PROV[d.prov].nombre : '')}</span></td><td class="num">${d.llamadas}</td><td class="num">${fmtN(d.uso.in)}</td><td class="num">${fmtN(d.uso.out)}</td><td class="num">${fmtN(d.uso.cr)} / ${fmtN(d.uso.cw)}</td><td class="num">${fmtN(totalTokens(d.uso))}</td><td class="num">${d.tarifa ? '≈ ' + fmtUSD(d.coste) : '<span class="muted">sin tarifa</span>'}</td></tr>`).join('');
+    const log = S.ses.consumo.slice().reverse().map((c) => `<tr><td>${horaTxt(c.ts)}</td><td>${esc(c.etiqueta)}</td><td>${esc(c.modelo)}</td><td class="num">${fmtN(c.in)}</td><td class="num">${fmtN(c.out)}</td><td class="num">${fmtN(c.cr)} / ${fmtN(c.cw)}</td><td class="num">${c.coste != null ? fmtUSD(c.coste) : '—'}</td></tr>`).join('');
+    cont.innerHTML = `
+      <div class="kpis">
+        <div class="kpi"><b>${r.llamadas}</b><span>llamadas</span></div>
+        <div class="kpi"><b>${fmtN(r.total.in)}</b><span>tokens de entrada</span></div>
+        <div class="kpi"><b>${fmtN(r.total.out)}</b><span>tokens de salida</span></div>
+        <div class="kpi"><b>${fmtN(r.total.cr)} / ${fmtN(r.total.cw)}</b><span>caché (leído / escrito)</span></div>
+        <div class="kpi"><b>${fmtN(totalTokens(r.total))}</b><span>total de tokens</span></div>
+        <div class="kpi"><b>${r.conTarifa ? '≈ ' + fmtUSD(r.coste) : '—'}</b><span>coste aproximado</span></div>
+      </div>
+      <div class="tabla-scroll"><table><thead><tr><th>Modelo</th><th class="num">Llamadas</th><th class="num">Entrada</th><th class="num">Salida</th><th class="num">Caché L/E</th><th class="num">Total</th><th class="num">Coste</th></tr></thead><tbody>${filas}</tbody></table></div>
+      ${r.sinTarifa.length ? `<p class="estado-msg warn" style="margin:0">Sin tarifa para: ${esc(r.sinTarifa.join(', '))}. Añádela en Ajustes → Tarifas para ver su coste.</p>` : ''}
+      <details><summary style="cursor:pointer;font-weight:600">Detalle de cada llamada (${r.llamadas})</summary>
+        <div class="tabla-scroll" style="margin-top:.5rem"><table><thead><tr><th>Hora</th><th>Qué</th><th>Modelo</th><th class="num">Entrada</th><th class="num">Salida</th><th class="num">Caché L/E</th><th class="num">Coste</th></tr></thead><tbody>${log}</tbody></table></div></details>
+      <p class="hint" style="margin:0">Estimación con tarifas estándar y sin descuentos por lotes ni modos rápidos: la factura real puede variar.</p>`;
+  }
+  $('#dlgConsumo').showModal();
+}
+function exportarCsv() {
+  if (!S.ses || !S.ses.consumo.length) { toast('No hay consumo que exportar.'); return; }
+  const filas = [['hora', 'etiqueta', 'plataforma', 'modelo', 'entrada', 'salida', 'cache_lectura', 'cache_escritura', 'coste_usd']]
+    .concat(S.ses.consumo.map((c) => [new Date(c.ts).toISOString(), c.etiqueta, c.prov, c.modelo, c.in, c.out, c.cr, c.cw, c.coste != null ? c.coste.toFixed(6) : '']));
+  descargar('consumo_genapp.csv', '\ufeff' + filas.map((f) => f.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(';')).join('\n'), 'text/csv;charset=utf-8');
+}
+
+/* ---------- Diálogos: sesiones ---------- */
+async function abrirSesiones() {
+  const lista = (await BD.todas()).sort((a, b) => b.actualizada - a.actualizada), ul = $('#listaSesiones');
+  ul.innerHTML = lista.length ? lista.map((s) => {
+    const tok = (s.consumo || []).reduce((t, c) => t + (c.in || 0) + (c.out || 0) + (c.cr || 0) + (c.cw || 0), 0);
+    const co = (s.consumo || []).reduce((t, c) => t + (c.coste || 0), 0);
+    return `<li data-id="${esc(s.id)}"><div class="info"><b title="${esc(s.nombre)}">${esc(s.nombre || 'Sin nombre')}</b><span class="muted small">${fechaCorta(s.actualizada)} · ${esc(s.modelo || '')} · ${s.versions.length} versión(es)${s.variantes && s.variantes.length ? ` · ${s.variantes.length} variantes` : ''} · ${fmtN(tok)} tokens${co ? ' · ≈ ' + fmtUSD(co) : ''}</span></div>
+      <button class="btn sm primary" data-acc="retomar">Retomar</button><button class="btn sm" data-acc="exportar">Exportar</button><button class="btn sm danger" data-acc="borrar">Borrar</button></li>`;
+  }).join('') : '<li class="muted">Todavía no hay sesiones guardadas. Se crean solas al generar una app.</li>';
+  if (BD.fallo) ul.insertAdjacentHTML('afterbegin', '<li class="estado-msg warn">Este navegador no permite guardar datos locales: las sesiones solo duran mientras la pestaña esté abierta. Exporta las que quieras conservar.</li>');
+  if (!$('#dlgSesiones').open) $('#dlgSesiones').showModal();
+}
+async function retomar(id) {
+  if (S.ejecutando) { toast('Espera a que termine la generación en curso.', true); return; }
+  const s = await BD.obtener(id); if (!s) return;
+  guardarYa();
+  S.ses = s; S.vista = s.cabeza || null; S.editando = false;
+  if (PROVEEDORES.includes(s.proveedor)) { S.aj.proveedor = s.proveedor; if (s.modelo) S.aj.modelos[s.proveedor] = s.modelo; guardarAjustes(); }
+  $('#descripcion').value = s.descripcion || ''; $('#nombreFichero').value = s.nombreFichero || '';
+  pintarProveedor(); renderTodo(); $('#dlgSesiones').close();
+  cambiarTab(s.versions.length ? 'vista' : 'variantes'); irAResultado();
+  toast(`Retomada «${s.nombre || 'sesión'}»` + (s.versions.length ? ` (${s.messages.length} mensajes de contexto).` : '.'));
+}
+async function importarSesionJson(obj) {
+  const s = obj && obj.sesion;
+  if (!s || !Array.isArray(s.messages) || !Array.isArray(s.versions)) throw new Error('El fichero no es una sesión de GenApp.');
+  s.id = uid(); s.actualizada = Date.now(); await BD.guardar(s); return s.id;
+}
+
+/* ---------- Diálogos: modelos ---------- */
+function pintarModelos() {
+  const prov = $('input[name=provLista]:checked').value, t = $('#tablaModelos');
+  const rem = (S.remotos[prov] || []).filter(([id]) => !MODELOS[prov].some(([x]) => x === id));
+  const fila = ([id, d], propio) => {
+    const pr = precioDe(S.aj.precios, id), tar = pr ? `${(pr.entrada).toString().replace('.', ',')} / ${(pr.salida).toString().replace('.', ',')}` : '—';
+    return `<tr><td><code>${esc(id)}</code>${propio ? '' : ' <span class="chip">tu cuenta</span>'}</td><td>${esc(d || '')}</td><td class="num">${tar}</td><td><button class="btn sm" data-uso="${esc(id)}" data-prov="${prov}">Usar</button></td></tr>`;
+  };
+  t.innerHTML = `<thead><tr><th>Modelo</th><th>Descripción</th><th class="num">USD / M tokens (ent./sal.)</th><th></th></tr></thead><tbody>${MODELOS[prov].map((m) => fila(m, true)).join('')}${rem.map((m) => fila(m, false)).join('')}</tbody>`;
+}
+async function consultarRemotos(prov, silencioso) {
+  const key = S.claves[prov];
+  if (!key) { toast(`Primero escribe la clave de ${PROV[prov].nombre}.`, true); return false; }
+  try {
+    const l = await listarModelosRemotos(prov, key);
+    S.remotos[prov] = l; poblarModelos();
+    if (!silencioso) toast(`Clave válida: ${l.length} modelos en tu cuenta.`);
+    return l;
+  } catch (e) { toast(explicar(e, prov, ''), true); return false; }
+}
+
+/* ---------- Diálogos: ajustes ---------- */
+function pintarTarifas() {
+  const t = $('#tablaTarifas'), ids = [...new Set([...Object.keys(PRECIOS_DEF), ...Object.keys(S.aj.precios)])];
+  const campo = (id, k, def) => {
+    const ov = S.aj.precios[id] && S.aj.precios[id][k], val = ov != null ? ov : (def != null ? def : '');
+    return `<td><input type="number" step="0.01" min="0" data-id="${esc(id)}" data-k="${k}" value="${val}" placeholder="${def != null ? def : ''}" aria-label="${k} de ${esc(id)}"></td>`;
+  };
+  t.innerHTML = '<thead><tr><th>Modelo</th><th>Entrada</th><th>Salida</th><th>Caché lectura</th><th>Caché escritura</th><th></th></tr></thead><tbody>'
+    + ids.map((id) => { const d = PRECIOS_DEF[id] || {}; return `<tr><td><code>${esc(id)}</code></td>${campo(id, 'entrada', d.entrada)}${campo(id, 'salida', d.salida)}${campo(id, 'cache_lectura', d.cache_lectura)}${campo(id, 'cache_escritura', d.cache_escritura)}<td>${PRECIOS_DEF[id] ? '' : `<button class="btn sm danger" data-quitar="${esc(id)}">Quitar</button>`}</td></tr>`; }).join('') + '</tbody>';
+}
+function abrirAjustes(pestana) {
+  for (const p of PROVEEDORES) { $('#ajClave' + p[0].toUpperCase() + p.slice(1)).value = S.claves[p]; $('#ajRec' + p[0].toUpperCase() + p.slice(1)).checked = !!S.aj.recordar[p]; }
+  $('#ajNombre').value = S.aj.autor.nombre; $('#ajDpto').value = S.aj.autor.departamento; $('#ajEmail').value = S.aj.autor.email;
+  pintarPieVista(); pintarTarifas(); ajTab(pestana || 'claves'); $('#dlgAjustes').showModal();
+}
+function ajTab(t) {
+  $$('#ajTabs .tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.aj === t)));
+  $$('[data-ajp]').forEach((d) => { d.hidden = d.dataset.ajp !== t; });
+}
+function pintarPieVista() {
+  $('#ajPieVista').innerHTML = `${esc($('#ajNombre').value)} · ${esc($('#ajDpto').value)} · ${esc($('#ajEmail').value)}<br>Última modificación: ${ahoraTxt()}<br><em>Generado con IA · Revisado por el autor</em>`;
+}
+function guardarClave(prov, valor, recordar) {
+  S.claves[prov] = valor.trim(); S.aj.recordar[prov] = !!recordar;
+  try { if (recordar && S.claves[prov]) localStorage.setItem(clavePropia(prov), S.claves[prov]); else localStorage.removeItem(clavePropia(prov)); } catch (_) { /* sin almacenamiento */ }
+}
+function guardarAjustesDialogo() {
+  for (const p of PROVEEDORES) { const N = p[0].toUpperCase() + p.slice(1); guardarClave(p, $('#ajClave' + N).value, $('#ajRec' + N).checked); }
+  S.aj.autor = { nombre: $('#ajNombre').value.trim() || AUTOR_DEF.nombre, departamento: $('#ajDpto').value.trim() || AUTOR_DEF.departamento, email: $('#ajEmail').value.trim() || AUTOR_DEF.email };
+  guardarAjustes(); pintarProveedor(); actualizarEstimacion(); $('#dlgAjustes').close(); toast('Ajustes guardados.');
+}
+function exportarConfig() {
+  const precios = {}; Object.entries(S.aj.precios).forEach(([k, v]) => { const o = {}; ['entrada', 'salida', 'cache_lectura', 'cache_escritura'].forEach((c) => { if (v[c] != null && v[c] !== '') o[c] = +v[c]; }); precios[k] = o; });
+  const cfg = { proveedor: S.aj.proveedor === 'gemini' ? 'anthropic' : S.aj.proveedor, modelos_defecto: { anthropic: S.aj.modelos.anthropic, openai: S.aj.modelos.openai },
+    max_tokens: S.aj.maxTokens, autor: { ...S.aj.autor }, puerto_preview: 8000, color: true, mostrar_html: S.aj.mostrarCodigo, precios };
+  descargar('generar_app.config.json', JSON.stringify(cfg, null, 2) + '\n', 'application/json');
+}
+function importarConfig(c) {
+  if (c.proveedor && PROVEEDORES.includes(c.proveedor)) S.aj.proveedor = c.proveedor;
+  if (c.modelos_defecto) for (const p of PROVEEDORES) if (c.modelos_defecto[p]) S.aj.modelos[p] = String(c.modelos_defecto[p]);
+  if (Number.isFinite(+c.max_tokens) && +c.max_tokens > 0) S.aj.maxTokens = Math.round(+c.max_tokens);
+  if (c.autor) S.aj.autor = { nombre: c.autor.nombre || S.aj.autor.nombre, departamento: c.autor.departamento || S.aj.autor.departamento, email: c.autor.email || S.aj.autor.email };
+  if (typeof c.mostrar_html === 'boolean') S.aj.mostrarCodigo = c.mostrar_html;
+  if (c.precios && typeof c.precios === 'object') S.aj.precios = c.precios;
+  guardarAjustes(); pintarAjustesEnPanel(); toast('Configuración importada.');
+}
+
+/* ---------- Ayuda ---------- */
+function pintarAyuda() {
+  $('#ayudaCuerpo').innerHTML = `
+    <section><h3>Qué hace</h3><p>GenApp es la versión web de <code>generar_app.py</code> (carpeta <code>optimizada-vscode</code>): crea y modifica <b>apps web de un solo fichero HTML</b> con la API de Anthropic, OpenAI o Gemini, usando el mismo prompt de sistema, la misma plantilla y el mismo pie de página (con la fecha de «Última modificación» al día).</p></section>
+    <section><h3>Tres modos</h3><ul><li><b>Crear nueva</b>: parte de la plantilla de estilo (o de cero) y de tu descripción.</li><li><b>Modificar</b>: carga o pega un HTML tuyo (también puedes arrastrarlo a la página) y describe el cambio.</li><li><b>Variantes</b>: genera 2 a 5 propuestas con enfoques de diseño distintos y las compara lado a lado; con «Seguir con esta» continúas la conversación sobre la elegida.</li></ul></section>
+    <section><h3>Conversación y versiones</h3><p>Tras la primera generación, el panel izquierdo pasa a ser un chat: cada petición devuelve el HTML completo como una <b>versión nueva</b>. Puedes ver cualquiera, comparar dos en «± Cambios», <b>restaurar</b> una (la conversación vuelve a ese punto) o editar el código a mano. Comandos: <code>/deshacer</code> <code>/historial</code> <code>/modelo</code> <code>/validar</code> <code>/guardar nombre</code> <code>/gasto</code> <code>/salir</code>. Todo se guarda solo y se retoma desde «Sesiones».</p></section>
+    <section><h3>Vista previa y consola</h3><p>La app se ejecuta en un marco aislado (<i>sandbox</i>). Los errores de JavaScript aparecen en la pestaña «Consola», con un botón para pedir a la IA que los corrija. Si la app necesita <code>localStorage</code>, activa «Permitir almacenamiento» (reduce el aislamiento).</p></section>
+    <section><h3>Tokens y coste</h3><p>Antes de enviar verás una estimación; después, el consumo real de cada llamada y el acumulado de la sesión. Las tarifas son aproximadas y se pueden corregir en Ajustes → Tarifas. Si una respuesta sale truncada se repite con el doble de límite y se cuentan los tokens de ambos intentos.</p></section>
+    <section><h3>Claves y privacidad</h3><p>GenApp no tiene servidor: las peticiones van del navegador directamente al proveedor. Las claves solo se guardan si marcas «Recordar» (almacenamiento local, sin cifrar). Algunos proveedores pueden rechazar llamadas directas desde el navegador (CORS); si pasa, el mensaje de error lo indica.</p></section>
+    <section><h3>Atajos de teclado</h3><table><tbody>
+      <tr><td><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Intro</kbd></td><td>Generar o enviar el cambio</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Cancelar la generación en curso</td></tr>
+      <tr><td><kbd>Alt</kbd> + <kbd>1</kbd>…<kbd>6</kbd></td><td>Cambiar de pestaña del resultado</td></tr>
+      <tr><td><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>/</kbd></td><td>Abrir esta ayuda</td></tr>
+      <tr><td>← → en el divisor</td><td>Cambiar el ancho del panel</td></tr></tbody></table></section>
+    <section><h3>Diferencias con el script</h3><p>Además de lo del script (reintentos, ampliación si se trunca, validación, historial, sesiones, variantes con galería, coste), GenApp añade: Gemini como tercera plataforma, vista previa con distintos tamaños y consola, edición manual del código, comparación de versiones, descarga en ZIP de las variantes, importación y exportación de la configuración (formato compatible con <code>generar_app.config.json</code>) y comprobación de la sintaxis de los <code>&lt;script&gt;</code>.</p></section>`;
+}
+
+/* ---------- Utilidades de interfaz ---------- */
+const autoAlto = (ta) => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, 150) + 'px'; };
+async function leerFichero(f) { return await f.text(); }
+function ponerBase(nombre, html) {
+  S.base = { nombre, html }; pintarBase(); S.modo = 'modificar'; pintarModo();
+  if (!$('#nombreFichero').value) $('#nombreFichero').value = nombre || '';
+  toast(`HTML cargado: ${nombre || 'código pegado'}.`);
+}
+async function manejarFichero(f) {
+  const n = f.name.toLowerCase();
+  if (/\.html?$/.test(n)) {
+    const txt = await leerFichero(f);
+    if (hayChat()) { if (!confirm('Hay una sesión en curso. ¿Empezar una sesión nueva con este HTML como base? (La actual queda guardada.)')) return; nuevaSesionUI(); }
+    ponerBase(f.name, txt);
+  } else if (/\.(txt|md|markdown)$/.test(n)) {
+    const txt = (await leerFichero(f)).trim();
+    if (hayChat()) { $('#peticionChat').value = txt; autoAlto($('#peticionChat')); actualizarEstimacion(); } else { $('#descripcion').value = txt; $('#descCuenta').textContent = `${fmtN(txt.length)} caracteres`; actualizarEstimacion(); }
+    toast('Texto cargado desde ' + f.name);
+  } else if (/\.json$/.test(n)) {
+    let obj; try { obj = JSON.parse(await leerFichero(f)); } catch (_) { toast('El fichero JSON no es válido.', true); return; }
+    try {
+      if (obj && obj.sesion) { const id = await importarSesionJson(obj); toast('Sesión importada.'); await abrirSesiones(); void id; }
+      else if (obj && (obj.modelos_defecto || obj.proveedor || obj.autor)) importarConfig(obj);
+      else toast('No reconozco el contenido de ese JSON.', true);
+    } catch (e) { toast(e.message, true); }
+  } else toast('Tipo de fichero no admitido: usa .html, .txt, .md o .json', true);
+}
+function pantallaCompleta() {
+  const el = $('#stage');
+  if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen().catch(() => toast('El navegador no permite la pantalla completa.', true));
+}
+function abrirEnPestana() {
+  const v = versionActual(); if (!v) return;
+  const hayClaves = PROVEEDORES.some((p) => S.aj.recordar[p] && S.claves[p]);
+  if (hayClaves && !confirm('La app se abrirá con el mismo origen que GenApp y podría leer las claves que has recordado en este navegador. ¿Abrirla igualmente?')) return;
+  const url = URL.createObjectURL(new Blob([v.html], { type: 'text/html' }));
+  window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+async function descargarVersion() {
+  const v = versionActual(); if (!v) return;
+  const nombre = nombreHtml(S.ses.nombreFichero || slug(S.ses.nombre));
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await window.showSaveFilePicker({ suggestedName: nombre, types: [{ description: 'Página web', accept: { 'text/html': ['.html'] } }] });
+      const w = await h.createWritable(); await w.write(v.html); await w.close(); toast('Guardado ' + h.name); return;
+    } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  descargar(nombre, v.html, 'text/html;charset=utf-8'); toast('Descargado ' + nombre);
+}
+function zipVariantes() {
+  const ses = S.ses, listas = ses.variantes.filter((v) => v.html); if (!listas.length) return;
+  const base = nombreHtml(ses.nombreFichero || slug(ses.nombre)).replace(/\.html?$/i, '');
+  const ficheros = listas.map((v) => ({ nombre: `${base}_v${v.i}.html`, texto: v.html }));
+  ficheros.push({ nombre: `${base}_variantes.html`, texto: crearGaleriaHtml(ficheros.map((f) => f.nombre), S.aj.autor) });
+  descargar(`${base}_variantes.zip`, crearZip(ficheros)); toast('ZIP con las variantes y la galería comparativa.');
+}
+
+/* =====================================================================
+   PARTE 3 · Enlaces de eventos e inicio
+   ===================================================================== */
+function ligar() {
+  /* Modo y entradas del panel */
+  $$('input[name=modo]').forEach((r) => r.addEventListener('change', () => { S.modo = r.value; pintarModo(); }));
+  $('#descripcion').addEventListener('input', (e) => { $('#descCuenta').textContent = `${fmtN(e.target.value.length)} caracteres`; actualizarEstimacion(); if (S.tab === 'peticion') renderPeticion(); });
+  $('#nVar').addEventListener('change', actualizarEstimacion);
+  $('#selPlantilla').addEventListener('change', () => { if ($('#selPlantilla').value === 'custom' && !S.aj.plantillaCustom.trim()) abrirPlantilla(); actualizarEstimacion(); });
+  $('#btnPlantilla').addEventListener('click', abrirPlantilla);
+  $('#btnDescFichero').addEventListener('click', () => { $('#fileTexto').value = ''; $('#fileTexto').click(); });
+  $('#fileTexto').addEventListener('change', (e) => { if (e.target.files[0]) manejarFichero(e.target.files[0]); });
+  $('#dropBase').addEventListener('click', () => { $('#fileHtml').value = ''; $('#fileHtml').click(); });
+  $('#dropBase').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#fileHtml').click(); } });
+  $('#fileHtml').addEventListener('change', (e) => { if (e.target.files[0]) manejarFichero(e.target.files[0]); });
+  $('#btnPegarBase').addEventListener('click', () => { $('#txtPegar').value = S.base.html; $('#dlgPegar').showModal(); $('#txtPegar').focus(); });
+  $('#btnPegarOk').addEventListener('click', () => { const t = $('#txtPegar').value; if (!t.trim()) { toast('No has pegado nada.', true); return; } $('#dlgPegar').close(); ponerBase('', t); });
+  $('#ejemplos').innerHTML = EJEMPLOS.map((t) => `<button class="chip" type="button" data-ej="${esc(t)}">${esc(t)}</button>`).join('');
+  $('#ejemplos').addEventListener('click', (e) => { const b = e.target.closest('[data-ej]'); if (!b) return; const d = $('#descripcion'); d.value = b.dataset.ej; d.dispatchEvent(new Event('input')); d.focus(); });
+  $('#atajosChat').innerHTML = ATAJOS_CAMBIO.map(([t], i) => `<button class="chip" type="button" data-at="${i}">${esc(t)}</button>`).join('');
+  $('#atajosChat').addEventListener('click', (e) => { const b = e.target.closest('[data-at]'); if (!b) return; const a = $('#peticionChat'); a.value = ATAJOS_CAMBIO[+b.dataset.at][1]; autoAlto(a); a.focus(); actualizarEstimacion(); });
+
+  /* Modelo y parámetros */
+  $$('input[name=prov]').forEach((r) => r.addEventListener('change', () => { S.aj.proveedor = r.value; guardarAjustes(); pintarProveedor(); if (S.tab === 'peticion') renderPeticion(); }));
+  $('#selModelo').addEventListener('change', (e) => {
+    const cu = $('#modeloCustom');
+    if (e.target.value === '__otro') { cu.hidden = false; cu.focus(); S.aj.modelos[S.aj.proveedor] = cu.value.trim(); } else { cu.hidden = true; S.aj.modelos[S.aj.proveedor] = e.target.value; }
+    guardarAjustes(); pintarChips(); actualizarEstimacion();
+  });
+  $('#modeloCustom').addEventListener('input', (e) => { S.aj.modelos[S.aj.proveedor] = e.target.value.trim(); guardarAjustes(); pintarChips(); actualizarEstimacion(); });
+  $('#clave').addEventListener('input', (e) => guardarClave(S.aj.proveedor, e.target.value, $('#recordarClave').checked) || guardarAjustes());
+  $('#recordarClave').addEventListener('change', (e) => { guardarClave(S.aj.proveedor, $('#clave').value, e.target.checked); guardarAjustes(); });
+  $('#btnVerClave').addEventListener('click', (e) => { const i = $('#clave'), ver = i.type === 'password'; i.type = ver ? 'text' : 'password'; e.target.textContent = ver ? 'Ocultar' : 'Ver'; e.target.setAttribute('aria-pressed', String(ver)); });
+  $('#btnProbarClave').addEventListener('click', async (e) => { e.target.disabled = true; await consultarRemotos(S.aj.proveedor); e.target.disabled = false; });
+  $('#btnModelos').addEventListener('click', () => { $$('input[name=provLista]').forEach((r) => { r.checked = r.value === S.aj.proveedor; }); pintarModelos(); $('#remotosEstado').textContent = ''; $('#dlgModelos').showModal(); });
+  $$('input[name=provLista]').forEach((r) => r.addEventListener('change', pintarModelos));
+  $('#btnRemotos').addEventListener('click', async (e) => {
+    const prov = $('input[name=provLista]:checked').value; e.target.disabled = true; $('#remotosEstado').textContent = 'Consultando…';
+    const l = await consultarRemotos(prov, true); e.target.disabled = false;
+    $('#remotosEstado').textContent = l ? `${l.length} modelos en tu cuenta.` : ''; if (l) pintarModelos();
+  });
+  $('#tablaModelos').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-uso]'); if (!b) return;
+    S.aj.proveedor = b.dataset.prov; S.aj.modelos[b.dataset.prov] = b.dataset.uso; guardarAjustes(); pintarProveedor(); $('#dlgModelos').close(); toast(`Modelo: ${b.dataset.uso}`);
+  });
+  const num = (sel, k, f) => $(sel).addEventListener('input', (e) => { f(e.target); guardarAjustes(); actualizarEstimacion(); void k; });
+  num('#maxTokens', 'mt', (t) => { const v = Math.round(+t.value); if (v >= 256) S.aj.maxTokens = v; });
+  const chk = (sel, k) => $(sel).addEventListener('change', (e) => { S.aj[k] = e.target.checked; guardarAjustes(); actualizarEstimacion(); });
+  chk('#optStream', 'stream'); chk('#optAmpliar', 'autoAmpliar'); chk('#optMostrarCodigo', 'mostrarCodigo'); chk('#optCache', 'cache');
+  $('#extraInstr').addEventListener('input', (e) => { S.aj.extra = e.target.value; guardarAjustes(); actualizarEstimacion(); });
+  $('#enfoques').addEventListener('input', (e) => { const l = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean); S.aj.enfoques = l.length ? l : ENFOQUES.slice(); guardarAjustes(); });
+  $('#btnVerPeticion').addEventListener('click', () => { cambiarTab('peticion'); irAResultado(); });
+  $('#btnPromptSistema').addEventListener('click', () => mostrarTexto('Prompt del sistema', sistema()));
+  $('#optAlmacen').addEventListener('change', (e) => { S.aj.almacen = e.target.checked; guardarAjustes(); refrescarVista(); $$('#galeria .var').forEach((el) => { el._html = ''; }); renderVariantes(); });
+
+  /* Acciones principales */
+  $('#btnGenerar').addEventListener('click', generar);
+  $('#btnCancelar').addEventListener('click', cancelar);
+  $('#btnCancelarChat').addEventListener('click', cancelar);
+  $('#btnEnviar').addEventListener('click', () => enviarCambio());
+  $('#peticionChat').addEventListener('input', (e) => { autoAlto(e.target); actualizarEstimacion(); });
+  $('#btnNuevaSesion').addEventListener('click', () => { nuevaSesionUI(); });
+  $('#btnRenombrar').addEventListener('click', () => { const n = prompt('Nombre de la sesión:', S.ses.nombre); if (n && n.trim()) { S.ses.nombre = n.trim(); guardarSesion(); pintarPanel(); } });
+  $('#hilo').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-acc]'); if (!b) return; const n = +b.dataset.n;
+    if (b.dataset.acc === 'ver') { mostrarVersion(n); cambiarTab('vista'); irAResultado(); } else if (b.dataset.acc === 'restaurar') restaurar(n);
+  });
+
+  /* Resultado */
+  $$('.tab[data-tab]').forEach((b) => b.addEventListener('click', () => cambiarTab(b.dataset.tab)));
+  $('#tabs').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const ts = $$('.tab[data-tab]'), i = ts.findIndex((t) => t.dataset.tab === S.tab), j = (i + (e.key === 'ArrowRight' ? 1 : ts.length - 1)) % ts.length;
+    ts[j].focus(); cambiarTab(ts[j].dataset.tab);
+  });
+  $('#selVersion').addEventListener('change', (e) => mostrarVersion(+e.target.value));
+  $('#btnRestaurar').addEventListener('click', () => restaurar(S.vista));
+  $('#btnDescargar').addEventListener('click', descargarVersion);
+  $('#btnCopiar').addEventListener('click', async () => { const v = versionActual(); if (v) toast((await copiarTexto(S.editando ? $('#codigo').value : v.html)) ? 'Código copiado.' : 'No se ha podido copiar.', false); });
+  $('#btnEnfoque').addEventListener('click', (e) => { const on = $('#app').classList.toggle('enfoque'); e.currentTarget.setAttribute('aria-pressed', String(on)); });
+  $$('input[name=disp]').forEach((r) => r.addEventListener('change', () => { S.disp = r.value; aplicarDispositivo(); }));
+  $('#btnRecargar').addEventListener('click', () => refrescarVista(true));
+  $('#btnPantalla').addEventListener('click', pantallaCompleta);
+  $('#btnAbrirTab').addEventListener('click', abrirEnPestana);
+  $('#btnVacioSesiones').addEventListener('click', abrirSesiones);
+  $('#btnVacioAyuda').addEventListener('click', () => $('#dlgAyuda').showModal());
+  $('#estado').addEventListener('click', (e) => {
+    if (!e.target.closest('#chipProblemas')) return; const v = versionActual();
+    mostrarTexto('Comprobaciones del HTML', v.problemas.map((p) => `${p.n === 'error' ? '✖' : '⚠'} ${p.t}`).join('\n'));
+  });
+
+  /* Código */
+  $('#codigo').addEventListener('scroll', () => { $('#gutter').scrollTop = $('#codigo').scrollTop; });
+  $('#codigo').addEventListener('input', actualizarGutter);
+  $('#optAjustar').addEventListener('change', (e) => { $('#codigo').classList.toggle('ajustar', e.target.checked); $('#codigo').wrap = e.target.checked ? 'soft' : 'off'; $('#gutter').hidden = e.target.checked; });
+  $('#btnEditar').addEventListener('click', entrarEdicion);
+  $('#btnAplicarEdicion').addEventListener('click', aplicarEdicion);
+  $('#btnDescartarEdicion').addEventListener('click', salirEdicion);
+
+  /* Cambios, variantes, consola, petición */
+  $('#difA').addEventListener('change', renderDiff); $('#difB').addEventListener('change', renderDiff);
+  $('#selCols').addEventListener('change', (e) => { $('#galeria').className = 'galeria ' + e.target.value; });
+  $('#galeria').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-acc]'); if (!b) return; const i = +b.dataset.i, v = S.ses.variantes[i];
+    switch (b.dataset.acc) {
+      case 'seguir': seguirConVariante(i); break;
+      case 'pantalla': { const f = $$('#galeria .var')[i].querySelector('iframe'); if (f && f.requestFullscreen) f.requestFullscreen().catch(() => {}); break; }
+      case 'descargarv': descargar(`${nombreHtml(S.ses.nombreFichero || slug(S.ses.nombre)).replace(/\.html?$/i, '')}_v${v.i}.html`, v.html, 'text/html;charset=utf-8'); break;
+      case 'probv': mostrarTexto(`Comprobaciones de la variante ${v.i}`, v.problemas.map((p) => `${p.n === 'error' ? '✖' : '⚠'} ${p.t}`).join('\n')); break;
+      case 'reintentarv': reintentarVariante(i); break;
+      default: break;
+    }
+  });
+  $('#btnZipVar').addEventListener('click', zipVariantes);
+  $('#btnLimpiarVar').addEventListener('click', () => { if (confirm('¿Descartar todas las variantes de esta sesión?')) { S.ses.variantes = []; guardarSesion(); renderTodo(); } });
+  $('#btnLimpiarCons').addEventListener('click', () => { S.consola = []; renderConsola(); });
+  $('#btnCorregir').addEventListener('click', () => {
+    const errs = S.consola.filter((c) => c.n === 'error').slice(-6).map((c) => '- ' + c.t.slice(0, 400)).join('\n');
+    const a = $('#peticionChat'); a.value = `La app genera estos errores de JavaScript al ejecutarse en el navegador; corrígelos sin cambiar lo que ya funciona:\n${errs}`;
+    autoAlto(a); actualizarEstimacion(); vistaMovil('peticion'); a.focus(); toast('Revisa el texto y pulsa Enviar.');
+  });
+  $('#btnCopiarPeticion').addEventListener('click', async () => toast((await copiarTexto(petitionTextoPlano())) ? 'Petición copiada.' : 'No se ha podido copiar.'));
+  window.addEventListener('message', (e) => {
+    const d = e.data; if (!d || !d.__genapp || e.source !== $('#frame').contentWindow) return;
+    S.consola.push({ n: d.n === 'warn' ? 'warn' : d.n === 'error' ? 'error' : 'log', t: String(d.t).slice(0, 4000), ts: Date.now() });
+    if (S.consola.length > 300) S.consola.shift(); renderConsola();
+  });
+
+  /* Cabecera y diálogos */
+  $('#chipModelo').addEventListener('click', () => { vistaMovil('peticion'); $('#detModelo').open = true; $('#detModelo').scrollIntoView({ block: 'nearest' }); $('#selModelo').focus(); });
+  $('#chipCoste').addEventListener('click', abrirConsumo); $('#btnConsumo').addEventListener('click', abrirConsumo);
+  $('#btnSesiones').addEventListener('click', abrirSesiones);
+  $('#btnAjustes').addEventListener('click', () => abrirAjustes());
+  $('#btnAyuda').addEventListener('click', () => $('#dlgAyuda').showModal());
+  $('#brand').addEventListener('click', (e) => e.preventDefault());
+  $('#btnTema').addEventListener('click', () => { S.aj.tema = { auto: 'light', light: 'dark', dark: 'auto' }[S.aj.tema]; guardarAjustes(); aplicarTema(); });
+  $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+  document.addEventListener('click', (e) => { const c = e.target.closest('[data-cerrar]'); if (c) c.closest('dialog').close(); });
+  $('#btnCsv').addEventListener('click', exportarCsv);
+  $('#btnResetConsumo').addEventListener('click', () => { if (S.ses && confirm('¿Poner a cero el consumo de esta sesión?')) { S.ses.consumo = []; guardarSesion(); pintarChips(); abrirConsumo(); } });
+  $('#btnDlgTextoCopiar').addEventListener('click', async () => toast((await copiarTexto($('#dlgTextoPre').textContent)) ? 'Copiado.' : 'No se ha podido copiar.'));
+
+  /* Sesiones */
+  $('#listaSesiones').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-acc]'); if (!b) return; const id = b.closest('li').dataset.id;
+    if (b.dataset.acc === 'retomar') retomar(id);
+    else if (b.dataset.acc === 'exportar') { const s = await BD.obtener(id); descargar(`sesion_${slug(s.nombre)}.json`, JSON.stringify({ genapp: 1, sesion: s }), 'application/json'); }
+    else if (b.dataset.acc === 'borrar' && confirm('¿Borrar esta sesión? No se puede deshacer.')) { await BD.borrar(id); if (S.ses && S.ses.id === id) nuevaSesionUI(); abrirSesiones(); }
+  });
+  $('#btnImportarSesion').addEventListener('click', () => { $('#fileJson').value = ''; $('#fileJson').click(); });
+  $('#fileJson').addEventListener('change', (e) => { if (e.target.files[0]) manejarFichero(e.target.files[0]); });
+
+  /* Plantilla */
+  $('#btnPlantillaFichero').addEventListener('click', () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.html,.htm'; i.onchange = async () => { if (i.files[0]) $('#txtPlantilla').value = await leerFichero(i.files[0]); }; i.click(); });
+  $('#btnPlantillaReset').addEventListener('click', () => { $('#txtPlantilla').value = plantillaBase(S.aj.autor); });
+  $('#btnPlantillaGuardar').addEventListener('click', () => {
+    const t = $('#txtPlantilla').value; if (!t.trim()) { toast('La plantilla está vacía.', true); return; }
+    S.aj.plantillaCustom = t; guardarAjustes(); $('#selPlantilla').value = 'custom'; $('#dlgPlantilla').close(); actualizarEstimacion(); toast('Plantilla personalizada guardada.');
+  });
+
+  /* Ajustes */
+  $('#ajTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-aj]'); if (b) ajTab(b.dataset.aj); });
+  ['#ajNombre', '#ajDpto', '#ajEmail'].forEach((s) => $(s).addEventListener('input', pintarPieVista));
+  $('#btnAjustesOk').addEventListener('click', guardarAjustesDialogo);
+  $('#btnBorrarClaves').addEventListener('click', () => { for (const p of PROVEEDORES) { guardarClave(p, '', false); } $('#ajClaveAnthropic').value = $('#ajClaveOpenai').value = $('#ajClaveGemini').value = ''; ['Anthropic', 'Openai', 'Gemini'].forEach((N) => { $('#ajRec' + N).checked = false; }); guardarAjustes(); pintarProveedor(); toast('Claves olvidadas.'); });
+  $('#tablaTarifas').addEventListener('input', (e) => {
+    const i = e.target.closest('input'); if (!i) return; const id = i.dataset.id, k = i.dataset.k, def = (PRECIOS_DEF[id] || {})[k];
+    const o = S.aj.precios[id] || (S.aj.precios[id] = {});
+    if (i.value === '' || (def != null && +i.value === def)) delete o[k]; else o[k] = +i.value;
+    if (!Object.keys(o).length && PRECIOS_DEF[id]) delete S.aj.precios[id];
+    guardarAjustes(); pintarChips(); actualizarEstimacion();
+  });
+  $('#tablaTarifas').addEventListener('click', (e) => { const b = e.target.closest('[data-quitar]'); if (b) { delete S.aj.precios[b.dataset.quitar]; guardarAjustes(); pintarTarifas(); } });
+  $('#btnTarAnadir').addEventListener('click', () => { const id = $('#tarNuevo').value.trim(); if (!id) return; if (!S.aj.precios[id]) S.aj.precios[id] = { entrada: 0, salida: 0 }; $('#tarNuevo').value = ''; guardarAjustes(); pintarTarifas(); });
+  $('#btnTarReset').addEventListener('click', () => { if (confirm('¿Restablecer todas las tarifas a las incluidas?')) { S.aj.precios = {}; guardarAjustes(); pintarTarifas(); pintarChips(); actualizarEstimacion(); } });
+  $('#btnExpConfig').addEventListener('click', exportarConfig);
+  $('#btnImpConfig').addEventListener('click', () => { $('#fileJson').value = ''; $('#fileJson').click(); });
+  $('#btnBorrarSesiones').addEventListener('click', async () => { if (confirm('¿Borrar TODAS las sesiones guardadas en este navegador?')) { await BD.vaciar(); nuevaSesionUI(); toast('Sesiones borradas.'); } });
+  $('#btnRestablecerTodo').addEventListener('click', () => {
+    if (!confirm('¿Restablecer todos los ajustes (se mantienen las sesiones)? Se olvidarán también las claves recordadas.')) return;
+    for (const p of PROVEEDORES) { try { localStorage.removeItem(clavePropia(p)); } catch (_) { /* nada */ } S.claves[p] = ''; }
+    S.aj = AJ_DEF(); guardarAjustes(); aplicarTema(); pintarAjustesEnPanel(); aplicarAncho(); $('#dlgAjustes').close(); toast('Ajustes restablecidos.');
+  });
+
+  /* Móvil */
+  $('#mnavPeticion').addEventListener('click', () => vistaMovil('peticion'));
+  $('#mnavResultado').addEventListener('click', () => vistaMovil('resultado'));
+
+  /* Divisor arrastrable */
+  const sp = $('#splitter');
+  const fijarAncho = (px) => { const w = Math.max(300, Math.min(700, Math.round(px))); document.documentElement.style.setProperty('--panel-w', w + 'px'); S.aj.anchoPanel = w; };
+  sp.addEventListener('pointerdown', (e) => { sp.setPointerCapture(e.pointerId); sp.classList.add('arrastrando'); document.body.style.userSelect = 'none'; });
+  sp.addEventListener('pointermove', (e) => { if (!sp.hasPointerCapture(e.pointerId)) return; fijarAncho(e.clientX - $('#panel').getBoundingClientRect().left); });
+  sp.addEventListener('pointerup', (e) => { sp.releasePointerCapture(e.pointerId); sp.classList.remove('arrastrando'); document.body.style.userSelect = ''; guardarAjustes(); });
+  sp.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault();
+    fijarAncho($('#panel').getBoundingClientRect().width + (e.key === 'ArrowRight' ? 24 : -24)); guardarAjustes();
+  });
+  sp.addEventListener('dblclick', () => { document.documentElement.style.removeProperty('--panel-w'); S.aj.anchoPanel = 0; guardarAjustes(); });
+
+  /* Arrastrar y soltar ficheros */
+  let contDrag = 0;
+  document.addEventListener('dragenter', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { contDrag++; $('#dropBase').classList.add('sobre'); } });
+  document.addEventListener('dragleave', () => { contDrag = Math.max(0, contDrag - 1); if (!contDrag) $('#dropBase').classList.remove('sobre'); });
+  document.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  document.addEventListener('drop', async (e) => {
+    if (!e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); contDrag = 0; $('#dropBase').classList.remove('sobre');
+    for (const f of e.dataTransfer.files) await manejarFichero(f);
+  });
+
+  /* Teclado */
+  document.addEventListener('keydown', (e) => {
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && e.key === 'Enter') { e.preventDefault(); if (hayDialogoAbierto()) return; if (hayChat()) enviarCambio(); else generar(); }
+    else if (ctrl && e.key === '/') { e.preventDefault(); $('#dlgAyuda').showModal(); }
+    else if (e.key === 'Escape' && S.ejecutando && !hayDialogoAbierto()) cancelar();
+    else if (e.altKey && /^[1-6]$/.test(e.key)) { e.preventDefault(); cambiarTab(['vista', 'codigo', 'cambios', 'variantes', 'consola', 'peticion'][+e.key - 1]); }
+  });
+  window.addEventListener('pagehide', guardarYa);
+  window.addEventListener('beforeunload', (e) => { if (S.ejecutando) { e.preventDefault(); e.returnValue = ''; } });
+}
+
+function abrirPlantilla() { $('#txtPlantilla').value = S.aj.plantillaCustom.trim() ? S.aj.plantillaCustom : plantillaBase(S.aj.autor); $('#dlgPlantilla').showModal(); }
+function aplicarAncho() { if (S.aj.anchoPanel) document.documentElement.style.setProperty('--panel-w', S.aj.anchoPanel + 'px'); }
+
+function iniciar() {
+  aplicarTema(); aplicarAncho(); pintarAyuda(); pintarAjustesEnPanel(); pintarModo(); pintarBase(); aplicarDispositivo();
+  ligar(); renderTodo(); vistaMovil('peticion');
+}
+iniciar();
+</script>
+</body>
+</html>
