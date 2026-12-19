@@ -26,7 +26,15 @@ Además de la base del script, hay cinco plantillas para elegir, todas con el mi
 | Barra lateral | Navegación a la izquierda; se pliega en móvil |
 | Colorido | Degradado, esquinas muy redondeadas, botones en píldora |
 
-Bajo el selector hay una miniatura de la elegida. **Vista previa** abre una galería con vista en vivo (móvil, tableta o completo) y el código; si lo editas, se guarda como «Personalizada». La elección se recuerda entre visitas.
+Bajo el selector hay una miniatura de la elegida. **Vista previa** abre una galería con vista en vivo (móvil, tableta o completo) y el código. La elección se recuerda entre visitas.
+
+**Plantillas propias con nombre.** Desde la galería puedes editar cualquier plantilla y guardarla con **Guardar como nueva** (hasta 40, en este navegador), cambiarla con **Guardar cambios**, borrarla con **Eliminar**, o traer otras con **Importar** (un `.json` exportado o un `.html` suelto). **Exportar** descarga todas tus plantillas en un `genapp_plantillas.json` para llevarlas a otro equipo. Si editas una plantilla y pulsas «Usar esta plantilla» sin guardarla, se conserva como «… (editada)».
+
+## Revisión previa a la entrega
+El botón **Revisar** de la vista previa (y su aviso numérico, que se calcula solo tras cada generación) comprueba la versión mostrada: campos y botones sin etiqueta, imágenes sin `alt`, título `h1`, contenido sobrante de la plantilla («Nombre de la app», ejemplos), pie de página (leyenda y fecha con formato), desbordamiento horizontal a 390 px, tamaño de los controles y contraste de texto (WCAG AA). **Pedir a la IA que lo corrija** rellena el chat con los avisos. La revisión es orientativa: no ejecuta el JavaScript de la app, y el contraste se mide en el tema del navegador actual (los fondos con imagen o degradado se omiten).
+
+## Tope de gasto por sesión
+En «Opciones avanzadas» puedes fijar un tope en USD (0 = sin tope). Antes de cada petición se suma lo gastado en la sesión y una estimación de la siguiente (entrada conocida y salida estimada según el tamaño del HTML); si pasa del tope se pide confirmación. El indicador de consumo de la cabecera se pone ámbar al 80 % y rojo al alcanzarlo. Requiere que el modelo tenga tarifa (Ajustes → Tarifas).
 
 ## Mejoras sobre el script
 Gemini como tercer proveedor; respuesta en streaming con cancelación; vista previa (móvil/tableta/completa) con consola y «Corregir con IA»; edición manual del código; diff entre versiones y restauración; descarga de variantes en ZIP; sesiones guardadas en el navegador (IndexedDB); tema claro/oscuro; atajos Alt+1…6 y Ctrl+/.
