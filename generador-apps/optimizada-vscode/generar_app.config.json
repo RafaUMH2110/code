@@ -12,6 +12,7 @@
   },
   "puerto_preview": 8000,
   "color": true,
-  "_precios": "Opcional. Rellena 'precios' con el coste por millón de tokens de los modelos que uses y el script mostrará el gasto estimado de cada llamada.",
+  "mostrar_html": false,
+  "_precios": "Opcional. El script ya incluye tarifas aproximadas de los modelos de la lista; rellena 'precios' (USD por millón de tokens) solo para sobrescribirlas o añadir otros modelos.",
   "precios": {}
 }

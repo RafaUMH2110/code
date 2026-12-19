@@ -139,9 +139,8 @@ Ordenados de mayor a menor impacto.
 
 - **Dónde:** `Contador`, `informar_uso()`, `resumen_gasto()`, comando `/gasto`.
 - **Qué hace:** muestra los tokens de entrada, salida y caché de cada llamada y
-  el total de la sesión. Si se rellena `precios` con el coste por millón de
-  tokens, añade el gasto estimado. Sin precios configurados **no se inventa un
-  coste**: solo se muestran los tokens.
+  el total de la sesión, con el coste aproximado (ver el punto 16: desde entonces
+  el script incluye tarifas por defecto).
 
 ## 15. Errores explicados en lugar de volcados
 
@@ -231,3 +230,35 @@ validando las estructuras contra los tipos de los propios SDKs.
 Dos fallos propios encontrados en esas pruebas y corregidos: el historial se
 pisaba las copias hechas en el mismo segundo, y el menú preguntaba dos veces por
 el modo chat.
+
+## 16. Sin HTML en la terminal y resumen final de consumo (19-12-2026)
+
+- **HTML fuera de la terminal.** Antes, `generar()` imprimía cada trozo del HTML en
+  directo. Ahora solo se ve un indicador de progreso (`Generando con … · N
+  caracteres`); el HTML sigue recibiéndose en streaming y se guarda igual.
+  `--mostrar-html` (o `"mostrar_html": true` en la configuración) devuelve el
+  comportamiento anterior. `--no-stream` pasa a significar solo «esperar a la
+  respuesta completa».
+- **Tarifas incluidas.** Nueva constante `PRECIOS_POR_DEFECTO` con las tarifas
+  estándar (USD por millón de tokens) de los modelos de la lista, tomadas de las
+  páginas de precios oficiales el 19-12-2026. Antes el coste solo aparecía si se
+  rellenaba `precios` a mano. `precios` de la configuración sigue teniendo prioridad.
+  `precios_de()` acepta ids con sufijo de versión (`claude-sonnet-5-5-20261101`).
+- **Resumen final.** `resumen_gasto()` imprime un bloque con las llamadas, los
+  tokens de entrada y salida, la caché, el total y el **coste aproximado**, y avisa
+  de los modelos sin tarifa y de que es una estimación. Se muestra al terminar la
+  generación, tras las variantes, al salir del chat y con `/gasto`.
+- **Contador por modelo.** `Contador` guarda el consumo por modelo, de modo que
+  cambiar con `/modelo` a mitad de sesión ya no tarifa todo con el último modelo.
+- **Dos errores de cálculo corregidos.** (1) En OpenAI, `input_tokens` ya incluye
+  los tokens cacheados, que se contaban y tarifaban dos veces; ahora se restan.
+  (2) La escritura en caché de Anthropic se tarifaba como entrada normal; ahora usa
+  `cache_escritura` (por defecto 1,25 × entrada).
+- **Formato.** Miles con punto y decimales con coma (`12.345`, `0,0589 USD`).
+
+**Verificación:** clientes simulados de Anthropic y OpenAI (con `mostrar_html`
+desactivado y activado: el HTML no aparece / aparece en la terminal), cálculo de
+coste comprobado a mano con varios modelos, modelo sin tarifa, sufijo de versión y
+prioridad de la configuración, y una ejecución completa en un pty comprobando que
+el HTML no sale por pantalla, el fichero guardado es correcto y el resumen se
+imprime. No se han hecho llamadas reales a la API.

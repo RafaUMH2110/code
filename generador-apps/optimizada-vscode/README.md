@@ -30,7 +30,8 @@ la organización interna en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
 | **Pie de página** | Solo actualizaba la fecha | Lo inserta si el modelo se lo olvida |
 | **Diff** | Comparar a ojo | Muestra qué líneas han cambiado |
 | **Configuración** | Editar el script | `generar_app.config.json` (autoría, modelos, puerto, precios) |
-| **Tokens y coste** | No se informaba | Tokens por llamada y total; coste estimado si configuras precios |
+| **Tokens y coste** | No se informaba | Resumen final con tokens y coste aproximado (tarifas incluidas, sobrescribibles) |
+| **Salida por terminal** | El HTML se volcaba entero | Solo un indicador de progreso; `--mostrar-html` lo devuelve |
 | **Caché de prompts** | No se usaba | Caché de Anthropic en modo chat, que abarata las iteraciones largas |
 | **Variantes** | N ficheros que abrir uno a uno | Galería que las muestra lado a lado |
 | **Errores** | Heurística por código/clase | Además, explicados en una línea con qué hacer |
@@ -162,7 +163,8 @@ Lo que no empiece por `/` se envía como petición de cambio.
 | `--provider` | `anthropic` u `openai` |
 | `--model ID` | Modelo concreto (acepta cualquier id, esté o no en la lista) |
 | `--max-tokens N` | Límite de tokens de salida (se amplía solo si la respuesta sale truncada) |
-| `--no-stream` | No mostrar el texto en vivo mientras se genera |
+| `--no-stream` | Esperar a la respuesta completa en vez de recibirla por partes |
+| `--mostrar-html` | Mostrar en la terminal el HTML a medida que se genera (por defecto solo se ve un indicador de progreso) |
 
 **Conversación**
 
@@ -201,8 +203,9 @@ argumentos de la línea de comandos.
     "email": "r.puerto@umh.es"
   },
   "puerto_preview": 8000,
+  "mostrar_html": false,
   "precios": {
-    "claude-sonnet-5": { "entrada": 3.0, "salida": 15.0, "cache_lectura": 0.3 }
+    "claude-sonnet-5": { "entrada": 3.0, "salida": 15.0, "cache_lectura": 0.2 }
   }
 }
 ```
@@ -210,9 +213,32 @@ argumentos de la línea de comandos.
 `autor` alimenta tanto el prompt del sistema como el pie que inserta el script,
 así que basta cambiarlo aquí.
 
-`precios` es opcional (coste en USD por millón de tokens, según la tarifa de cada
-plataforma). Si lo dejas vacío solo se muestran los tokens: **el script no
-estima costes con precios que no le hayas dado**.
+`mostrar_html` (por defecto `false`) equivale a pasar siempre `--mostrar-html`.
+
+`precios` es opcional. El script **ya incluye tarifas aproximadas** (USD por millón de
+tokens, tarifa estándar) de todos los modelos de `--list-models`, tomadas de las páginas
+de precios de Anthropic y OpenAI el 19-12-2026. Rellena `precios` solo para corregirlas
+cuando cambien o para añadir un modelo que no esté en la lista; lo que pongas tiene
+prioridad. Campos: `entrada`, `salida`, `cache_lectura` y `cache_escritura` (opcional,
+por defecto 1,25 × `entrada`). Si un modelo no tiene tarifa, el resumen lo indica y
+muestra solo sus tokens.
+
+### Resumen de consumo
+
+Al terminar (y con `/gasto` en el chat) se imprime:
+
+```
+Resumen de consumo
+  claude-sonnet-5  ·  2 llamada(s)  ·  ≈ 0,0589 USD
+  Tokens de entrada:           4.300
+  Tokens de salida:            6.000
+  Total de tokens:            10.300
+  Coste aproximado:     ≈ 0,0589 USD
+```
+
+Es una **estimación**: usa tarifa estándar, sin descuentos por lotes ni modo rápido, y
+la factura real puede variar. Si cambias de modelo con `/modelo`, el consumo se
+desglosa por modelo.
 
 ## Datos locales (`.generar_app/`)
 
