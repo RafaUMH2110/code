@@ -359,6 +359,18 @@ footer.pie p { margin: .15rem 0; }
 #plMarco[hidden], #txtPlantilla[hidden] { display: none; }
 #txtPlantilla { white-space: pre; height: 58vh; min-height: 280px; }
 @media (max-width: 760px) { .plgrid { grid-template-columns: 1fr; } .plcards { flex-direction: row; max-height: none; } .plcard { min-width: 190px; } }
+
+.dlg-f [hidden], .pltools [hidden] { display: none !important; }
+.rev-resumen { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.rev-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
+.rev-lista li { display: flex; gap: .6rem; align-items: baseline; padding: .5rem .7rem; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--surface-2); font-size: .88rem; }
+.rev-lista li.aviso { border-left: 4px solid var(--warn); }
+.rev-lista li.info { border-left: 4px solid var(--primary); }
+.rev-cat { flex: none; min-width: 7.5rem; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.rev-pasa { margin: 0; padding-left: 1.1rem; color: var(--muted); font-size: .84rem; columns: 2 280px; }
+.btn .badge { background: var(--warn); color: #fff; border-radius: 999px; font-size: .68rem; padding: 0 .4rem; min-width: 1.2rem; text-align: center; margin-left: .2rem; }
+#chipCoste.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+#chipCoste.err { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
 </style>
 </head>
 <body>
@@ -527,6 +539,11 @@ footer.pie p { margin: .15rem 0; }
           <label class="check"><input type="checkbox" id="optMostrarCodigo"><span>Mostrar el código en directo mientras se genera<small>Equivale a <code>--mostrar-html</code>. Si no, solo se ve el indicador de progreso.</small></span></label>
           <label class="check"><input type="checkbox" id="optCache" checked><span>Caché de prompts de Anthropic en la conversación<small>Abarata las iteraciones largas al reutilizar el HTML ya enviado.</small></span></label>
           <div class="field">
+            <label for="topeUSD">Tope de gasto por sesión (USD)</label>
+            <input type="text" id="topeUSD" inputmode="decimal" autocomplete="off" placeholder="0 = sin tope (ej.: 2,50)">
+            <p class="hint" style="margin:.3rem 0 0">Antes de cada petición se suma lo gastado en la sesión y lo que costaría la siguiente. Si pasa del tope, te pide confirmación.</p>
+          </div>
+          <div class="field">
             <label for="extraInstr">Instrucciones adicionales para el modelo</label>
             <textarea id="extraInstr" rows="3" placeholder="Ej.: Usa siempre la paleta corporativa azul y evita librerías externas."></textarea>
             <span class="hint">Se añaden al prompt del sistema en todas las llamadas.</span>
@@ -606,7 +623,8 @@ footer.pie p { margin: .15rem 0; }
             <label title="Ancho completo"><input type="radio" name="disp" value="pc" checked><span><svg class="i" style="width:14px;height:14px"><use href="#i-pc"/></svg> Completo</span></label>
           </div>
           <button class="btn sm" id="btnRecargar" type="button" title="Volver a cargar la vista previa"><svg class="i" style="width:14px;height:14px"><use href="#i-refresh"/></svg> Recargar</button>
-          <label class="check" style="align-items:center" title="Permite que la app use localStorage dentro de la vista previa. Reduce el aislamiento: el código generado podría leer las claves que recuerde GenApp."><input type="checkbox" id="optAlmacen" style="margin:0"><span>Permitir almacenamiento</span></label>
+          <label class="check" style="align-items:center" title="Permite que la app use localStorage dentro de la vista previa. Reduce el aislamiento: el código generado podría leer las claves que recuerde GenApp."><input type="checkbox" id="optAlmacen" style="margin:0"><span>Almacenamiento</span></label>
+          <button class="btn sm" id="btnRevisar" type="button" title="Revisión previa a la entrega: accesibilidad, contraste, móvil y pie de página">Revisar <span class="badge" id="badgeRev" hidden>0</span></button>
           <span class="grow"></span>
           <button class="btn sm" id="btnPantalla" type="button" title="Pantalla completa"><svg class="i" style="width:14px;height:14px"><use href="#i-expand"/></svg> Pantalla completa</button>
           <button class="btn sm" id="btnAbrirTab" type="button" title="Abrir en una pestaña nueva"><svg class="i" style="width:14px;height:14px"><use href="#i-ext"/></svg> Pestaña nueva</button>
@@ -709,7 +727,7 @@ footer.pie p { margin: .15rem 0; }
 
 <footer class="pie">
   <p>Rafael Puerto · Departamento de Ingeniería de Sistemas y Automática, UMH · r.puerto@umh.es</p>
-  <p>Última modificación: 19/12/2026 16:12</p>
+  <p>Última modificación: 19/12/2026 17:23</p>
   <p><em>Generado con IA · Revisado por el autor</em></p>
 </footer>
 
@@ -770,19 +788,35 @@ footer.pie p { margin: .15rem 0; }
             <label><input type="radio" name="plAncho" value="820"><span>Tableta</span></label>
             <label><input type="radio" name="plAncho" value="0" checked><span>Completo</span></label>
           </div>
-          <span class="hint" id="plNombre" style="margin-left:auto"></span>
+        </div>
+        <div class="pltools">
+          <input type="text" id="plNombreIn" maxlength="60" placeholder="Nombre de la plantilla" aria-label="Nombre de la plantilla" style="flex:1 1 180px;min-width:0">
+          <button class="btn sm" id="btnPlantillaGuardar" type="button" title="Guardar los cambios en esta plantilla propia">Guardar cambios</button>
+          <button class="btn sm" id="btnPlantillaNueva" type="button" title="Guardar el código actual como una plantilla propia nueva">Guardar como nueva</button>
+          <button class="btn sm" id="btnPlantillaBorrar" type="button">Eliminar</button>
         </div>
         <div class="plmarco" id="plMarco"><iframe id="plFrame" title="Vista previa de la plantilla" sandbox="" referrerpolicy="no-referrer"></iframe></div>
         <textarea id="txtPlantilla" class="mono" spellcheck="false" aria-label="Código de la plantilla" hidden></textarea>
-        <p class="hint" style="margin:0">Puedes editar el código y ver el resultado en «Vista previa»; se guarda como «personalizada».</p>
+        <p class="hint" style="margin:0">Puedes editar el código y ver el resultado en «Vista previa». Tus plantillas se guardan en este navegador; usa Exportar para llevarlas a otro equipo.</p>
       </div>
     </div>
   </div>
   <div class="dlg-f">
-    <button class="btn" id="btnPlantillaFichero" type="button"><svg class="i"><use href="#i-up"/></svg> Cargar fichero</button>
+    <button class="btn" id="btnPlantillaFichero" type="button" title="Cargar un HTML en el editor, sin guardarlo todavía"><svg class="i"><use href="#i-up"/></svg> Cargar HTML</button>
+    <button class="btn" id="btnPlantillaImportar" type="button" title="Importar un .json exportado o un .html como plantilla propia">Importar</button>
+    <button class="btn" id="btnPlantillaExportar" type="button" title="Descargar todas tus plantillas propias en un .json"><svg class="i"><use href="#i-down"/></svg> Exportar</button>
     <button class="btn" id="btnPlantillaReset" type="button">Restablecer</button>
-    <button class="btn" id="btnPlantillaGuardar" type="button">Guardar como personalizada</button>
     <button class="btn primary" id="btnPlantillaUsar" type="button">Usar esta plantilla</button>
+  </div>
+</dialog>
+
+<dialog id="dlgRevision" class="ancho" aria-labelledby="t-rev">
+  <div class="dlg-h"><h2 id="t-rev">Revisión previa a la entrega</h2><button class="icon-btn" data-cerrar aria-label="Cerrar"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="dlg-b" id="revCuerpo"></div>
+  <div class="dlg-f">
+    <button class="btn" id="btnRevVolver" type="button"><svg class="i"><use href="#i-refresh"/></svg> Volver a revisar</button>
+    <button class="btn" id="btnRevCorregir" type="button" title="Rellena el chat con los avisos para que el modelo los corrija">Pedir a la IA que lo corrija</button>
+    <button class="btn primary" data-cerrar type="button">Cerrar</button>
   </div>
 </dialog>
 
@@ -1863,6 +1897,160 @@ const plantillaDeCatalogo = (id) => PLANTILLAS.find((p) => p.id === id) || null;
 const htmlPlantilla = (id, autor) => (plantillaDeCatalogo(id) || PLANTILLAS[0]).gen(autor);
 /** Para previsualizar: sustituye el marcador de fecha por la fecha real y quita los scripts (el marco va sin permisos). */
 const htmlParaVista = (html) => html.split(FECHA_MARCADOR).join(ahoraTxt()).replace(/<script[\s\S]*?<\/script>/gi, '');
+/* ---------- Revisión previa a la entrega ----------
+   Comprobaciones estáticas (DOMParser) y dinámicas (el HTML se maquetea a 390 px en un marco
+   oculto, sin scripts) sobre accesibilidad, contraste, móvil, contenido sobrante y pie de página.
+   Devuelve { items: [{ n: 'aviso'|'info', cat, t }], pasa: [nombres de comprobaciones superadas] }. */
+
+function parseColorCss(s) {
+  if (!s) return null;
+  let m = s.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
+  if (m) { let a = m[4] == null ? 1 : (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : +m[4]); return [+m[1], +m[2], +m[3], a]; }
+  m = s.match(/^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/i);
+  if (m) { let a = m[4] == null ? 1 : (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : +m[4]); return [m[1] * 255, m[2] * 255, m[3] * 255, a]; }
+  return null;
+}
+function luminancia([r, g, b]) {
+  const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+function ratioContraste(a, b) {
+  const la = luminancia(a), lb = luminancia(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+/** Color de fondo efectivo de un elemento; null si hay imagen o degradado (no se puede decidir). */
+function fondoEfectivo(el, win) {
+  const capas = [];
+  for (let e = el; e; e = e.parentElement) {
+    const cs = win.getComputedStyle(e);
+    if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
+    const c = parseColorCss(cs.backgroundColor);
+    if (c && c[3] > 0) { capas.push(c); if (c[3] >= 1) break; }
+  }
+  let base = [255, 255, 255];
+  for (let i = capas.length - 1; i >= 0; i--) { const c = capas[i]; base = base.map((v, k) => c[k] * c[3] + v * (1 - c[3])); }
+  return base;
+}
+const hexColor = (c) => '#' + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+
+function revisionEstatica(html, items, pasa) {
+  const aviso = (cat, t) => items.push({ n: 'aviso', cat, t });
+  const info = (cat, t) => items.push({ n: 'info', cat, t });
+  /** Registra la comprobación como superada si no falla; devuelve si falla. */
+  const falla = (nombre, cond) => { if (!cond) pasa.push(nombre); return !!cond; };
+  let doc; try { doc = new DOMParser().parseFromString(html, 'text/html'); } catch (_) { return; }
+  const visible = (el) => !el.closest('[hidden], template, noscript');
+
+  // --- Accesibilidad
+  const campos = [...doc.querySelectorAll('input, select, textarea')].filter((e) => !/^(hidden|submit|button|reset|image)$/i.test(e.type || '') && visible(e));
+  const sinEtiqueta = campos.filter((e) => !(e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || (e.id && doc.querySelector(`label[for="${CSS.escape(e.id)}"]`)) || e.closest('label')));
+  if (falla('Campos de formulario con etiqueta', sinEtiqueta.length)) aviso('Accesibilidad', `${sinEtiqueta.length} campo(s) de formulario sin etiqueta asociada (<label for>, aria-label…)`);
+  const botones = [...doc.querySelectorAll('button, [role=button]')].filter(visible);
+  const botonesSinNombre = botones.filter((b) => !(b.textContent.trim() || b.getAttribute('aria-label') || b.getAttribute('aria-labelledby') || b.getAttribute('title') || b.querySelector('img[alt]:not([alt=""])')));
+  if (falla('Botones con nombre accesible', botonesSinNombre.length)) aviso('Accesibilidad', `${botonesSinNombre.length} botón(es) sin texto ni aria-label (por ejemplo, solo con un icono)`);
+  const enlacesVacios = [...doc.querySelectorAll('a[href]')].filter((a) => visible(a) && !(a.textContent.trim() || a.getAttribute('aria-label') || a.querySelector('img[alt]:not([alt=""])')));
+  if (falla('Enlaces con texto', enlacesVacios.length)) aviso('Accesibilidad', `${enlacesVacios.length} enlace(s) sin texto`);
+  const sinAlt = doc.querySelectorAll('img:not([alt])').length;
+  if (falla('Imágenes con texto alternativo', sinAlt)) aviso('Accesibilidad', `${sinAlt} imagen(es) sin atributo alt`);
+  const h1 = doc.querySelectorAll('h1').length;
+  if (falla('Un único título principal (h1)', h1 !== 1)) aviso('Accesibilidad', h1 === 0 ? 'no hay ningún título principal <h1>' : `hay ${h1} títulos <h1>; lo habitual es uno solo`);
+  if (falla('Idioma declarado (lang)', !/<html[^>]*\slang=/i.test(html))) aviso('Accesibilidad', 'falta el atributo lang en <html>');
+  if (falla('Región principal (main)', !doc.querySelector('main, [role=main]'))) info('Accesibilidad', 'no hay una región <main>: ayuda a la navegación con lectores de pantalla');
+
+  // --- Contenido sobrante de la plantilla
+  const txt = doc.body ? doc.body.textContent : '';
+  const titulo = (doc.title || '').trim();
+  const resto = [];
+  if (!titulo || /^nombre de la app$/i.test(titulo)) resto.push('el <title> sigue siendo el genérico o está vacío');
+  if (/Nombre de la app/.test(txt)) resto.push('el texto «Nombre de la app» de la plantilla sigue visible');
+  if (/Breve descripción de una línea/.test(txt)) resto.push('la descripción de una línea de la plantilla sigue visible');
+  if (/EJEMPLO de los componentes disponibles/.test(html) || /Cifra destacada de ejemplo|Fila de ejemplo|Título de sección/.test(txt)) resto.push('quedan componentes de ejemplo de la plantilla');
+  if (falla('Sin contenido sobrante de la plantilla', resto.length)) resto.forEach((t) => aviso('Contenido', t));
+
+  // --- Pie de página
+  const pie = doc.querySelector('footer') ? doc.querySelector('footer').textContent : '';
+  const pieFallos = [];
+  if (!pie) pieFallos.push('no hay <footer>');
+  else {
+    if (!/Generado con IA\s*·\s*Revisado por el autor/.test(pie)) pieFallos.push('falta la leyenda «Generado con IA · Revisado por el autor»');
+    if (!/Última modificación:\s*\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}/.test(pie)) pieFallos.push('«Última modificación» no tiene el formato dd/mm/aaaa hh:mm');
+  }
+  if (html.includes(FECHA_MARCADOR)) pieFallos.push(`queda el marcador ${FECHA_MARCADOR} sin sustituir`);
+  if (falla('Pie de página completo', pieFallos.length)) pieFallos.forEach((t) => aviso('Pie de página', t));
+
+  // --- Compatibilidad y tamaño
+  const externos = doc.querySelectorAll('script[src], link[rel=stylesheet][href]').length;
+  if (falla('Sin recursos externos obligatorios', externos)) info('Compatibilidad', `${externos} recurso(s) externos (scripts u hojas de estilo): la app necesita conexión a internet`);
+  if (doc.querySelectorAll('script[src^="http:"], link[href^="http:"], img[src^="http:"]').length) aviso('Compatibilidad', 'carga recursos por http:// (sin cifrar): el navegador puede bloquearlos en una página https://');
+  if (html.length > 400000) info('Compatibilidad', `el HTML pesa ${fmtN(Math.round(html.length / 1024))} KB: es grande para un solo fichero`);
+  const oscuro = /prefers-color-scheme\s*:\s*dark/.test(html) || /data-theme|\.dark\b|\.modo-oscuro/.test(html);
+  if (falla('Modo oscuro definido', !oscuro)) info('Diseño', 'no define modo oscuro (prefers-color-scheme)');
+}
+
+function revisionDinamica(html, items, pasa) {
+  return new Promise((resolve) => {
+    const f = document.createElement('iframe');
+    f.setAttribute('sandbox', 'allow-same-origin');   // sin allow-scripts: nada se ejecuta; solo se maqueta y se lee el estilo
+    f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+    f.style.cssText = 'position:fixed;left:-10000px;top:0;width:390px;height:800px;border:0;visibility:hidden;pointer-events:none';
+    let acabado = false;
+    const fin = () => { if (acabado) return; acabado = true; try { f.remove(); } catch (_) { /* ya quitado */ } resolve(); };
+    const tope = setTimeout(fin, 5000);
+    f.onload = () => {
+      try {
+        const d = f.contentDocument, w = f.contentWindow;
+        if (!d || !d.body) return;
+        const aviso = (cat, t) => items.push({ n: 'aviso', cat, t });
+        const info = (cat, t) => items.push({ n: 'info', cat, t });
+        // Desbordamiento horizontal a 390 px
+        const ancho = Math.max(d.documentElement.scrollWidth, d.body.scrollWidth);
+        if (ancho > 394) aviso('Móvil', `a 390 px de ancho la página se ensancha hasta ${ancho} px: hay desbordamiento horizontal`);
+        else pasa.push('Sin desbordamiento horizontal en móvil (390 px)');
+        // Controles pequeños
+        const ctl = [...d.querySelectorAll('button, a[href], select, input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.height < 32 || r.width < 32); });
+        if (ctl.length) info('Móvil', `${ctl.length} control(es) miden menos de 32 px: difíciles de pulsar con el dedo`);
+        else pasa.push('Controles de tamaño cómodo');
+        // Contraste del texto
+        const malos = new Map(); let revisados = 0;
+        for (const el of d.body.querySelectorAll('*')) {
+          if (revisados > 700) break;
+          if (/^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH|OPTION|BR|HR|META|LINK|TEMPLATE)$/i.test(el.tagName)) continue;
+          if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+          const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
+          const cs = w.getComputedStyle(el);
+          if (cs.visibility === 'hidden' || cs.display === 'none' || el.disabled) continue;
+          if (/transparent|rgba\(0, 0, 0, 0\)/.test(cs.webkitTextFillColor || '')) continue;
+          const fg = parseColorCss(cs.color); if (!fg || fg[3] === 0) continue;
+          const bg = fondoEfectivo(el, w); if (!bg) continue;
+          revisados++;
+          const fgc = fg.slice(0, 3).map((v, k) => fg[3] * v + (1 - fg[3]) * bg[k]);
+          const px = parseFloat(cs.fontSize), grande = px >= 24 || (px >= 18.66 && (+cs.fontWeight >= 700 || cs.fontWeight === 'bold'));
+          const ratio = ratioContraste(fgc, bg), minimo = grande ? 3 : 4.5;
+          if (ratio < minimo) {
+            const k = hexColor(fgc) + ' sobre ' + hexColor(bg);
+            const m = malos.get(k) || { n: 0, ratio, minimo, ej: (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40) };
+            m.n++; malos.set(k, m);
+          }
+        }
+        if (malos.size) [...malos.entries()].sort((a, b) => a[1].ratio - b[1].ratio).slice(0, 5).forEach(([k, m]) => aviso('Contraste', `texto ${k}: contraste ${m.ratio.toFixed(2).replace('.', ',')}:1 (mínimo ${String(m.minimo).replace('.', ',')}:1) en ${m.n} elemento(s), p. ej. «${m.ej}»`));
+        else if (revisados) pasa.push('Contraste de texto suficiente (WCAG AA)');
+        if (revisados) pasa.push(`Contraste medido en ${revisados} elemento(s) de texto; los que tienen fondo de imagen o degradado se omiten`);
+      } catch (_) { /* la revisión dinámica es opcional */ }
+      clearTimeout(tope); fin();
+    };
+    f.srcdoc = html.replace(/<script[\s\S]*?<\/script>/gi, '');
+    document.body.appendChild(f);
+  });
+}
+
+async function auditarHtml(html) {
+  const items = [], pasa = [];
+  revisionEstatica(html, items, pasa);
+  await revisionDinamica(html, items, pasa);
+  const orden = { aviso: 0, info: 1 };
+  items.sort((a, b) => orden[a.n] - orden[b.n]);
+  return { ts: Date.now(), items, pasa };
+}
 
 /* =====================================================================
    PARTE 2 · Estado y lógica de la interfaz
@@ -1873,7 +2061,7 @@ const AJ_DEF = () => ({
   proveedor: 'anthropic', modelos: { ...MODELO_DEF }, maxTokens: MAX_TOKENS_DEFECTO,
   stream: true, autoAmpliar: true, mostrarCodigo: false, cache: true,
   autor: { ...AUTOR_DEF }, precios: {}, tema: 'auto', anchoPanel: 0, extra: '',
-  enfoques: ENFOQUES.slice(), plantillaCustom: '', plantilla: 'base', recordar: { anthropic: false, openai: false, gemini: false }, almacen: false,
+  enfoques: ENFOQUES.slice(), plantillas: [], plantilla: 'base', topeUSD: 0, recordar: { anthropic: false, openai: false, gemini: false }, almacen: false,
 });
 function cargarAjustes() {
   const d = AJ_DEF();
@@ -1888,8 +2076,18 @@ function cargarAjustes() {
 }
 function guardarAjustes() { try { localStorage.setItem(CLAVE_AJ, JSON.stringify(S.aj)); } catch (_) { /* sin almacenamiento */ } }
 
+function migrarAjustes(aj) {
+  const ok = (p) => p && typeof p.nombre === 'string' && typeof p.html === 'string' && p.html.trim();
+  aj.plantillas = (Array.isArray(aj.plantillas) ? aj.plantillas : []).filter(ok).map((p) => ({ id: String(p.id || uid()), nombre: p.nombre.slice(0, 60), html: p.html }));
+  if (typeof aj.plantillaCustom === 'string' && aj.plantillaCustom.trim() && !aj.plantillas.length) aj.plantillas.push({ id: uid(), nombre: 'Personalizada', html: aj.plantillaCustom });
+  delete aj.plantillaCustom;
+  if (aj.plantilla === 'custom') aj.plantilla = aj.plantillas.length ? 'p:' + aj.plantillas[0].id : 'base';
+  aj.topeUSD = Math.max(0, +aj.topeUSD || 0);
+  return aj;
+}
+
 const S = {
-  aj: cargarAjustes(),
+  aj: migrarAjustes(cargarAjustes()),
   claves: { anthropic: '', openai: '', gemini: '' },
   remotos: { anthropic: [], openai: [], gemini: [] },
   modo: 'nueva', base: { nombre: '', html: '' },
@@ -1923,20 +2121,32 @@ const hayChat = () => !!(S.ses && S.ses.versions.length);
 const versionActual = () => (S.ses ? S.ses.versions.find((v) => v.n === S.vista) || null : null);
 const modeloActual = () => S.aj.modelos[S.aj.proveedor] || '';
 const sistema = () => construirSystemPrompt(S.aj.autor, S.aj.extra);
-function plantillaActual() {
-  const m = $('#selPlantilla').value;
-  if (m === 'ninguna') return '';
-  if (m === 'custom' && S.aj.plantillaCustom.trim()) return S.aj.plantillaCustom;
-  return htmlPlantilla(m, S.aj.autor);
-}
-/* ---------- Plantillas: selector, miniaturas y vista previa ---------- */
+/* ---------- Plantillas: selector, miniaturas, vista previa y plantillas propias ---------- */
 const PL = { sel: 'base' };
+const MAX_PLANTILLAS = 40, MAX_HTML_PLANTILLA = 400000;
+const esPropia = (id) => typeof id === 'string' && id.startsWith('p:');
+const propia = (id) => (esPropia(id) ? S.aj.plantillas.find((p) => 'p:' + p.id === id) || null : null);
+const nombrePlantilla = (id) => { const c = plantillaDeCatalogo(id), p = propia(id); return c ? c.nombre : p ? p.nombre : id === 'ninguna' ? 'Sin plantilla' : String(id); };
+function nombreUnico(base, excepto) {
+  const usados = new Set(PLANTILLAS.map((p) => p.nombre).concat(S.aj.plantillas.filter((p) => p.id !== excepto).map((p) => p.nombre)));
+  let n = base.slice(0, 60), i = 2;
+  while (usados.has(n)) n = `${base.slice(0, 54)} (${i++})`;
+  return n;
+}
+function htmlDeSeleccion(id) {
+  if (id === 'ninguna') return '';
+  const p = propia(id); if (p) return p.html;
+  return htmlPlantilla(id, S.aj.autor);
+}
+function plantillaActual() { return htmlDeSeleccion($('#selPlantilla').value); }
 function rellenarSelectorPlantillas() {
   const o = PLANTILLAS.map((p) => `<option value="${p.id}">${esc(p.nombre)}</option>`);
-  o.push('<option value="custom">Personalizada</option>', '<option value="ninguna">Sin plantilla (desde cero)</option>');
-  $('#selPlantilla').innerHTML = o.join('');
+  if (S.aj.plantillas.length) o.push('<optgroup label="Mis plantillas">' + S.aj.plantillas.map((p) => `<option value="p:${esc(p.id)}">${esc(p.nombre)}</option>`).join('') + '</optgroup>');
+  o.push('<option value="ninguna">Sin plantilla (desde cero)</option>');
+  const sel = $('#selPlantilla'); sel.innerHTML = o.join('');
   const v = S.aj.plantilla;
-  $('#selPlantilla').value = (v === 'custom' || v === 'ninguna' || plantillaDeCatalogo(v)) ? v : 'base';
+  sel.value = (v === 'ninguna' || plantillaDeCatalogo(v) || propia(v)) ? v : 'base';
+  S.aj.plantilla = sel.value;
 }
 /** Miniatura escalada de un HTML dentro de un contenedor .thumb (iframe sin scripts). */
 function pintarMiniatura(cont, html) {
@@ -1953,39 +2163,39 @@ function escalarMiniatura(cont) {
   if (f && f.tagName === 'IFRAME' && cont.clientWidth) f.style.transform = `scale(${cont.clientWidth / 1000})`;
 }
 const roMini = typeof ResizeObserver === 'function' ? new ResizeObserver((es) => es.forEach((e) => escalarMiniatura(e.target))) : null;
-function htmlDeSeleccion(id) {
-  if (id === 'ninguna') return '';
-  if (id === 'custom') return S.aj.plantillaCustom.trim() ? S.aj.plantillaCustom : htmlPlantilla('base', S.aj.autor);
-  return htmlPlantilla(id, S.aj.autor);
-}
 function pintarMiniPlantilla() {
   const id = $('#selPlantilla').value, c = $('#plMiniThumb');
   pintarMiniatura(c, htmlDeSeleccion(id));
   if (roMini) roMini.observe(c);
-  const p = plantillaDeCatalogo(id);
-  $('#plMiniDesc').textContent = p ? p.desc : id === 'custom' ? (S.aj.plantillaCustom.trim() ? 'Tu plantilla personalizada.' : 'Aún vacía: pulsa «Vista previa» para crearla.') : 'El modelo diseña la página sin una plantilla de partida.';
+  const cat = plantillaDeCatalogo(id);
+  $('#plMiniDesc').textContent = cat ? cat.desc : esPropia(id) ? `Tu plantilla «${nombrePlantilla(id)}».` : 'El modelo diseña la página sin una plantilla de partida.';
   $('#plMini').hidden = false;
 }
 function pintarTarjetasPlantilla() {
   const cont = $('#plCards'); cont.innerHTML = '';
-  const lista = PLANTILLAS.map((p) => ({ id: p.id, nombre: p.nombre, desc: p.desc }));
-  if (S.aj.plantillaCustom.trim()) lista.push({ id: 'custom', nombre: 'Personalizada', desc: 'La que has guardado tú.' });
+  const lista = PLANTILLAS.map((p) => ({ id: p.id, nombre: p.nombre, desc: p.desc, propia: false }))
+    .concat(S.aj.plantillas.map((p) => ({ id: 'p:' + p.id, nombre: p.nombre, desc: 'Plantilla propia, guardada en este navegador.', propia: true })));
   for (const p of lista) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'plcard'; b.setAttribute('role', 'option'); b.dataset.id = p.id;
     b.setAttribute('aria-selected', String(p.id === PL.sel));
-    b.innerHTML = `<div class="thumb"></div><b>${esc(p.nombre)}${$('#selPlantilla').value === p.id ? '<span class="etq">en uso</span>' : ''}</b><small>${esc(p.desc)}</small>`;
+    const etq = ($('#selPlantilla').value === p.id ? '<span class="etq">en uso</span>' : '') || (p.propia ? '<span class="etq">propia</span>' : '');
+    b.innerHTML = `<div class="thumb"></div><b>${esc(p.nombre)}${etq}</b><small>${esc(p.desc)}</small>`;
     cont.appendChild(b);
     const t = b.querySelector('.thumb'); pintarMiniatura(t, htmlDeSeleccion(p.id)); if (roMini) roMini.observe(t);
   }
 }
+function actualizarBotonesPlantilla() {
+  const pr = esPropia(PL.sel);
+  $('#btnPlantillaGuardar').hidden = !pr; $('#btnPlantillaBorrar').hidden = !pr;
+  $('#btnPlantillaExportar').hidden = !S.aj.plantillas.length;
+}
 function elegirEnGaleria(id) {
   PL.sel = id;
   $('#txtPlantilla').value = htmlDeSeleccion(id);
+  $('#plNombreIn').value = nombrePlantilla(id);
   $$('#plCards .plcard').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.id === id)));
-  const p = plantillaDeCatalogo(id);
-  $('#plNombre').textContent = p ? p.nombre : 'Personalizada';
-  mostrarTabPlantilla();
+  actualizarBotonesPlantilla(); mostrarTabPlantilla();
 }
 function anchoVistaPlantilla() { const r = document.querySelector('input[name=plAncho]:checked'); return r ? +r.value : 0; }
 function mostrarTabPlantilla() {
@@ -1997,6 +2207,83 @@ function mostrarTabPlantilla() {
     f.style.width = w ? w + 'px' : '100%'; f.style.maxWidth = '100%';
     f.srcdoc = htmlParaVista($('#txtPlantilla').value);
   }
+}
+/** Tras cambiar la lista de propias: refresca selector, miniatura y galería. */
+function refrescarPlantillas(mostrarId, usarId) {
+  if (usarId) S.aj.plantilla = usarId;
+  guardarAjustes(); rellenarSelectorPlantillas(); pintarMiniPlantilla(); actualizarEstimacion();
+  if ($('#dlgPlantilla').open) { pintarTarjetasPlantilla(); elegirEnGaleria(mostrarId || PL.sel); $$('#plCards .thumb').forEach(escalarMiniatura); }
+}
+function validarHtmlPlantilla(html) {
+  if (!html.trim()) return 'La plantilla está vacía.';
+  if (html.length > MAX_HTML_PLANTILLA) return 'La plantilla es demasiado grande (máximo 400 KB).';
+  return '';
+}
+function crearPropia(nombre, html) {
+  const p = { id: uid(), nombre: nombreUnico(nombre), html };
+  S.aj.plantillas.push(p);
+  return 'p:' + p.id;
+}
+function guardarNuevaPlantilla() {
+  const html = $('#txtPlantilla').value, err = validarHtmlPlantilla(html);
+  if (err) { toast(err, true); return; }
+  if (S.aj.plantillas.length >= MAX_PLANTILLAS) { toast(`Ya tienes ${MAX_PLANTILLAS} plantillas propias: elimina alguna.`, true); return; }
+  let base = $('#plNombreIn').value.trim().slice(0, 60) || nombrePlantilla(PL.sel) + ' (propia)';
+  if (!propia(PL.sel) && base === nombrePlantilla(PL.sel)) base += ' (propia)';
+  const id = crearPropia(base, html);
+  refrescarPlantillas(id, id); toast(`Plantilla «${nombrePlantilla(id)}» guardada y seleccionada.`);
+}
+function guardarCambiosPlantilla() {
+  const p = propia(PL.sel); if (!p) return;
+  const html = $('#txtPlantilla').value, err = validarHtmlPlantilla(html);
+  if (err) { toast(err, true); return; }
+  p.html = html; p.nombre = nombreUnico($('#plNombreIn').value.trim().slice(0, 60) || p.nombre, p.id);
+  refrescarPlantillas(PL.sel, null); toast(`Cambios guardados en «${p.nombre}».`);
+}
+function borrarPlantilla() {
+  const p = propia(PL.sel); if (!p) return;
+  if (!confirm(`¿Eliminar la plantilla «${p.nombre}»? No se puede deshacer.`)) return;
+  S.aj.plantillas = S.aj.plantillas.filter((x) => x.id !== p.id);
+  const eraActual = S.aj.plantilla === PL.sel;
+  PL.sel = 'base';
+  refrescarPlantillas('base', eraActual ? 'base' : null);
+  toast('Plantilla eliminada.');
+}
+function usarPlantillaElegida() {
+  let id = PL.sel; const t = $('#txtPlantilla').value;
+  if (t !== htmlDeSeleccion(id)) {     // si se ha editado el código, no se pierde
+    const err = validarHtmlPlantilla(t); if (err) { toast(err, true); return; }
+    const p = propia(id);
+    if (p) p.html = t;
+    else { if (S.aj.plantillas.length >= MAX_PLANTILLAS) { toast(`Ya tienes ${MAX_PLANTILLAS} plantillas propias: elimina alguna.`, true); return; } id = crearPropia(nombrePlantilla(id) + ' (editada)', t); }
+  }
+  S.aj.plantilla = id; guardarAjustes(); rellenarSelectorPlantillas(); pintarMiniPlantilla(); actualizarEstimacion();
+  $('#dlgPlantilla').close(); toast(`Plantilla «${nombrePlantilla(id)}» seleccionada.`);
+}
+function exportarPlantillas() {
+  if (!S.aj.plantillas.length) { toast('Aún no tienes plantillas propias.', true); return; }
+  const datos = { formato: 'genapp-plantillas', version: 1, exportado: new Date().toISOString(), plantillas: S.aj.plantillas.map(({ nombre, html }) => ({ nombre, html })) };
+  descargar('genapp_plantillas.json', JSON.stringify(datos, null, 2), 'application/json;charset=utf-8');
+  toast(`${datos.plantillas.length} plantilla(s) exportada(s).`);
+}
+async function importarPlantillas(fichero) {
+  let texto; try { texto = await leerFichero(fichero); } catch (_) { toast('No se ha podido leer el fichero.', true); return; }
+  let candidatas = [];
+  if (/\.json$/i.test(fichero.name) || texto.trim().startsWith('{')) {
+    let d; try { d = JSON.parse(texto); } catch (_) { toast('El fichero no es un JSON válido.', true); return; }
+    if (!d || d.formato !== 'genapp-plantillas' || !Array.isArray(d.plantillas)) { toast('Ese JSON no es una exportación de plantillas de GenApp.', true); return; }
+    candidatas = d.plantillas.filter((p) => p && typeof p.nombre === 'string' && typeof p.html === 'string');
+  } else {
+    candidatas = [{ nombre: fichero.name.replace(/\.[^.]+$/, ''), html: texto }];
+  }
+  let n = 0, omitidas = 0, ultimo = null;
+  for (const p of candidatas) {
+    if (validarHtmlPlantilla(p.html) || S.aj.plantillas.length >= MAX_PLANTILLAS) { omitidas++; continue; }
+    ultimo = crearPropia(p.nombre.trim() || 'Importada', p.html); n++;
+  }
+  if (!n) { toast('No se ha importado ninguna plantilla válida.', true); return; }
+  refrescarPlantillas(ultimo, null);
+  toast(`${n} plantilla(s) importada(s)` + (omitidas ? `; ${omitidas} omitida(s) por vacías, grandes o por superar el máximo.` : '.'), !!omitidas);
 }
 function nuevaSesion() {
   return { id: uid(), nombre: '', creada: Date.now(), actualizada: Date.now(), modo: 'nueva', descripcion: '', nombreFichero: '',
@@ -2034,6 +2321,25 @@ function textoUso(uso, coste) {
   return p.join(' · ') + (coste != null ? ` · ≈ ${fmtUSD(coste)}` : '');
 }
 
+/* ---------- Tope de gasto por sesión ---------- */
+const gastoSesion = (ses) => (ses && ses.consumo ? ses.consumo.reduce((t, c) => t + (c.coste || 0), 0) : 0);
+/** Tokens de salida que se estiman para la próxima petición: lo que ocupa el HTML de partida (o 6.000 si se crea de cero). */
+const salidaEstimada = (tokensHtml) => Math.min(S.aj.maxTokens, Math.max(1500, tokensHtml || 6000));
+/** Devuelve true si se puede seguir. Pide confirmación si el gasto de la sesión + la estimación supera el tope. */
+function comprobarTope(entTokens, nLlamadas, salidaTokens, ses) {
+  const tope = +S.aj.topeUSD || 0; if (tope <= 0) return true;
+  const pr = precioDe(S.aj.precios, modeloActual());
+  if (!pr) {
+    if (!S.avisoTope) { S.avisoTope = true; toast('Hay un tope de gasto, pero este modelo no tiene tarifa: no puedo estimar el coste (Ajustes → Tarifas).', true); }
+    return true;
+  }
+  const gastado = gastoSesion(ses || S.ses);
+  const est = nLlamadas * (entTokens * (pr.entrada || 0) + salidaTokens * (pr.salida || 0)) / 1e6;
+  if (gastado + est <= tope) return true;
+  const cab = gastado >= tope ? `Ya has alcanzado el tope de gasto de esta sesión (${fmtUSD(tope)}).` : `Esta petición podría superar el tope de gasto de la sesión (${fmtUSD(tope)}).`;
+  return confirm(`${cab}\n\nGastado hasta ahora: ${fmtUSD(gastado)}\nEstimación de esta petición: ≈ ${fmtUSD(est)} (${nLlamadas > 1 ? nLlamadas + ' llamadas, ' : ''}salida estimada de ${fmtN(salidaTokens)} tokens por llamada)\n\n¿Continuar de todos modos?`);
+}
+
 /* ---------- Estimación previa ---------- */
 function mensajesParaEstimar() {
   if (hayChat()) {
@@ -2062,7 +2368,10 @@ function actualizarEstimacion() {
 function pintarChips() {
   $('#chipModeloTxt').innerHTML = `${esc(PROV[S.aj.proveedor].nombre)} · <span class="t2">${esc(modeloActual() || '—')}</span>`;
   const r = resumenConsumo();
-  $('#chipCosteTxt').textContent = r.llamadas ? `${fmtN(totalTokens(r.total))} tokens` + (r.conTarifa ? ` · ≈ ${fmtUSD(r.coste)}` : '') : '0 tokens';
+  const tope = +S.aj.topeUSD || 0, chip = $('#chipCoste');
+  $('#chipCosteTxt').textContent = r.llamadas ? `${fmtN(totalTokens(r.total))} tokens` + (r.conTarifa ? ` · ≈ ${fmtUSD(r.coste)}` : '') + (tope > 0 ? ` / tope ${fmtUSD(tope)}` : '') : '0 tokens' + (tope > 0 ? ` / tope ${fmtUSD(tope)}` : '');
+  chip.classList.toggle('err', tope > 0 && r.coste >= tope); chip.classList.toggle('warn', tope > 0 && r.coste < tope && r.coste >= 0.8 * tope);
+  chip.title = tope > 0 ? `Ver el consumo de la sesión · tope ${fmtUSD(tope)}` : 'Ver el consumo de la sesión';
 }
 function poblarModelos() {
   const prov = S.aj.proveedor, sel = $('#selModelo'), actual = S.aj.modelos[prov];
@@ -2087,7 +2396,7 @@ function pintarProveedor() {
 function pintarAjustesEnPanel() {
   $('#maxTokens').value = S.aj.maxTokens; $('#optStream').checked = S.aj.stream; $('#optAmpliar').checked = S.aj.autoAmpliar;
   $('#optMostrarCodigo').checked = S.aj.mostrarCodigo; $('#optCache').checked = S.aj.cache; $('#extraInstr').value = S.aj.extra;
-  $('#enfoques').value = S.aj.enfoques.join('\n'); $('#optAlmacen').checked = S.aj.almacen;
+  $('#enfoques').value = S.aj.enfoques.join('\n'); $('#optAlmacen').checked = S.aj.almacen; $('#topeUSD').value = S.aj.topeUSD || '';
   pintarProveedor();
 }
 function aplicarTema() {
@@ -2246,7 +2555,7 @@ function renderDiff() {
 }
 function renderEstado() {
   const cont = $('#estado'), v = versionActual();
-  if (!v) { cont.innerHTML = `<span class="gris">${S.ses && S.ses.variantes.length ? 'Variantes generadas: compáralas en la pestaña «Variantes».' : 'Sin versiones todavía.'}</span>`; return; }
+  if (!v) { pintarBadgeRevision(); cont.innerHTML = `<span class="gris">${S.ses && S.ses.variantes.length ? 'Variantes generadas: compáralas en la pestaña «Variantes».' : 'Sin versiones todavía.'}</span>`; return; }
   const ne = v.problemas.filter((p) => p.n === 'error').length, na = v.problemas.length - ne;
   let h = '';
   if (!v.problemas.length) h += '<span class="chip ok">✓ HTML sin problemas</span>';
@@ -2254,6 +2563,40 @@ function renderEstado() {
   h += `<span class="sep"></span><span>v${v.n} · ${esc(v.modelo)} · ${horaTxt(v.ts)}</span>`;
   if (v.modelo !== 'edición manual') h += `<span class="sep"></span><span class="gris">${esc(textoUso(v.uso, v.coste))}</span>`;
   cont.innerHTML = h;
+  pintarBadgeRevision();
+  if (!v.revision && !S.ejecutando) revisarVersion(v);
+}
+/* ---------- Revisión previa a la entrega ---------- */
+const revisando = new WeakSet();
+function revisarVersion(v, forzar) {
+  if (!v) return Promise.resolve(null);
+  if (v.revision && !forzar) return Promise.resolve(v.revision);
+  if (revisando.has(v)) return Promise.resolve(null);
+  revisando.add(v);
+  return auditarHtml(v.html).then((r) => { v.revision = r; return r; }).catch(() => null).finally(() => { revisando.delete(v); pintarBadgeRevision(); });
+}
+function pintarBadgeRevision() {
+  const v = versionActual(), b = $('#badgeRev'); if (!b) return;
+  const n = v && v.revision ? v.revision.items.filter((i) => i.n === 'aviso').length : 0;
+  b.hidden = !n; b.textContent = n; $('#btnRevisar').disabled = !v;
+}
+function pintarRevision(v) {
+  const r = v.revision, av = r.items.filter((i) => i.n === 'aviso'), inf = r.items.filter((i) => i.n === 'info');
+  const li = (i) => `<li class="${i.n}"><span class="rev-cat">${esc(i.cat)}</span><span>${esc(i.t)}</span></li>`;
+  $('#revCuerpo').innerHTML = `
+    <div class="rev-resumen"><span class="chip ${av.length ? 'warn' : 'ok'}">${av.length ? av.length + ' aviso(s)' : '✓ Sin avisos'}</span>${inf.length ? `<span class="chip">${inf.length} sugerencia(s)</span>` : ''}<span class="hint">v${v.n} · ${esc(v.modelo)} · revisada a las ${horaTxt(r.ts)}</span></div>
+    ${r.items.length ? `<ul class="rev-lista">${r.items.map(li).join('')}</ul>` : '<p class="hint" style="margin:0">No se ha encontrado nada que corregir.</p>'}
+    ${r.pasa.length ? `<details><summary class="hint" style="cursor:pointer">Comprobaciones superadas (${r.pasa.length})</summary><ul class="rev-pasa">${r.pasa.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}
+    <p class="hint" style="margin:0">La revisión es orientativa: maqueta la app a 390 px sin ejecutar su JavaScript, de modo que no ve lo que la app pinte después. El contraste se mide en el tema del navegador actual.</p>`;
+  $('#btnRevCorregir').disabled = !av.length || S.ejecutando || !hayChat();
+}
+async function abrirRevision(forzar) {
+  const v = versionActual(); if (!v) return;
+  $('#revCuerpo').innerHTML = '<p class="hint" style="margin:0">Revisando…</p>'; $('#btnRevCorregir').disabled = true;
+  if (!$('#dlgRevision').open) $('#dlgRevision').showModal();
+  const r = await revisarVersion(v, forzar);
+  if (!r) { $('#revCuerpo').innerHTML = '<p class="hint" style="margin:0">No se ha podido completar la revisión.</p>'; return; }
+  pintarRevision(v); pintarBadgeRevision();
 }
 function renderConsola() {
   const out = $('#consolaOut'), errs = S.consola.filter((c) => c.n === 'error' || c.n === 'warn').length;
@@ -2396,7 +2739,6 @@ function validarEntrada() {
   const d = $('#descripcion').value.trim();
   if (!d) { $('#descripcion').focus(); return S.modo === 'modificar' ? 'Describe el cambio que quieres aplicar.' : 'Describe la app que quieres crear.'; }
   if (S.modo === 'modificar' && !S.base.html) return 'Carga o pega el HTML de partida.';
-  if (S.modo === 'nueva' && $('#selPlantilla').value === 'custom' && !S.aj.plantillaCustom.trim()) return 'La plantilla personalizada está vacía: edítala o elige otra.';
   return '';
 }
 function msgSetup(t) { const e = $('#msgSetup'); e.hidden = !t; e.textContent = t || ''; }
@@ -2408,13 +2750,15 @@ async function generar() {
   msgSetup('');
   const modo = S.modo, desc = $('#descripcion').value.trim();
   const ses = S.ses && !S.ses.versions.length ? S.ses : nuevaSesion();
+  const mod = modo === 'modificar';
+  const peticion = construirPeticion(desc, mod ? S.base.html : '', mod ? '' : plantillaActual());
+  if (!comprobarTope(estTokens(sistema() + peticion), modo === 'variantes' ? +$('#nVar').value : 1, salidaEstimada(mod ? estTokens(S.base.html) : 0), ses)) return;
   S.ses = ses;
   ses.modo = modo; ses.descripcion = desc; ses.proveedor = S.aj.proveedor; ses.modelo = modeloActual();
   ses.nombreFichero = nombreHtml($('#nombreFichero').value || slug(desc));
   if (!ses.nombre) ses.nombre = desc.length > 48 ? desc.slice(0, 48).trim() + '…' : desc;
   if (modo === 'variantes') return generarVariantes(desc, +$('#nVar').value);
-  const mod = modo === 'modificar';
-  ses.messages = [{ role: 'user', content: construirPeticion(desc, mod ? S.base.html : '', mod ? '' : plantillaActual()) }];
+  ses.messages = [{ role: 'user', content: peticion }];
   arrancar(`Generando con ${modeloActual()}`, 1);
   if (S.aj.mostrarCodigo) cambiarTab('codigo');
   try {
@@ -2445,6 +2789,7 @@ async function enviarCambio(forzado) {
   if (texto.startsWith('/')) { area.value = ''; return comando(texto); }
   try { comprobarClave(); } catch (e) { toast(e.message, true); return; }
   const ses = S.ses, padre = ses.cabeza;
+  if (!comprobarTope(estTokens(sistema() + ses.messages.map((m) => m.content).join('\n') + texto), 1, salidaEstimada(estTokens((versionActual() || {}).html || '')), ses)) return;
   if (S.editando) salirEdicion();
   ses.messages.push({ role: 'user', content: `Aplica este cambio y devuelve el HTML completo de nuevo: ${texto}` });
   ses.hilo.push({ t: 'u', texto }); area.value = ''; autoAlto(area); renderHilo();
@@ -2496,6 +2841,7 @@ async function reintentarVariante(i) {
   if (S.ejecutando) return;
   const ses = S.ses, v = ses.variantes[i];
   try { comprobarClave(); } catch (e) { toast(e.message, true); return; }
+  if (!comprobarTope(estTokens(sistema() + v.msg), 1, salidaEstimada(0), ses)) return;
   arrancar(`Variante ${v.i} con ${modeloActual()}`, 1);
   v.estado = 'generando'; renderVariantes();
   try {
@@ -2773,11 +3119,12 @@ function ligar() {
   $$('input[name=modo]').forEach((r) => r.addEventListener('change', () => { S.modo = r.value; pintarModo(); }));
   $('#descripcion').addEventListener('input', (e) => { $('#descCuenta').textContent = `${fmtN(e.target.value.length)} caracteres`; actualizarEstimacion(); if (S.tab === 'peticion') renderPeticion(); });
   $('#nVar').addEventListener('change', actualizarEstimacion);
-  $('#selPlantilla').addEventListener('change', () => {
-    const v = $('#selPlantilla').value; S.aj.plantilla = v; guardarAjustes();
-    if (v === 'custom' && !S.aj.plantillaCustom.trim()) abrirPlantilla(); else pintarMiniPlantilla();
-    actualizarEstimacion();
+  $('#topeUSD').addEventListener('change', () => {
+    const n = parseFloat(String($('#topeUSD').value).replace(',', '.'));
+    S.aj.topeUSD = Number.isFinite(n) && n > 0 ? n : 0; $('#topeUSD').value = S.aj.topeUSD || ''; S.avisoTope = false;
+    guardarAjustes(); pintarChips(); toast(S.aj.topeUSD ? `Tope de gasto: ${fmtUSD(S.aj.topeUSD)} por sesión.` : 'Sin tope de gasto.');
   });
+  $('#selPlantilla').addEventListener('change', () => { S.aj.plantilla = $('#selPlantilla').value; guardarAjustes(); pintarMiniPlantilla(); actualizarEstimacion(); });
   $('#btnPlantilla').addEventListener('click', abrirPlantilla);
   $('#btnDescFichero').addEventListener('click', () => { $('#fileTexto').value = ''; $('#fileTexto').click(); });
   $('#fileTexto').addEventListener('change', (e) => { if (e.target.files[0]) manejarFichero(e.target.files[0]); });
@@ -2851,6 +3198,14 @@ function ligar() {
   $('#btnEnfoque').addEventListener('click', (e) => { const on = $('#app').classList.toggle('enfoque'); e.currentTarget.setAttribute('aria-pressed', String(on)); });
   $$('input[name=disp]').forEach((r) => r.addEventListener('change', () => { S.disp = r.value; aplicarDispositivo(); }));
   $('#btnRecargar').addEventListener('click', () => refrescarVista(true));
+  $('#btnRevisar').addEventListener('click', () => abrirRevision(false));
+  $('#btnRevVolver').addEventListener('click', () => abrirRevision(true));
+  $('#btnRevCorregir').addEventListener('click', () => {
+    const v = versionActual(); if (!v || !v.revision) return;
+    const lista = v.revision.items.filter((i) => i.n === 'aviso').map((i) => `- [${i.cat}] ${i.t}`).join('\n');
+    const a = $('#peticionChat'); a.value = `Corrige estos problemas detectados en la revisión previa, sin cambiar lo que ya funciona ni el diseño general:\n${lista}`;
+    $('#dlgRevision').close(); autoAlto(a); actualizarEstimacion(); vistaMovil('peticion'); a.focus(); toast('Revisa el texto y pulsa Enviar.');
+  });
   $('#btnPantalla').addEventListener('click', pantallaCompleta);
   $('#btnAbrirTab').addEventListener('click', abrirEnPestana);
   $('#btnVacioSesiones').addEventListener('click', abrirSesiones);
@@ -2923,24 +3278,15 @@ function ligar() {
 
   /* Plantilla */
   $('#btnPlantillaFichero').addEventListener('click', () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.html,.htm'; i.onchange = async () => { if (i.files[0]) { $('#txtPlantilla').value = await leerFichero(i.files[0]); mostrarTabPlantilla(); } }; i.click(); });
-  $('#btnPlantillaReset').addEventListener('click', () => { $('#txtPlantilla').value = htmlDeSeleccion(plantillaDeCatalogo(PL.sel) ? PL.sel : 'base'); mostrarTabPlantilla(); });
-  $('#btnPlantillaGuardar').addEventListener('click', () => {
-    const t = $('#txtPlantilla').value; if (!t.trim()) { toast('La plantilla está vacía.', true); return; }
-    S.aj.plantillaCustom = t; S.aj.plantilla = 'custom'; guardarAjustes(); $('#selPlantilla').value = 'custom';
-    $('#dlgPlantilla').close(); pintarMiniPlantilla(); actualizarEstimacion(); toast('Plantilla personalizada guardada y seleccionada.');
-  });
-  $('#btnPlantillaUsar').addEventListener('click', () => {
-    const t = $('#txtPlantilla').value, p = plantillaDeCatalogo(PL.sel);
-    if (p && t !== htmlDeSeleccion(PL.sel)) { S.aj.plantillaCustom = t; PL.sel = 'custom'; }   // si la ha editado, se conserva como personalizada
-    else if (PL.sel === 'custom') S.aj.plantillaCustom = t;
-    if (PL.sel === 'custom' && !S.aj.plantillaCustom.trim()) { toast('La plantilla está vacía.', true); return; }
-    S.aj.plantilla = PL.sel; guardarAjustes(); $('#selPlantilla').value = PL.sel;
-    $('#dlgPlantilla').close(); pintarMiniPlantilla(); actualizarEstimacion();
-    toast('Plantilla «' + (plantillaDeCatalogo(PL.sel)?.nombre || 'Personalizada') + '» seleccionada.');
-  });
+  $('#btnPlantillaReset').addEventListener('click', () => { $('#txtPlantilla').value = htmlDeSeleccion(PL.sel); $('#plNombreIn').value = nombrePlantilla(PL.sel); mostrarTabPlantilla(); });
+  $('#btnPlantillaGuardar').addEventListener('click', guardarCambiosPlantilla);
+  $('#btnPlantillaNueva').addEventListener('click', guardarNuevaPlantilla);
+  $('#btnPlantillaBorrar').addEventListener('click', borrarPlantilla);
+  $('#btnPlantillaUsar').addEventListener('click', usarPlantillaElegida);
+  $('#btnPlantillaExportar').addEventListener('click', exportarPlantillas);
+  $('#btnPlantillaImportar').addEventListener('click', () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,.html,.htm,application/json,text/html'; i.onchange = () => { if (i.files[0]) importarPlantillas(i.files[0]); }; i.click(); });
   $('#plCards').addEventListener('click', (e) => { const b = e.target.closest('.plcard'); if (b) elegirEnGaleria(b.dataset.id); });
   $$('input[name=plTab], input[name=plAncho]').forEach((r) => r.addEventListener('change', mostrarTabPlantilla));
-  $('#txtPlantilla').addEventListener('input', () => { const p = plantillaDeCatalogo(PL.sel); if (p) $('#plNombre').textContent = p.nombre + ' (editada)'; });
 
   /* Ajustes */
   $('#ajTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-aj]'); if (b) ajTab(b.dataset.aj); });
