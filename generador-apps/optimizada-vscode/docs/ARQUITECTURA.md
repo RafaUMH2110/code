@@ -85,7 +85,8 @@ resumen_gasto()
 | `ProveedorOpenAI` | Responses API; filtra el catálogo de modelos a los de texto |
 | `Resultado` | Texto + tokens (entrada, salida, caché) + `truncado`, igual para ambas plataformas |
 | `Entorno` | Agrupa configuración, proveedor, modelo, límites y contador |
-| `Contador` | Acumula el gasto de la sesión y calcula el coste si hay precios |
+| `Uso` / `Contador` | Tokens acumulados de la sesión, desglosados por modelo (el modelo puede cambiar con `/modelo`) |
+| `precios_de()` / `coste_usd()` | Tarifa de un modelo (configuración → `PRECIOS_POR_DEFECTO`, con tolerancia a sufijos de versión) y coste aproximado |
 | `ServidorPreview` | Servidor local con recarga automática, en un hilo |
 | `ErrorProveedor` | Error de API ya traducido a lenguaje llano |
 
@@ -108,9 +109,19 @@ conversación guardada con una se puede retomar con la otra.
 **La recarga se inyecta al servir, no en el fichero.** Es la decisión que permite
 tener previsualización en vivo sin contaminar el HTML que se publica.
 
-**No se inventan precios.** Las tarifas cambian y codificarlas daría cifras
-falsas; se muestran siempre los tokens y el coste solo si el usuario rellena
-`precios` en la configuración.
+**Tarifas incluidas, pero declaradas aproximadas.** `PRECIOS_POR_DEFECTO` recoge las
+tarifas estándar de los modelos de la lista (con la fecha de consulta en el comentario)
+y `precios` en la configuración tiene prioridad, de modo que corregirlas no exige tocar
+el código. El resumen avisa de que es una estimación y de los modelos sin tarifa; no se
+inventa ningún coste para ellos.
+
+**El HTML no se vuelca a la terminal.** Se sigue recibiendo en streaming (evita
+timeouts en respuestas largas y permite contar progreso), pero solo se muestra un
+`Spinner` con el nº de caracteres. `Proveedor.mostrar_html` (`--mostrar-html` o
+`mostrar_html` en la configuración) restaura la salida en directo.
+
+**Cada token se cuenta una vez.** En OpenAI `input_tokens` incluye los tokens servidos
+desde caché; `_a_resultado` los resta para que no se tarifen dos veces.
 
 **La lista de modelos es una ayuda, no una restricción.** `--model` acepta
 cualquier identificador, y `--list-models --remote` consulta la lista real de la

@@ -49,6 +49,7 @@ Autor del script: Rafael Puerto · r.puerto@umh.es
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
 import json
 import os
@@ -118,6 +119,28 @@ MODELOS_CURADOS: dict[str, list[tuple[str, str]]] = {
     ],
 }
 
+# Tarifas aproximadas en USD por millón de tokens (tarifa estándar, sin Batch ni modo rápido),
+# tomadas de las páginas de precios oficiales de Anthropic y OpenAI el 19-12-2026. Solo sirven
+# para estimar el gasto: cambian con frecuencia, así que se pueden sobrescribir en
+# generar_app.config.json → "precios". Claves: entrada, salida, cache_lectura y (opcional)
+# cache_escritura (por defecto, 1,25 × entrada).
+PRECIOS_POR_DEFECTO: dict[str, dict[str, float]] = {
+    # Anthropic (Haiku 5.5: tarifa para prompts de hasta 100.000 tokens)
+    "claude-fable-5-1": {"entrada": 10.0, "salida": 50.0, "cache_lectura": 0.25, "cache_escritura": 12.5},
+    "claude-opus-5-5": {"entrada": 4.0, "salida": 20.0, "cache_lectura": 0.20, "cache_escritura": 5.0},
+    "claude-sonnet-5-5": {"entrada": 2.0, "salida": 10.0, "cache_lectura": 0.10, "cache_escritura": 2.5},
+    "claude-sonnet-5": {"entrada": 2.0, "salida": 10.0, "cache_lectura": 0.20, "cache_escritura": 2.5},
+    "claude-haiku-5-5": {"entrada": 0.10, "salida": 0.50, "cache_lectura": 0.01, "cache_escritura": 0.125},
+    # OpenAI (prompts de hasta 272.000 tokens)
+    "gpt-6.2-astra": {"entrada": 8.0, "salida": 40.0, "cache_lectura": 0.40},
+    "gpt-6-astra": {"entrada": 10.0, "salida": 50.0, "cache_lectura": 1.0},
+    "gpt-6.2-sol": {"entrada": 2.0, "salida": 10.0, "cache_lectura": 0.10},
+    "gpt-6.1-sol": {"entrada": 2.0, "salida": 10.0, "cache_lectura": 0.10},
+    "gpt-6-sol": {"entrada": 2.0, "salida": 10.0, "cache_lectura": 0.10},
+    "gpt-6.1-terra": {"entrada": 1.0, "salida": 5.0, "cache_lectura": 0.05},
+    "gpt-6-luna": {"entrada": 0.10, "salida": 0.50, "cache_lectura": 0.01},
+}
+
 API_KEY_ENV = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 PROVEEDORES = tuple(API_KEY_ENV)
 
@@ -141,8 +164,11 @@ class Config:
     max_tokens: int = MAX_TOKENS_POR_DEFECTO
     autor: dict[str, str] = field(default_factory=lambda: dict(AUTOR_POR_DEFECTO))
     # Opcional: {"claude-sonnet-5": {"entrada": 3.0, "salida": 15.0}} en USD por millón de tokens.
-    # Si el modelo usado está aquí, se muestra además el coste estimado de cada llamada.
+    # Lo que pongas aquí tiene prioridad sobre PRECIOS_POR_DEFECTO (tarifas de otros modelos o
+    # tarifas nuevas). Ver `precios_de()`.
     precios: dict[str, dict[str, float]] = field(default_factory=dict)
+    # Si es True, se muestra en la terminal el HTML a medida que se genera (por defecto no).
+    mostrar_html: bool = False
     puerto_preview: int = 8000
     color: bool = True
 
@@ -160,6 +186,7 @@ class Config:
             cfg.max_tokens = int(datos.get("max_tokens", cfg.max_tokens))
             cfg.autor.update(datos.get("autor", {}))
             cfg.precios = datos.get("precios", cfg.precios)
+            cfg.mostrar_html = bool(datos.get("mostrar_html", cfg.mostrar_html))
             cfg.puerto_preview = int(datos.get("puerto_preview", cfg.puerto_preview))
             cfg.color = bool(datos.get("color", cfg.color))
         # Las variables de entorno (.env) tienen prioridad sobre el fichero de configuración
@@ -281,7 +308,7 @@ def elegir(texto: str, opciones: Sequence[tuple[str, str]], defecto: str | None 
 
 
 class Spinner:
-    """Indicador de actividad para las llamadas sin streaming."""
+    """Indicador de actividad mientras el modelo trabaja. `texto` puede cambiarse sobre la marcha."""
 
     def __init__(self, texto: str = "Generando") -> None:
         self.texto = texto
@@ -299,14 +326,14 @@ class Spinner:
             if self._parar.is_set():
                 break
             marco = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[i % 10]
-            print(f"\r{C.AZUL}{marco}{C.FIN} {self.texto}...", end="", flush=True)
+            print(f"\r{C.AZUL}{marco}{C.FIN} {self.texto}...\033[K", end="", flush=True)
             time.sleep(0.1)
 
     def __exit__(self, *_exc: Any) -> None:
         self._parar.set()
         if self._hilo:
             self._hilo.join(timeout=0.5)
-            print("\r" + " " * (len(self.texto) + 12) + "\r", end="")
+            print("\r\033[K", end="", flush=True)
 
 
 # ===========================================================================
@@ -374,10 +401,23 @@ class Proveedor:
     """Interfaz común a Anthropic y OpenAI."""
 
     nombre = ""
+    # Si es False (por defecto), el HTML generado no se escribe en la terminal: solo se ve un
+    # indicador de progreso. Lo activa --mostrar-html (o "mostrar_html" en la configuración).
+    mostrar_html = False
 
     def __init__(self, system_prompt: str) -> None:
         self.system_prompt = system_prompt
         self.client = self._crear_cliente()
+
+    def _progreso(self, modelo: str) -> Any:
+        """Indicador para las llamadas con streaming cuando no se muestra el HTML."""
+        if self.mostrar_html:  # el texto se imprime en directo: un spinner lo pisaría
+            return contextlib.nullcontext()
+        return Spinner(f"Generando con {modelo}")
+
+    @staticmethod
+    def _avanzar(spinner: "Spinner", modelo: str, caracteres: int) -> None:
+        spinner.texto = f"Generando con {modelo} · {caracteres:,} caracteres".replace(",", ".")
 
     def _crear_cliente(self) -> Any:
         raise NotImplementedError
@@ -431,12 +471,18 @@ class ProveedorAnthropic(Proveedor):
         )
         if stream:
             partes: list[str] = []
-            with self.client.messages.stream(**comunes) as s:
+            total = 0
+            with self._progreso(modelo) as spinner, self.client.messages.stream(**comunes) as s:
                 for trozo in s.text_stream:
-                    print(trozo, end="", flush=True)
+                    if self.mostrar_html:
+                        print(trozo, end="", flush=True)
+                    else:
+                        total += len(trozo)
+                        self._avanzar(spinner, modelo, total)
                     partes.append(trozo)
                 final = s.get_final_message()
-            print()
+            if self.mostrar_html:
+                print()
             return self._a_resultado("".join(partes), final)
         with Spinner(f"Generando con {modelo}"):
             respuesta = self.client.messages.create(**comunes)
@@ -496,16 +542,23 @@ class ProveedorOpenAI(Proveedor):
         if stream:
             partes: list[str] = []
             final = None
-            for evento in self._crear(modelo, mensajes, max_tokens, stream=True):
-                tipo = getattr(evento, "type", "")
-                if tipo == "response.output_text.delta":
-                    print(evento.delta, end="", flush=True)
-                    partes.append(evento.delta)
-                elif tipo in ("response.completed", "response.incomplete", "response.failed"):
-                    final = getattr(evento, "response", None)
-                elif tipo == "error":
-                    raise ErrorProveedor(getattr(evento, "message", "error de streaming"))
-            print()
+            total = 0
+            with self._progreso(modelo) as spinner:
+                for evento in self._crear(modelo, mensajes, max_tokens, stream=True):
+                    tipo = getattr(evento, "type", "")
+                    if tipo == "response.output_text.delta":
+                        if self.mostrar_html:
+                            print(evento.delta, end="", flush=True)
+                        else:
+                            total += len(evento.delta)
+                            self._avanzar(spinner, modelo, total)
+                        partes.append(evento.delta)
+                    elif tipo in ("response.completed", "response.incomplete", "response.failed"):
+                        final = getattr(evento, "response", None)
+                    elif tipo == "error":
+                        raise ErrorProveedor(getattr(evento, "message", "error de streaming"))
+            if self.mostrar_html:
+                print()
             return self._a_resultado("".join(partes), final)
         with Spinner(f"Generando con {modelo}"):
             respuesta = self._crear(modelo, mensajes, max_tokens, stream=False)
@@ -515,11 +568,14 @@ class ProveedorOpenAI(Proveedor):
     def _a_resultado(texto: str, respuesta: Any) -> Resultado:
         uso = getattr(respuesta, "usage", None)
         detalles = getattr(respuesta, "incomplete_details", None)
+        # En OpenAI `input_tokens` ya incluye los tokens servidos desde caché: se restan para
+        # que cada token se cuente (y se tarife) una sola vez.
+        cacheados = getattr(getattr(uso, "input_tokens_details", None), "cached_tokens", 0) or 0
         return Resultado(
             texto=texto,
-            tokens_entrada=getattr(uso, "input_tokens", 0) or 0,
+            tokens_entrada=max((getattr(uso, "input_tokens", 0) or 0) - cacheados, 0),
             tokens_salida=getattr(uso, "output_tokens", 0) or 0,
-            cache_lectura=getattr(getattr(uso, "input_tokens_details", None), "cached_tokens", 0) or 0,
+            cache_lectura=cacheados,
             truncado=getattr(detalles, "reason", None) == "max_output_tokens"
             or getattr(respuesta, "status", None) == "incomplete",
         )
@@ -532,11 +588,13 @@ class ProveedorOpenAI(Proveedor):
         return [(m, "") for m in sorted(utiles)]
 
 
-def crear_proveedor(nombre: str, system_prompt: str) -> Proveedor:
+def crear_proveedor(nombre: str, system_prompt: str, mostrar_html: bool = False) -> Proveedor:
     clases = {"anthropic": ProveedorAnthropic, "openai": ProveedorOpenAI}
     if nombre not in clases:
         raise ErrorProveedor(f"Proveedor desconocido: {nombre}")
-    return clases[nombre](system_prompt)
+    proveedor = clases[nombre](system_prompt)
+    proveedor.mostrar_html = mostrar_html
+    return proveedor
 
 
 # ===========================================================================
@@ -759,9 +817,37 @@ def mostrar_diff(antes: str, despues: str, nombre: str, max_lineas: int = 40) ->
 # Contabilidad de tokens y coste
 # ===========================================================================
 
+def precios_de(cfg: Config, modelo: str) -> dict[str, float] | None:
+    """Tarifa (USD por millón de tokens) de un modelo, o None si no se conoce.
+
+    Prioridad: `precios` de generar_app.config.json, luego PRECIOS_POR_DEFECTO. Se acepta el
+    id exacto o, si el modelo lleva sufijo de versión (p. ej. «claude-sonnet-5-5-20261101»),
+    el id conocido más largo que sea prefijo suyo."""
+    for tabla in (cfg.precios, PRECIOS_POR_DEFECTO):
+        if modelo in tabla:
+            return tabla[modelo]
+        candidatos = [k for k in tabla if modelo.startswith(k + "-")]
+        if candidatos:
+            return tabla[max(candidatos, key=len)]
+    return None
+
+
+def coste_usd(uso: "Uso", precios: dict[str, float]) -> float:
+    """Coste aproximado de un consumo según una tarifa por millón de tokens."""
+    entrada = precios.get("entrada", 0.0)
+    escritura = precios.get("cache_escritura", entrada * 1.25)
+    lectura = precios.get("cache_lectura", entrada * 0.1)
+    return (
+        uso.entrada * entrada
+        + uso.cache_escritura * escritura
+        + uso.cache_lectura * lectura
+        + uso.salida * precios.get("salida", 0.0)
+    ) / 1_000_000
+
+
 @dataclass
-class Contador:
-    """Acumula el gasto de la sesión para poder informar al final."""
+class Uso:
+    """Tokens consumidos con un modelo concreto."""
 
     llamadas: int = 0
     entrada: int = 0
@@ -769,36 +855,75 @@ class Contador:
     cache_lectura: int = 0
     cache_escritura: int = 0
 
-    def sumar(self, r: Resultado) -> None:
-        self.llamadas += 1
-        self.entrada += r.tokens_entrada
-        self.salida += r.tokens_salida
-        self.cache_lectura += r.cache_lectura
-        self.cache_escritura += r.cache_escritura
+    @classmethod
+    def de(cls, r: Resultado) -> "Uso":
+        return cls(1, r.tokens_entrada, r.tokens_salida, r.cache_lectura, r.cache_escritura)
 
-    def coste(self, precios: dict[str, float] | None) -> float | None:
-        if not precios:
-            return None
-        entrada = (self.entrada + self.cache_escritura) * precios.get("entrada", 0.0)
-        cache = self.cache_lectura * precios.get("cache_lectura", precios.get("entrada", 0.0) * 0.1)
-        salida = self.salida * precios.get("salida", 0.0)
-        return (entrada + cache + salida) / 1_000_000
+    def sumar(self, otro: "Uso") -> None:
+        self.llamadas += otro.llamadas
+        self.entrada += otro.entrada
+        self.salida += otro.salida
+        self.cache_lectura += otro.cache_lectura
+        self.cache_escritura += otro.cache_escritura
+
+    @property
+    def total(self) -> int:
+        return self.entrada + self.salida + self.cache_lectura + self.cache_escritura
+
+
+@dataclass
+class Contador:
+    """Acumula el gasto de la sesión, separado por modelo (con /modelo se puede cambiar a mitad)."""
+
+    por_modelo: dict[str, Uso] = field(default_factory=dict)
+
+    def sumar(self, r: Resultado, modelo: str) -> None:
+        self.por_modelo.setdefault(modelo, Uso()).sumar(Uso.de(r))
+
+    @property
+    def llamadas(self) -> int:
+        return sum(u.llamadas for u in self.por_modelo.values())
+
+    def total(self) -> Uso:
+        total = Uso()
+        for u in self.por_modelo.values():
+            total.sumar(u)
+        return total
+
+    def coste(self, cfg: Config) -> tuple[float, list[str]]:
+        """(coste aproximado de lo que tiene tarifa, modelos sin tarifa conocida)."""
+        suma, sin_tarifa = 0.0, []
+        for modelo, uso in self.por_modelo.items():
+            precios = precios_de(cfg, modelo)
+            if precios is None:
+                sin_tarifa.append(modelo)
+            else:
+                suma += coste_usd(uso, precios)
+        return suma, sin_tarifa
+
+
+def _n(valor: int) -> str:
+    """Entero con separador de miles a la española (12.345)."""
+    return f"{valor:,}".replace(",", ".")
+
+
+def _usd(valor: float) -> str:
+    """Importe en USD con coma decimal; más decimales si es muy pequeño."""
+    texto = f"{valor:.4f}" if valor < 1 else f"{valor:.2f}"
+    return texto.replace(".", ",") + " USD"
 
 
 def informar_uso(r: Resultado, cfg: Config, modelo: str) -> None:
-    partes = [f"{r.tokens_entrada} tokens de entrada", f"{r.tokens_salida} de salida"]
+    """Línea breve con el consumo de una llamada (la lleva cada generación)."""
+    partes = [f"{_n(r.tokens_entrada)} tokens de entrada", f"{_n(r.tokens_salida)} de salida"]
     if r.cache_lectura:
-        partes.append(f"{r.cache_lectura} leídos de caché")
+        partes.append(f"{_n(r.cache_lectura)} leídos de caché")
     if r.cache_escritura:
-        partes.append(f"{r.cache_escritura} escritos en caché")
+        partes.append(f"{_n(r.cache_escritura)} escritos en caché")
     linea = "   " + " · ".join(partes)
-    precios = cfg.precios.get(modelo)
+    precios = precios_de(cfg, modelo)
     if precios:
-        c = Contador()
-        c.sumar(r)
-        coste = c.coste(precios)
-        if coste is not None:
-            linea += f" · ≈ {coste:.4f} USD"
+        linea += f" · ≈ {_usd(coste_usd(Uso.de(r), precios))}"
     gris(linea)
 
 
@@ -989,7 +1114,7 @@ def generar_fichero(
     resultado = generar_con_reintentos(
         env.proveedor, env.modelo, mensajes, env.max_tokens, env.stream
     )
-    env.contador.sumar(resultado)
+    env.contador.sumar(resultado, env.modelo)
 
     if not resultado.texto.strip():
         raise ErrorProveedor("El modelo no ha devuelto contenido.")
@@ -1176,7 +1301,9 @@ def bucle_chat(
                     opciones = [(m, f"{m} — {d}") for m, d in MODELOS_CURADOS[nuevo_prov]]
                     nuevo_modelo = elegir("Modelo", opciones, env.cfg.modelos_defecto[nuevo_prov])
                     if nuevo_prov != env.proveedor.nombre:
-                        env.proveedor = crear_proveedor(nuevo_prov, env.proveedor.system_prompt)
+                        env.proveedor = crear_proveedor(
+                            nuevo_prov, env.proveedor.system_prompt, env.proveedor.mostrar_html
+                        )
                     env.modelo = nuevo_modelo
                     ok(f"Ahora se usará {nuevo_prov}/{nuevo_modelo}")
             elif comando == "/validar":
@@ -1225,18 +1352,27 @@ def bucle_chat(
 
 
 def resumen_gasto(env: Entorno) -> None:
+    """Resumen final de la sesión: llamadas, tokens y coste aproximado, por modelo y en total."""
     c = env.contador
     if not c.llamadas:
         return
-    total = c.entrada + c.salida + c.cache_lectura + c.cache_escritura
-    linea = (f"{c.llamadas} llamada(s) · {c.entrada} tokens de entrada · {c.salida} de salida")
-    if c.cache_lectura or c.cache_escritura:
-        linea += f" · caché: {c.cache_lectura} leídos / {c.cache_escritura} escritos"
-    linea += f" · {total} en total"
-    coste = c.coste(env.cfg.precios.get(env.modelo))
-    if coste is not None:
-        linea += f" · ≈ {coste:.4f} USD"
-    gris(f"\n{linea}")
+    total = c.total()
+    titulo("Resumen de consumo")
+    for modelo, uso in c.por_modelo.items():
+        precios = precios_de(env.cfg, modelo)
+        coste = f"≈ {_usd(coste_usd(uso, precios))}" if precios else "sin tarifa conocida"
+        print(f"  {C.NEGRITA}{modelo}{C.FIN}  ·  {uso.llamadas} llamada(s)  ·  {coste}")
+    print(f"  {'Tokens de entrada:':<22}{_n(total.entrada):>12}")
+    print(f"  {'Tokens de salida:':<22}{_n(total.salida):>12}")
+    if total.cache_lectura or total.cache_escritura:
+        print(f"  {'Caché (leído/escrito):':<22}{_n(total.cache_lectura):>12} / {_n(total.cache_escritura)}")
+    print(f"  {'Total de tokens:':<22}{_n(total.total):>12}")
+    coste, sin_tarifa = c.coste(env.cfg)
+    if len(sin_tarifa) < len(c.por_modelo):
+        print(f"  {C.NEGRITA}{'Coste aproximado:':<22}{('≈ ' + _usd(coste)):>12}{C.FIN}")
+    if sin_tarifa:
+        gris(f"  Sin tarifa para: {', '.join(sin_tarifa)}. Añádela en generar_app.config.json → \"precios\".")
+    gris("  Estimación con tarifas estándar de la fecha de esta versión; la factura real puede variar.")
 
 
 # ===========================================================================
@@ -1435,8 +1571,8 @@ def config_json_por_defecto(cfg: Config) -> str:
             "autor": cfg.autor,
             "puerto_preview": cfg.puerto_preview,
             "color": cfg.color,
-            "_precios": "Opcional. Rellena 'precios' con el coste por millón de tokens de los "
-                        "modelos que uses y el script mostrará el gasto estimado de cada llamada.",
+            "mostrar_html": cfg.mostrar_html,
+            "_precios": "Opcional. El script ya incluye tarifas aproximadas de los modelos de la lista; rellena 'precios' (USD por millón de tokens) solo para sobrescribirlas o añadir otros modelos.",
             "precios": {},
         },
         ensure_ascii=False,
@@ -1879,7 +2015,9 @@ def ejecutar(cfg: Config, args: argparse.Namespace) -> int:
     # --- Preparar el entorno de generación --------------------------------
     system_prompt = construir_system_prompt(cfg.autor)
     try:
-        proveedor = crear_proveedor(proveedor_nombre, system_prompt)
+        proveedor = crear_proveedor(
+            proveedor_nombre, system_prompt, mostrar_html=args.mostrar_html or cfg.mostrar_html
+        )
     except ErrorProveedor as e:
         error(str(e))
         return 1
@@ -2009,7 +2147,10 @@ def construir_parser(cfg: Config) -> argparse.ArgumentParser:
                           help=f"Límite de tokens de salida (por defecto {cfg.max_tokens}; "
                                f"se amplía solo si la respuesta sale truncada)")
     g_modelo.add_argument("--no-stream", action="store_true",
-                          help="No mostrar el texto en vivo mientras se genera")
+                          help="Espera a la respuesta completa en vez de recibirla por partes")
+    g_modelo.add_argument("--mostrar-html", action="store_true",
+                          help="Muestra en la terminal el HTML a medida que se genera "
+                               "(por defecto solo se ve un indicador de progreso)")
 
     g_sesion = p.add_argument_group("conversación")
     g_sesion.add_argument("--chat", action="store_true",
