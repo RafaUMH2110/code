@@ -36,7 +36,7 @@
       "Character Encoding": 4,
       "Place Prompt at First Column": true,
       "Show Mark Indicators": true,
-      "Option Key Sends": 2,
+      "Option Key Sends": 0,
       "Right Option Key Sends": 2,
       "Close Sessions On End": true,
       "Custom Directory": "Recycle",
