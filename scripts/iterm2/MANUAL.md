@@ -151,7 +151,8 @@ Los perfiles no cubren los ajustes de la aplicación. Merece la pena tocar, en
 
 | Ajuste | Valor | Efecto |
 |---|---|---|
-| `Option Key Sends` / `Right Option` | `Esc+` | `⌥b`/`⌥f` mueven por palabras en zsh/bash |
+| `Option Key Sends` (⌥ izquierda) | `Normal` | Escribe los símbolos del teclado español: `@` (⌥2), `\` (⌥º), `#` (⌥3), `[ ]` `{ }` |
+| `Right Option Key Sends` (⌥ derecha) | `Esc+` | `⌥b`/`⌥f` mueven por palabras en zsh/bash. Si escribes los símbolos con la ⌥ derecha, ponla también en `Normal` en `generar_perfiles.py` |
 | Scrollback | 50 000 líneas | Historial amplio sin memoria ilimitada |
 | Terminal type | `xterm-256color` | 256 colores en `vim`, `htop`, `tmux` |
 | Campana | silenciada + aviso visual | Nada de pitidos en clase |

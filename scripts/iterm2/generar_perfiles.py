@@ -238,7 +238,10 @@ def perfil_base(fuente, tam, maquina="", ventana=VENTANA_DEFECTO):
         "Character Encoding": 4,
         "Place Prompt at First Column": True,
         "Show Mark Indicators": True,
-        "Option Key Sends": 2,
+        # ⌥ izquierda «Normal» (0): en el teclado español escribe los símbolos
+        # (⌥2 = @, ⌥º = \, ⌥3 = #, ⌥ç = }...). Con «Esc+» (2) no salían.
+        # ⌥ derecha «Esc+»: ⌥b / ⌥f mueven por palabras en zsh y bash.
+        "Option Key Sends": 0,
         "Right Option Key Sends": 2,
         "Close Sessions On End": True,
         "Custom Directory": "Recycle",
