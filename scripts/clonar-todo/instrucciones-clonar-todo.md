@@ -65,7 +65,7 @@ Hace dos cosas: clona `code` si aún no está (trae `clonar-todo.sh`) y ejecuta 
 - Las opciones se pasan tal cual a `clonar-todo.sh`: `-n` (simulación), `-p` (subir commits locales), `-r "code"` (solo ese repo), `-W` (sin espacio de trabajo de VS Code).
 - Si ya hay un clon de `code` hecho antes (p. ej. por `instalar-todo-lorca.sh`, que a veces es parcial: solo algunas carpetas) y no trae `clonar-todo.sh`, lo completa y lo actualiza antes de seguir.
 - Si se ejecuta con `sudo` o como root, se repite como `rpuerto`, para que los ficheros no queden a nombre de root.
-- Otro usuario o carpeta: `USUARIO_LORCA=otro DESTINO=/ruta ./clonar-todo-lorca.sh`.
+- Otro usuario o carpeta: `USUARIO_LORCA=otro DESTINO=/ruta ./clonar-todo-lorca.sh` (la carpeta también se puede dar con `-o /ruta`; `-o` sin carpeta da error).
 - Hace falta que lorca llegue a `github.com` por HTTPS; la restricción de lorca a http solo afecta a cómo se sirve la web.
 
 ## Notas

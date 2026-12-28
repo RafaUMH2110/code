@@ -72,9 +72,8 @@ EOF2
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    -u) USUARIO_GH="${2:?falta el usuario}"; shift 2 ;;
-    -r) REPOS="${2:?falta la lista de repos}"; shift 2 ;;
-    -o) ORIGEN="${2:?falta la carpeta}"; shift 2 ;;
+    -u|-r|-o) [ $# -ge 2 ] || { echo "ERROR: la opción $1 necesita un valor (ver -h)." >&2; exit 2; }; case "$1" in
+      -u) USUARIO_GH="$2" ;; -r) REPOS="$2" ;; -o) ORIGEN="$2" ;; esac; shift 2 ;;
     -p) SUBIR=1; shift ;;
     -n) SIMULAR=1; shift ;;
     -W) WORKSPACE=0; shift ;;

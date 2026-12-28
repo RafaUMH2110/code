@@ -26,6 +26,7 @@
 # Todas las opciones se pasan tal cual a clonar-todo.sh (ver su -h).
 #
 # Otro usuario o carpeta:  USUARIO_LORCA=otro DESTINO=/ruta ./clonar-todo-lorca.sh
+#                          (la carpeta también se puede dar con  -o /ruta)
 # Después, para desplegar:  cd /home/rpuerto/RafaUMH2110/code/scripts/instalar-todo
 #                           ./instalar-todo-lorca.sh -h
 # =============================================================================
@@ -34,6 +35,18 @@ set -euo pipefail
 USUARIO_GH="RafaUMH2110"
 USUARIO_LORCA="${USUARIO_LORCA:-rpuerto}"
 DESTINO="${DESTINO:-/home/$USUARIO_LORCA/$USUARIO_GH}"
+
+# -o CARPETA cambia la carpeta de destino (equivale a DESTINO=...); el resto de opciones pasa a clonar-todo.sh
+ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o)
+      [ $# -ge 2 ] || { echo "ERROR: la opción -o necesita una carpeta, p. ej.:  $0 -o /ruta" >&2; exit 2; }
+      DESTINO="$2"; shift 2 ;;
+    *) ARGS+=("$1"); shift ;;
+  esac
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
 
 # Con sudo o como root: se repite como el usuario de lorca
 if [ "$(id -u)" -eq 0 ] && [ "$USUARIO_LORCA" != "root" ]; then
