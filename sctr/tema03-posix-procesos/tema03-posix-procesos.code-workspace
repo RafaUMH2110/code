@@ -1,0 +1,134 @@
+{
+  "folders": [
+    {
+      "name": "SCTR · tema03-posix-procesos",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "C_Cpp.default.cStandard": "gnu11",
+    "C_Cpp.default.compilerArgs": [
+      "-pthread"
+    ],
+    "files.associations": {
+      "*.h": "c"
+    },
+    "files.exclude": {
+      "**/__pycache__": true
+    }
+  },
+  "extensions": {
+    "recommendations": [
+      "ms-vscode.cpptools"
+    ]
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "C: compilar el fichero activo",
+        "type": "shell",
+        "command": "gcc -Wall -Wextra -Og -g -std=gnu11 -o \"${fileDirname}/${fileBasenameNoExtension}\" \"${file}\" -pthread -lrt -lm",
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "presentation": {
+          "reveal": "always",
+          "panel": "shared",
+          "clear": true
+        },
+        "problemMatcher": [
+          "$gcc"
+        ],
+        "group": {
+          "kind": "build",
+          "isDefault": true
+        }
+      },
+      {
+        "label": "C: ejecutar el fichero activo",
+        "type": "shell",
+        "command": "\"${fileDirname}/${fileBasenameNoExtension}\" ${input:argumentos}",
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "presentation": {
+          "reveal": "always",
+          "panel": "shared",
+          "clear": true
+        },
+        "problemMatcher": [],
+        "dependsOn": "C: compilar el fichero activo"
+      },
+      {
+        "label": "C: ejecutar con sudo (SCHED_FIFO)",
+        "type": "shell",
+        "command": "sudo \"${fileDirname}/${fileBasenameNoExtension}\" ${input:argumentos}",
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "presentation": {
+          "reveal": "always",
+          "panel": "shared",
+          "clear": true
+        },
+        "problemMatcher": [],
+        "dependsOn": "C: compilar el fichero activo"
+      },
+      {
+        "label": "C: compilar todo el directorio",
+        "type": "shell",
+        "command": "make -C .. DIR=\"${workspaceFolderBasename}\"",
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "presentation": {
+          "reveal": "always",
+          "panel": "shared",
+          "clear": true
+        },
+        "problemMatcher": [
+          "$gcc"
+        ]
+      },
+      {
+        "label": "C: borrar los ejecutables",
+        "type": "shell",
+        "command": "make -C .. clean DIR=\"${workspaceFolderBasename}\"",
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "presentation": {
+          "reveal": "always",
+          "panel": "shared",
+          "clear": true
+        },
+        "problemMatcher": []
+      }
+    ],
+    "inputs": [
+      {
+        "id": "argumentos",
+        "type": "promptString",
+        "description": "Argumentos del programa (vacío si no lleva)",
+        "default": ""
+      }
+    ]
+  },
+  "launch": {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "C: depurar el fichero activo",
+        "type": "cppdbg",
+        "request": "launch",
+        "program": "${fileDirname}/${fileBasenameNoExtension}",
+        "args": [],
+        "cwd": "${workspaceFolder}",
+        "MIMode": "gdb",
+        "externalConsole": false,
+        "preLaunchTask": "C: compilar el fichero activo"
+      }
+    ]
+  }
+}
