@@ -1,0 +1,12 @@
+# Ejecutables que genera make (sin extensión) y objetos
+*
+!*/
+!*.*
+!Makefile
+*.o
+
+# Resultados de los programas y de los generadores
+respuesta.csv
+figs/
+orig/
+out/

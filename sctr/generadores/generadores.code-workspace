@@ -1,0 +1,33 @@
+{
+  "folders": [
+    {
+      "name": "SCTR · generadores",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/__pycache__": true
+    }
+  },
+  "extensions": {
+    "recommendations": [
+      "ms-python.python",
+      "ms-python.debugpy"
+    ]
+  },
+  "launch": {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "Python: depurar el fichero activo",
+        "type": "debugpy",
+        "request": "launch",
+        "program": "${file}",
+        "args": "${command:pickArgs}",
+        "cwd": "${workspaceFolder}",
+        "console": "integratedTerminal"
+      }
+    ]
+  }
+}

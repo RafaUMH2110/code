@@ -1,0 +1,20 @@
+from figbase import *
+
+# Arquitectura de threads de la práctica PID
+f, ax = fig(7.4, 3.4)
+box(ax, 0.5, 22, 17, 9, "eventos\n(aperiódico, prio 60)\nconsigna y carga", fs=8.5)
+box(ax, 0.5, 2, 17, 9, "planta\n(T = 1 ms, prio 80)\nRK4 del motor", fs=8.5)
+box(ax, 27, 10, 17, 14, "struct planta pl\ni, ω, u, carga, ref\n\nmutex m_planta\n(PRIO_INHERIT)", fc="#FFF2CC", ec=OR, fs=8.5)
+box(ax, 54, 12, 17, 10, "control\n(T = 10 ms, prio 70)\nPID + jitter", fs=8, fc=LT2)
+box(ax, 54, 26.5, 17, 6.5, "buffer circular\nm_buf + c_buf", fc="#FFF2CC", ec=OR, fs=8.5)
+box(ax, 54, 1, 17, 6.5, "registro\n(SCHED_OTHER)", fs=8.5)
+arr(ax, 17.5, 26, 27, 21, "r, carga", fs=8, off=(0, 2.2))
+arr(ax, 17.5, 7, 27, 13, "u, carga ⇄ i, ω", fs=8, off=(6.6, -1.6), style="<|-|>")
+arr(ax, 44, 19.5, 54, 19.5, "ω, r", fs=8, off=(0, 1.3))
+arr(ax, 54, 14.5, 44, 14.5, "u", fs=8, off=(0, -1.3))
+arr(ax, 62.5, 22, 62.5, 26.5, "muestra", fs=8, off=(4.3, 0))
+ax.add_patch(FancyArrowPatch((71, 29.5), (71, 4.5), arrowstyle="-|>", mutation_scale=12, color=DK, lw=1.3, connectionstyle="arc3,rad=-0.45"))
+box(ax, 30, 1.7, 14, 5, "respuesta.csv", fc="white", ec=GR, fs=8.5)
+arr(ax, 54, 4.2, 44, 4.2, "fichero", fs=8, off=(0, 1.4))
+ax.set_xlim(0, 78)
+save(f, "pid_arquitectura")
