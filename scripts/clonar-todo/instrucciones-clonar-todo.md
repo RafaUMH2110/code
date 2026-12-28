@@ -3,13 +3,13 @@
 **Autor:** Rafa · Departamento de Ingeniería de Sistemas y Automática · Universidad Miguel Hernández de Elche · r.puerto@umh.es
 *Generado con IA · Revisado por el autor*
 
-Clona (o actualiza) los repos **completos** de `RafaUMH2110` (por defecto `code` y `apps`) en `~/RafaUMH2110/<repo>`. No necesita ningún otro fichero del repo, así que sirve para un Mac o Linux que aún no tiene nada clonado. Si ya tenías un clon parcial (sparse-checkout), lo completa. Es idempotente: puedes ejecutarlo cuantas veces quieras.
+Clona (o actualiza) los repos **completos** de `RafaUMH2110` (por defecto `code`, `apps` y `code_solutions`) en `~/RafaUMH2110/<repo>`. No necesita ningún otro fichero del repo, así que sirve para un Mac o Linux que aún no tiene nada clonado. Si ya tenías un clon parcial (sparse-checkout), lo completa. Es idempotente: puedes ejecutarlo cuantas veces quieras.
 
 ## Uso rápido
 
 ```bash
 chmod +x clonar-todo.sh
-./clonar-todo.sh                          # clona o actualiza code y apps
+./clonar-todo.sh                          # clona o actualiza code, apps y code_solutions
 ./clonar-todo.sh -n                       # simulación: no cambia nada
 ./clonar-todo.sh -p                       # además sube tus commits locales
 ./clonar-todo.sh -W                       # sin crear el espacio de trabajo de VS Code
@@ -22,7 +22,7 @@ chmod +x clonar-todo.sh
 | Opción | Significado | Por defecto |
 |---|---|---|
 | `-u USUARIO` | Cuenta de GitHub | `RafaUMH2110` |
-| `-r "LISTA"` | Repos, separados por espacios | `"code apps"` |
+| `-r "LISTA"` | Repos, separados por espacios | `"code apps code_solutions"` |
 | `-o CARPETA` | Carpeta que contendrá los clones | `~/RafaUMH2110` |
 | `-p` | Sube (`git push`) los commits locales pendientes | — |
 | `-n` | Simulación: solo hace `fetch` y cuenta qué haría | — |
@@ -60,7 +60,7 @@ chmod +x clonar-todo-lorca.sh && ./clonar-todo-lorca.sh
 cd /home/rpuerto/RafaUMH2110/code/scripts/instalar-todo && ./instalar-todo-lorca.sh -h
 ```
 
-Hace dos cosas: clona `code` si aún no está (trae `clonar-todo.sh`) y ejecuta el `clonar-todo.sh` del propio repo con `-o /home/rpuerto/RafaUMH2110`, que clona `apps` y actualiza los dos sin pisar cambios locales. Así la lógica es la de este mismo script y no hay dos copias que mantener.
+Hace dos cosas: clona `code` si aún no está (trae `clonar-todo.sh`) y ejecuta el `clonar-todo.sh` del propio repo con `-o /home/rpuerto/RafaUMH2110`, que clona `apps` y `code_solutions` y actualiza los tres sin pisar cambios locales. Así la lógica es la de este mismo script y no hay dos copias que mantener.
 
 - Las opciones se pasan tal cual a `clonar-todo.sh`: `-n` (simulación), `-p` (subir commits locales), `-r "code"` (solo ese repo), `-W` (sin espacio de trabajo de VS Code).
 - Si ya hay un clon de `code` hecho antes (p. ej. por `instalar-todo-lorca.sh`, que a veces es parcial: solo algunas carpetas) y no trae `clonar-todo.sh`, lo completa y lo actualiza antes de seguir.
@@ -71,6 +71,6 @@ Hace dos cosas: clona `code` si aún no está (trae `clonar-todo.sh`) y ejecuta 
 ## Notas
 
 - Reescribir con rebase afecta solo a tus commits locales **no subidos**. Si ya los habías subido, usa `git pull` normal.
-- En un repo privado, inicia sesión antes (`gh auth login`) o configura un token en las credenciales de git.
+- `code_solutions` es un repo **privado**: inicia sesión antes (`gh auth login`) o configura un token en las credenciales de git, también en lorca. Si no hay sesión, ese repo sale como «no se pudo clonar» en el resumen, los demás se clonan igual y el script termina con código 1. Para saltártelo: `-r "code apps"`.
 - `clonar-code.sh` ([`../clonar-code/`](../clonar-code/instrucciones-clonar-code.md)) hace algo parecido para `code` con comprobación de directorios y `--cron`; este script es el equivalente genérico para varios repos.
 - El commit automático del portal en `apps` (`Update artifacts portal (auto-sync)`) se integra sin problema con el rebase.

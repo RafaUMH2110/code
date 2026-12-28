@@ -6,12 +6,13 @@
 #
 #     /home/rpuerto/RafaUMH2110/code
 #     /home/rpuerto/RafaUMH2110/apps
+#     /home/rpuerto/RafaUMH2110/code_solutions   (privado: necesita sesión de GitHub en lorca)
 #
 # Sirve para el primer clonado (no necesita nada más que git y este fichero) y
 # para ponerlos al día después. Hace solo dos cosas:
 #   1. Si `code` aún no está, lo clona. Lo necesita porque trae clonar-todo.sh.
 #   2. Ejecuta el clonar-todo.sh del propio repo con -o /home/rpuerto/RafaUMH2110,
-#      que clona `apps` y actualiza los dos sin pisar cambios locales.
+#      que clona `apps` y `code_solutions` y actualiza los tres sin pisar cambios locales.
 # Así la lógica de clonado y actualización está en un solo sitio.
 #
 # Si se ejecuta con sudo o como root, lo hace como rpuerto, para que los ficheros no
