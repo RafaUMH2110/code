@@ -6,12 +6,13 @@
 #
 #     /home/rpuerto/RafaUMH2110/code
 #     /home/rpuerto/RafaUMH2110/apps
+#     /home/rpuerto/RafaUMH2110/code_solutions   (privado: necesita sesión de GitHub en lorca)
 #
 # Sirve para el primer clonado (no necesita nada más que git y este fichero) y
 # para ponerlos al día después. Hace solo dos cosas:
 #   1. Si `code` aún no está, lo clona. Lo necesita porque trae clonar-todo.sh.
 #   2. Ejecuta el clonar-todo.sh del propio repo con -o /home/rpuerto/RafaUMH2110,
-#      que clona `apps` y actualiza los dos sin pisar cambios locales.
+#      que clona `apps` y `code_solutions` y actualiza los tres sin pisar cambios locales.
 # Así la lógica de clonado y actualización está en un solo sitio.
 #
 # Si se ejecuta con sudo o como root, lo hace como rpuerto, para que los ficheros no
@@ -25,6 +26,7 @@
 # Todas las opciones se pasan tal cual a clonar-todo.sh (ver su -h).
 #
 # Otro usuario o carpeta:  USUARIO_LORCA=otro DESTINO=/ruta ./clonar-todo-lorca.sh
+#                          (la carpeta también se puede dar con  -o /ruta)
 # Después, para desplegar:  cd /home/rpuerto/RafaUMH2110/code/scripts/instalar-todo
 #                           ./instalar-todo-lorca.sh -h
 # =============================================================================
@@ -33,6 +35,18 @@ set -euo pipefail
 USUARIO_GH="RafaUMH2110"
 USUARIO_LORCA="${USUARIO_LORCA:-rpuerto}"
 DESTINO="${DESTINO:-/home/$USUARIO_LORCA/$USUARIO_GH}"
+
+# -o CARPETA cambia la carpeta de destino (equivale a DESTINO=...); el resto de opciones pasa a clonar-todo.sh
+ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o)
+      [ $# -ge 2 ] || { echo "ERROR: la opción -o necesita una carpeta, p. ej.:  $0 -o /ruta" >&2; exit 2; }
+      DESTINO="$2"; shift 2 ;;
+    *) ARGS+=("$1"); shift ;;
+  esac
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
 
 # Con sudo o como root: se repite como el usuario de lorca
 if [ "$(id -u)" -eq 0 ] && [ "$USUARIO_LORCA" != "root" ]; then

@@ -7,6 +7,7 @@
 #
 #     ~/RafaUMH2110/code      (scripts, instaladores, servicio TeleHome…)
 #     ~/RafaUMH2110/apps      (apps web de un solo HTML, portal, TeleHome…)
+#     ~/RafaUMH2110/code_solutions  (soluciones; repo PRIVADO: hace falta iniciar sesión en GitHub)
 #
 # - Si la carpeta no existe, hace un clon completo (sin sparse-checkout).
 # - Si ya existe, trae los cambios con fetch + rebase y guarda tus cambios sin
@@ -35,7 +36,7 @@
 set -euo pipefail
 
 USUARIO_GH="RafaUMH2110"
-REPOS="code apps"
+REPOS="code apps code_solutions"
 ORIGEN="$HOME/RafaUMH2110"
 SUBIR=0
 SIMULAR=0
@@ -46,7 +47,7 @@ uso() {
 Uso: ./clonar-todo.sh [opciones]
 
   -u USUARIO   Cuenta de GitHub                          (def.: RafaUMH2110)
-  -r "LISTA"   Repos a clonar, separados por espacios    (def.: "code apps")
+  -r "LISTA"   Repos a clonar, separados por espacios    (def.: "code apps code_solutions")
   -o CARPETA   Carpeta que contendrá los clones          (def.: ~/RafaUMH2110)
   -p           Sube (git push) los commits locales pendientes
   -n           Simulación: muestra qué haría sin cambiar nada
@@ -56,8 +57,9 @@ Uso: ./clonar-todo.sh [opciones]
   -h           Esta ayuda
 
 Cada repo queda en CARPETA/REPO, p. ej. ~/RafaUMH2110/code.
-Si un repo es privado, antes inicia sesión en GitHub (por ejemplo con
-«gh auth login») o usa un token en la URL de credenciales de git.
+code_solutions es privado: antes inicia sesión en GitHub (por ejemplo con
+«gh auth login») o usa un token en las credenciales de git. Sin sesión, ese repo
+se avisa como error y los demás se clonan igual.
 
 Cómo trata cada situación de un repo que ya existe:
   cambios sin commit       los guarda, actualiza y los vuelve a aplicar
@@ -70,9 +72,8 @@ EOF2
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    -u) USUARIO_GH="${2:?falta el usuario}"; shift 2 ;;
-    -r) REPOS="${2:?falta la lista de repos}"; shift 2 ;;
-    -o) ORIGEN="${2:?falta la carpeta}"; shift 2 ;;
+    -u|-r|-o) [ $# -ge 2 ] || { echo "ERROR: la opción $1 necesita un valor (ver -h)." >&2; exit 2; }; case "$1" in
+      -u) USUARIO_GH="$2" ;; -r) REPOS="$2" ;; -o) ORIGEN="$2" ;; esac; shift 2 ;;
     -p) SUBIR=1; shift ;;
     -n) SIMULAR=1; shift ;;
     -W) WORKSPACE=0; shift ;;
