@@ -147,7 +147,7 @@ for REPO in $REPOS; do
     fi
     if git clone --quiet "$URL" "$DEST"; then
       n="$(g ls-files | wc -l | tr -d ' ')"
-      log "Clonado: $n ficheros ($(g rev-parse --short HEAD))"
+      log "Clonado: $n ficheros ($(g rev-parse --short HEAD 2>/dev/null || echo 'repo vacío en GitHub'))"
       resumen="$resumen\n  ✓ $REPO: clonado ($n ficheros)"
     else
       err "no se pudo clonar $URL (¿sin red, o repo privado sin iniciar sesión?)"
@@ -185,9 +185,11 @@ for REPO in $REPOS; do
     resumen="$resumen\n  ✗ $REPO: fetch fallido"; fallos=$((fallos+1)); continue
   fi
   if ! g rev-parse --verify --quiet "origin/$rama" >/dev/null; then
-    err "$REPO: la rama «$rama» no existe en origin; no se actualiza."
+    err "$REPO: la rama «${rama}» no existe en origin; no se actualiza."
+    ramas_remotas="$(g branch -r 2>/dev/null | grep -v ' -> ' | sed 's#^ *origin/##' | tr '\n' ' ')"
+    [ -z "$ramas_remotas" ] || log "  Ramas en origin: $ramas_remotas  (para cambiar: git -C $DEST switch RAMA)"
     log "  Si quieres publicarla: git -C $DEST push -u origin $rama"
-    resumen="$resumen\n  ! $REPO: rama «$rama» sin remota"; fallos=$((fallos+1)); continue
+    resumen="$resumen\n  ! $REPO: rama «${rama}» sin remota"; fallos=$((fallos+1)); continue
   fi
 
   # Estado local: cambios sin commit (solo ficheros seguidos), sin seguir, y adelanto/retraso
