@@ -269,6 +269,51 @@ def respuesta_pid():      # datos medidos por pid_motor (SCHED_FIFO): consigna, 
     return d.out()
 CSV_PID = os.environ.get("CSV_PID") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "../practica_pid/codigo/datos/fifo.csv")
 
+def lorca():      # ordenador del alumno, conexión SSH y servidor
+    d = D()
+    d.box(2, 5, 48, 31, "FFFFFF", DK, r=2, lw=2); d.box(2, 5, 48, 5.5, DK, r=1)
+    for i, (x, w, c) in enumerate(((7, 20, MD), (7, 32, LN), (11, 24, BAND), (11, 28, LN), (7, 12, MD))): d.poly([(x, 15+i*4.2), (x+w, 15+i*4.2)], line=c, lw=3)
+    d.poly([(20,36),(18,42),(34,42),(32,36)], fill=LN, closed=True)
+    d.arrow(76, 20, 53, 20, MD, 2); d.arrow(74, 20, 97, 20, MD, 2); d.text(55, 14.5, 40, "SSH", DK, 13, 1); d.text(55, 26, 40, "clave ed25519", GR, 10)
+    for y in (3, 15.5, 28):
+        d.box(100, y, 48, 10.5, BAND if y != 15.5 else LT, MD, r=1.2, lw=1.5)
+        d.dot(106, y+5.25, 1.3, DK); d.dot(111, y+5.25, 1.3, MD); d.poly([(122,y+5.25),(143,y+5.25)], line=DK, lw=2)
+    d.text(2, 46.5, 48, "VS Code", DK, 11, 1); d.text(100, 43.5, 48, "lorca.umh.es", DK, 11, 1, mono=1)
+    return d.out()
+def supervisor():      # supervisor y tres procesos
+    d = D(); d.box(52, 2, 46, 12, DK, t="supervisor", sz=13)
+    for x, t, f, l, c in ((4, "sensor", BAND, MD, DK), (54, "control", "FFFFFF", DK, DK), (104, "alarma", BAND, MD, DK)):
+        d.box(x, 35, 42, 12, f, l, t, c, 12, dash="dash" if t == "control" else None, lw=1.75)
+    d.arrow(60, 14, 27, 34.5, DK, 1.75); d.arrow(90, 14, 123, 34.5, DK, 1.75)
+    d.arrow(69, 14, 69, 34.5, DK, 1.75); d.arrow(81, 35, 81, 14.5, MD, 1.75, "dash")
+    d.text(19, 21, 22, "fork()", MD, 10.5, 1, mono=1); d.text(48, 24.5, 19, "relanza", GR, 10); d.text(82.5, 27.5, 21, "SIGCHLD", MD, 10.5, 1, "left", 1)
+    return d.out()
+def deposito():      # depósito con niveles, entrada y válvula
+    d = D(); x0, x1, y0, y1 = 50, 98, 7, 46
+    d.box(x0, 24, x1-x0, y1-24, BAND, prst="rect")
+    d.poly([(x0,y0),(x0,y1),(x1,y1),(x1,y0)], line=DK, lw=3)
+    d.poly([(22,3),(60,3),(60,7)], line=DK, lw=4); d.arrow(60, 8, 60, 22, MD, 2.25)
+    for y, t, c in ((12, "peligro", DK), (18.5, "umbral", MD), (33, "umbral bajo", GR)):
+        d.poly([(x0,y),(x1+3,y)], line=c, lw=1.5, dash="dash"); d.text(x1+5, y, 36, t, c, 11, 1, "left")
+    d.poly([(x1,43),(130,43)], line=DK, lw=4); d.poly([(110,39.5),(110,46.5),(118,39.5),(118,46.5)], fill=MD, closed=True); d.arrow(130, 43, 146, 43, MD, 2.25)
+    d.box(4, 26, 26, 13, DK, t="control", sz=12); d.arrow(x0, 32.5, 31, 32.5, DK, 1.75); d.text(31, 29, 18, "V(t)", DK, 11, 1)
+    return d.out()
+def respuesta_deposito():      # datos medidos por deposito_rt: volumen y válvula
+    d = D(); R = [{k: float(v) for k, v in q.items()} for q in csv.DictReader(open(CSV_DEP))]
+    x0, x1, base = 12, 144, 45; tm = R[-1]["t"]; X = lambda t: x0+(x1-x0)*t/tm; Y = lambda v: base-40*v/15
+    i = 0
+    while i < len(R):
+        if R[i]["valvula"]:
+            j = i
+            while j+1 < len(R) and R[j+1]["valvula"]: j += 1
+            d.box(X(R[i]["t"]), 3, max(X(R[j]["t"])-X(R[i]["t"]), .5), base-3, LT, prst="rect"); i = j
+        i += 1
+    for v, c in ((14, DK), (10, MD), (6, GR)): d.poly([(x0,Y(v)),(x1,Y(v))], line=c, lw=1, dash="dash")
+    d.poly([(X(q["t"]),Y(q["volumen"])) for q in R], line=MD, lw=2.5)
+    d.arrow(x0, base, 150, base); d.poly([(x0,2),(x0,base)], line=DK); d.text(0, 24, 10, "V", MD, 13, 1); d.text(140, 48.5, 10, "t", DK, 11, 1)
+    return d.out()
+CSV_DEP = os.environ.get("CSV_DEP") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "../practica_deposito/solucion/datos/base.csv")
+
 TEMAS = [
  ("Introducción a los Sistemas de Control en Tiempo Real", "Definición, clasificación, estructura y soporte para tiempo real", respuesta, "Respuesta muestreada de un sistema de control"),
  ("Procesos y Threads", "Multitarea, estados, bloque de control,|cambio de contexto y modelos de threads", t2, "Proceso con un thread y proceso con varios threads"),
@@ -288,7 +333,14 @@ PORTADAS = [(f"SCTR_T{n:02d}", f"Tema {n}", *t, f"SCTR Tema {n}. {t[0]}") for n,
  ("SCTR_Ejercicios_Resueltos", "Colección de ejercicios", "Ejercicios resueltos", EJ, lambda: ejercicios(True), "Ejercicios resueltos de los diez temas", "SCTR. Colección de ejercicios resueltos"),
  ("SCTR_Practica_PID_Enunciado", "Práctica de laboratorio · Enunciado", "Control PID de un motor|de CC simulado", "Regulador PID discreto con anti-windup sobre threads POSIX periódicos", lazo_pid, "Lazo de control PID del motor", "SCTR. Práctica PID. Enunciado"),
  ("SCTR_Practica_PID_Solucion", "Práctica de laboratorio · Solución", "Control PID de un motor|de CC simulado", "Solución: código, diseño del regulador, resultados medidos y respuestas", respuesta_pid, "Respuesta medida: velocidad y tensión del motor", "SCTR. Práctica PID. Solución"),
+ ("SCTR_Practica_Lorca_Enunciado", "Práctica de laboratorio · Enunciado", "Entorno de trabajo:|VS Code y el servidor lorca", "Conexión SSH, compilación, depuración y procesos en un servidor remoto", lorca, "Conexión entre VS Code y el servidor lorca", "SCTR. Práctica de entorno de trabajo. Enunciado"),
+ ("SCTR_Practica_Lorca_Solucion", "Práctica de laboratorio · Solución", "Entorno de trabajo:|VS Code y el servidor lorca", "Solución: programas corregidos, salidas y respuestas", lorca, "Conexión entre VS Code y el servidor lorca", "SCTR. Práctica de entorno de trabajo. Solución"),
+ ("SCTR_Practica_Procesos_Enunciado", "Práctica de laboratorio · Enunciado", "Creación y manejo|de procesos", "fork, exec, wait, señales y un supervisor de procesos de control", supervisor, "Supervisor con tres procesos hijos", "SCTR. Práctica de procesos. Enunciado"),
+ ("SCTR_Practica_Procesos_Solucion", "Práctica de laboratorio · Solución", "Creación y manejo|de procesos", "Solución: código, salidas y respuestas", supervisor, "Supervisor con tres procesos hijos", "SCTR. Práctica de procesos. Solución"),
+ ("SCTR_Practica_Deposito_Enunciado", "Práctica de laboratorio · Enunciado", "Control todo/nada de un|depósito con pthreads", "Threads periódicos, exclusión mutua, histéresis y alarma por evento", deposito, "Depósito con control todo/nada", "SCTR. Práctica del depósito. Enunciado"),
+ ("SCTR_Practica_Deposito_Solucion", "Práctica de laboratorio · Solución", "Control todo/nada de un|depósito con pthreads", "Solución: código, resultados medidos y respuestas", respuesta_deposito, "Volumen medido y estado de la válvula", "SCTR. Práctica del depósito. Solución"),
 ]
+INDUSTRIAL = ("SCTR_Practica_Lorca", "SCTR_Practica_Procesos", "SCTR_Practica_Deposito")   # nombre oficial del grado, como en los guiones de prácticas
 def main(src, outdir):
     zi = zipfile.ZipFile(src); base = zi.read("word/document.xml").decode()
     for num, (nombre, kicker, titulo, sub, fig, alt, doctit) in enumerate(PORTADAS, 1):
@@ -297,7 +349,7 @@ def main(src, outdir):
         deco = deco.replace(chr(98)+"ehindDoc=\"1\"", "behindDoc=\"0\"", 1)
         body = (
          par(deco + run("SISTEMAS DE CONTROL EN TIEMPO REAL",14,MD,b=1,sp=20), 20) +
-         par(run("4.º curso · Grado en Ingeniería Electrónica y Automática",12,GR), 18, after=2055,
+         par(run("4.º curso · Grado en Ingeniería Electrónica y Automática" + (" Industrial" if nombre.startswith(INDUSTRIAL) else ""),12,GR), 18, after=2055,
              bdr=f'<w:pBdr><w:bottom w:val="single" w:sz="12" w:space="8" w:color="{MD}"/></w:pBdr>') +
          f'<w:tbl><w:tblPr><w:tblW w:w="{T(164)}" w:type="dxa"/><w:tblInd w:w="-{T(18)}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="{T(18)}" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr>'
          f'<w:tblGrid><w:gridCol w:w="{T(164)}"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="{T(60)}" w:hRule="exact"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="{T(164)}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="{BAND}"/><w:vAlign w:val="center"/></w:tcPr>'

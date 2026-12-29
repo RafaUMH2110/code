@@ -6,7 +6,7 @@ CC      = gcc
 CFLAGS  = -Wall -Wextra -O2 -std=gnu11
 LDLIBS  = -pthread -lrt -lm
 
-SRC  = $(if $(DIR),$(wildcard $(DIR)/*.c),$(wildcard tema*/*.c ejercicios/*.c practica-pid/*.c))
+SRC  = $(if $(DIR),$(wildcard $(DIR)/*.c),$(wildcard tema*/*.c ejercicios/*.c practica*/*.c))
 BIN  = $(SRC:.c=)
 
 all: $(BIN)
