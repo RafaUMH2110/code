@@ -285,7 +285,7 @@ def _validar_conjunto(filas, errores, avisos):
                        % (nombre, ", ".join(str(f["_linea"]) for f in grupo)))
 
     for atajo, grupo in repetidos(lambda f: f["atajo"], activas).items():
-        errores.append("«atajo» repetido %r en las líneas %s: ⌥⌘%s solo puede abrir un perfil"
+        errores.append("«atajo» repetido %r en las líneas %s: ⌃⌘%s solo puede abrir un perfil"
                        % (atajo, ", ".join(str(f["_linea"]) for f in grupo), atajo))
 
     # una clave, un tipo

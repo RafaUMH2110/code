@@ -3,6 +3,7 @@
     {
       "Name": "Base",
       "Guid": "b3b5bdea-5dee-5710-91d0-aed1796442e6",
+      "Shortcut": "",
       "Normal Font": "Menlo-Regular 12",
       "Non Ascii Font": "Menlo-Regular 12",
       "Use Non-ASCII Font": false,
@@ -41,9 +42,6 @@
       "Close Sessions On End": true,
       "Custom Directory": "Recycle",
       "Custom Command": "No",
-      "Badge Text": "iMac despacho",
-      "Badge Max Width": 0.25,
-      "Badge Max Height": 0.08,
       "Ansi 0 Color": {
         "Color Space": "sRGB",
         "Red Component": 0.168627,

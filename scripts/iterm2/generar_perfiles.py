@@ -205,6 +205,7 @@ def perfil_base(fuente, tam, maquina="", ventana=VENTANA_DEFECTO):
     p = {
         "Name": BASE,
         "Guid": guid(BASE),
+        "Shortcut": "",     # sin atajo; los hijos declaran el suyo
         "Normal Font": "%s %s" % (fuente, tam),
         "Non Ascii Font": "%s %s" % (fuente, tam),
         "Use Non-ASCII Font": False,
@@ -281,8 +282,9 @@ def perfil_de_fila(f, fuente):
     if badge:
         p["Badge Max Width"] = 0.45 if len(badge) > 12 else 0.3
         p["Badge Max Height"] = 0.12
-    if f["atajo"]:
-        p["Shortcut"] = f["atajo"].upper()
+    # Siempre se declara: si falta, el perfil hereda de «Base» y iTerm2 le
+    # muestra ⌃⌘0. Vacío significa «sin atajo».
+    p["Shortcut"] = f["atajo"].upper() if f["atajo"] else ""
     if f["confirmar"]:
         p["Prompt Before Closing 2"] = 1
     if f["_es_local"]:
@@ -586,7 +588,7 @@ def main():
         print("%-26s %-24s %-21s %-6s %s" % (
             ("%s · %s" % (f["grupo"], f["nombre"]))[:26], destino[:24],
             (f["clave"] or "—")[:21],
-            ("⌥⌘" + f["atajo"]) if f["atajo"] else "—", f["notas"][:24]))
+            ("⌃⌘" + f["atajo"]) if f["atajo"] else "—", f["notas"][:24]))
     print("-" * 100)
     excluidas = [f["nombre"] for f in filas if not f["_incluir"]]
     print("%d perfiles · %d claves distintas%s"
