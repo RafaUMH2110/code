@@ -195,6 +195,7 @@ Necesitan privilegios (`sudo ./programa`) los de `tema06-posix-planificacion` (s
 
 | Fichero | Contenido |
 |---|---|
+| `deposito_esqueleto.c` | Esqueleto de las partes 1 y 2: cabeceras, prototipos y comentarios donde va cada función |
 | `deposito_alumno.c` | Código base de las partes 1 y 2: threads y mutex |
 | `deposito_rt_alumno.c` | Código base de las partes 3 y 4: periodos absolutos, histéresis y alarma por evento |
 | `espera_activa.c` | Una espera activa que no termina con `-O2` |
