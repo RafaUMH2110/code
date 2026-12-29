@@ -70,6 +70,7 @@ Hace dos cosas: clona `code` si aún no está (trae `clonar-todo.sh`) y ejecuta 
 
 ## Notas
 
+- Si la rama local no existe en GitHub (p. ej. el clon local está en `master` y el repo usa `main`), no toca nada y muestra las ramas de `origin` y cómo cambiar: `git -C ~/RafaUMH2110/REPO switch main`.
 - Reescribir con rebase afecta solo a tus commits locales **no subidos**. Si ya los habías subido, usa `git pull` normal.
 - `code_solutions` es un repo **privado**: inicia sesión antes (`gh auth login`) o configura un token en las credenciales de git, también en lorca. Si no hay sesión, ese repo sale como «no se pudo clonar» en el resumen, los demás se clonan igual y el script termina con código 1. Para saltártelo: `-r "code apps"`.
 - `clonar-code.sh` ([`../clonar-code/`](../clonar-code/instrucciones-clonar-code.md)) hace algo parecido para `code` con comprobación de directorios y `--cron`; este script es el equivalente genérico para varios repos.
