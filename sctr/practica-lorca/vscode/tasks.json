@@ -1,0 +1,15 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "C: compilar el fichero activo",
+      "type": "shell",
+      "command": "gcc",
+      "args": ["-Wall", "-Wextra", "-Og", "-g", "-std=gnu11",
+               "-o", "${fileDirname}/${fileBasenameNoExtension}", "${file}",
+               "-pthread", "-lrt", "-lm"],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    }
+  ]
+}

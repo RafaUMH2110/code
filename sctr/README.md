@@ -11,6 +11,9 @@ Código en C y Python de la asignatura **Sistemas de Control en Tiempo Real** (4
 |---|---|
 | `temaNN-…/` | Ejemplos en C de cada tema (POSIX). El tema 8 tiene dos: mutex y semáforos |
 | [`ejercicios/`](ejercicios/) | Programas en C de los ejercicios que se citan en apuntes y transparencias |
+| [`practica-lorca/`](practica-lorca/) | Práctica de entorno de trabajo: VS Code, gcc, gdb y make en el servidor lorca |
+| [`practica-procesos/`](practica-procesos/) | Práctica de creación y manejo de procesos, con un supervisor |
+| [`practica-deposito/`](practica-deposito/) | Práctica de control todo/nada de un depósito con pthreads |
 | [`practica-pid/`](practica-pid/) | Práctica de control PID de un motor de CC simulado: código base del alumno y scripts Python de análisis |
 | [`generadores/`](generadores/) | Scripts Python que generan figuras, portadas y transparencias. Ver su [README](generadores/README.md) |
 
@@ -165,6 +168,40 @@ Necesitan privilegios (`sudo ./programa`) los de `tema06-posix-planificacion` (s
 
 `ejT_N_nombre.c`. Destacan `ej6_1_tareas_rm` (tareas RM con SCHED_FIFO), `ej7_1_filosofos` (`ingenuo` para ver el interbloqueo) y `ej10_1_tarea_periodica` (mide J y R).
 
+### [`practica-lorca/`](practica-lorca/)
+
+| Fichero | Contenido |
+|---|---|
+| `hola.c` | Primer programa |
+| `ficha_alumno.c` | Código base: datos de la máquina que interesan en tiempo real |
+| `averiado.c` | Programa con seis errores a propósito. **Da avisos al compilar**; no hay que corregirlo aquí |
+| `nivel.c` | Depósito sin threads, con un error que se busca con el depurador |
+| `bucle.c` | Proceso que no termina, para practicar `ps`, `top` y `kill` |
+| `vscode/` | `tasks.json` y `launch.json` para copiar en `.vscode/` |
+
+### [`practica-procesos/`](practica-procesos/)
+
+| Fichero | Contenido |
+|---|---|
+| `programa1.c`, `programa2.c`, `programa3.c` | `fork`, `wait` y `exec` básicos |
+| `buffer.c` | Salida duplicada por el buffer de `stdio` |
+| `arboles.c` | Tres árboles de procesos (`./arboles a`, `b` o `c`) |
+| `terminaciones_alumno.c` | Código base: causa de terminación de cuatro hijos |
+| `cronometro_alumno.c` | Código base: tiempo real y de CPU de una orden |
+| `supervisor_alumno.c` | Código base: supervisor que relanza y para tres procesos |
+| `tuberia_alumno.c` | Código base: control de un depósito con dos tuberías |
+
+### [`practica-deposito/`](practica-deposito/)
+
+| Fichero | Contenido |
+|---|---|
+| `deposito_alumno.c` | Código base de las partes 1 y 2: threads y mutex |
+| `deposito_rt_alumno.c` | Código base de las partes 3 y 4: periodos absolutos, histéresis y alarma por evento |
+| `espera_activa.c` | Una espera activa que no termina con `-O2` |
+| `carrera_deposito.c` | Condición de carrera sobre el volumen |
+| `experimentos.sh` | Ejecuta los experimentos y guarda los CSV en `datos/` (unos 2 minutos) |
+| `graficas.py` | Dibuja los CSV: `python3 graficas.py figura.png datos/base.csv` (matplotlib) |
+
 ### [`practica-pid/`](practica-pid/)
 
 | Fichero | Contenido |
@@ -173,10 +210,10 @@ Necesitan privilegios (`sudo ./programa`) los de `tema06-posix-planificacion` (s
 | `metricas.py` | Sobreoscilación, tiempos y caída por la carga: `python3 metricas.py respuesta.csv` |
 | `graficas.py` | Figuras a partir de los CSV de los experimentos: `python3 graficas.py datos figs` (matplotlib) |
 
-La solución de la práctica y las de la colección de ejercicios no están en este repositorio, que es público.
+Las soluciones de las prácticas y las de la colección de ejercicios no están en este repositorio, que es público.
 
 ## Añadir código
 
 1. Ponlo en el directorio de su tema (`NN_nombre.c`) y añade su fila en este README.
-2. Si es un directorio nuevo, nómbralo en minúsculas y con guiones y copia en él un `.code-workspace` de otro, con el nombre cambiado. El `Makefile` recoge solo los `tema*/`, `ejercicios/` y `practica-pid/`.
-3. Comprueba que `make` compila sin avisos.
+2. Si es un directorio nuevo, nómbralo en minúsculas y con guiones y copia en él un `.code-workspace` de otro, con el nombre cambiado. El `Makefile` recoge solo los `tema*/`, `ejercicios/` y `practica*/`.
+3. Comprueba que `make` compila sin avisos (salvo `practica-lorca/averiado.c`).
