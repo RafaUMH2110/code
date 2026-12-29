@@ -197,11 +197,11 @@ inventario. Con el inventario de ejemplo sale esto:
 | Perfil | Comando | Color de pestaña | Distintivo | Atajo |
 |---|---|---|---|---|
 | **Base** | shell local (plantilla y predeterminado) | gris | — | — |
-| SERVIDORES · servidor | `ssh servidor` | azul | `servidor` | `⌥⌘1` |
-| SERVIDORES · servidor-web | `ssh servidor-web` | cian | `servidor · web` | `⌥⌘2` |
-| LAB · equipo-lan | `ssh equipo-lan` | verde | `equipo · LAN` | `⌥⌘3` |
-| LAB · equipo-wifi | `ssh equipo-wifi` | verde | `equipo · wifi` | `⌥⌘4` |
-| LAB · equipo-otro-sistema | `ssh equipo-otro-sistema` | violeta | `otro sistema` | `⌥⌘5` |
+| SERVIDORES · servidor | `ssh servidor` | azul | `servidor` | `⌃⌘1` |
+| SERVIDORES · servidor-web | `ssh servidor-web` | cian | `servidor · web` | `⌃⌘2` |
+| LAB · equipo-lan | `ssh equipo-lan` | verde | `equipo · LAN` | `⌃⌘3` |
+| LAB · equipo-wifi | `ssh equipo-wifi` | verde | `equipo · wifi` | `⌃⌘4` |
+| LAB · equipo-otro-sistema | `ssh equipo-otro-sistema` | violeta | `otro sistema` | `⌃⌘5` |
 
 El nombre del hijo es `GRUPO · nombre`, así que los perfiles de un mismo grupo quedan
 juntos en la lista de iTerm2. El padre lleva la tipografía y el comportamiento; cada
@@ -213,7 +213,7 @@ el clásico «creía que estaba en mi portátil» justo antes de un `rm -rf`. Un
 `tema = aviso` añade además fondo rojizo, y con `confirmar = si` pide confirmación al
 cerrar la sesión: la combinación habitual para un acceso de producción.
 
-> El atajo se declara con `"Shortcut": "1"` y iTerm2 añade los modificadores `⌥⌘`.
+> El atajo se declara con `"Shortcut": "1"` y iTerm2 añade los modificadores `⌃⌘` (Control+Comando; no se pueden cambiar).
 > Si prefieres otra combinación, grábala en *Ajustes › Perfiles › Keys › Shortcut*.
 
 ### 2.3 Ejemplo: añadir un perfil nuevo
@@ -253,9 +253,9 @@ claves válidas con sus valores reales y puedes quedarte sólo con las que te in
 Con todo esto, un arranque de trabajo típico es:
 
 ```
-⌥⌘1   pestaña al servidor
+⌃⌘1   pestaña al servidor
 ⌘d    dividir el panel en vertical
-⌥⌘2   pestaña a su raíz web
+⌃⌘2   pestaña a su raíz web
 ⌘⇧e   ver el historial de comandos (con shell integration)
 ```
 
